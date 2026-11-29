@@ -47,18 +47,31 @@ async fn start_session(
     dht_file: &Path,
 ) -> Result<Arc<Session>, String> {
     prepare_session_directory(session_dir, download_dir);
-    let options = session_options(session_dir, dht_file);
-    match Session::new_with_opts(download_dir.to_path_buf(), options).await {
-        Ok(session) => Ok(session),
-        Err(error) => {
-            eprintln!("resetting the saved torrent session after a restore failure: {error:#}");
-            if let Err(error) = std::fs::remove_dir_all(session_dir) {
-                eprintln!("could not reset the saved torrent session: {error}");
-            }
-            let options = session_options(session_dir, dht_file);
-            Session::new_with_opts(download_dir.to_path_buf(), options)
-                .await
-                .map_err(|error| error.to_string())
+    let open = || {
+        Session::new_with_opts(
+            download_dir.to_path_buf(),
+            session_options(session_dir, dht_file),
+        )
+    };
+    let mut result = open().await;
+    for (saved_state, path) in [("DHT state", dht_file), ("torrent session", session_dir)] {
+        let Err(error) = &result else { break };
+        eprintln!("resetting the saved {saved_state} after a startup failure: {error:#}");
+        remove_saved_state(path);
+        result = open().await;
+    }
+    result.map_err(|error| format!("{error:#}"))
+}
+
+fn remove_saved_state(path: &Path) {
+    let removed = if path.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    };
+    if let Err(error) = removed {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            eprintln!("could not reset {}: {error}", path.display());
         }
     }
 }
@@ -291,7 +304,42 @@ pub fn transfer_speeds(state: State<'_, TorrentState>) -> TransferSpeeds {
 
 #[cfg(test)]
 mod tests {
-    use super::{magnet_info_hash, parse_have_pieces, validate_magnet};
+    use std::time::Duration;
+
+    use librqbit::dht::{PersistentDht, PersistentDhtConfig};
+
+    use super::{magnet_info_hash, parse_have_pieces, start_session, validate_magnet};
+
+    #[tokio::test]
+    async fn starts_when_the_saved_dht_port_is_unavailable() {
+        let root = tempfile::tempdir().unwrap();
+        let occupied_file = root.path().join("occupied.json");
+        let _occupier = PersistentDht::create(
+            Some(PersistentDhtConfig {
+                dump_interval: Some(Duration::from_millis(20)),
+                config_filename: Some(occupied_file.clone()),
+            }),
+            None,
+        )
+        .await
+        .unwrap();
+        for _ in 0..250 {
+            if occupied_file.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let dht_file = root.path().join("dht").join("dht.json");
+        std::fs::create_dir_all(dht_file.parent().unwrap()).unwrap();
+        std::fs::copy(&occupied_file, &dht_file).unwrap();
+        let download_dir = root.path().join("media");
+        std::fs::create_dir_all(&download_dir).unwrap();
+
+        let session = start_session(&download_dir, &root.path().join("session"), &dht_file)
+            .await
+            .unwrap();
+        session.stop().await;
+    }
 
     #[test]
     fn accepts_v1_magnet_links() {
