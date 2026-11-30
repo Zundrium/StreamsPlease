@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { topRanked } from '../src/lib/catalog/ranking.ts';
+import { byRating, topRanked } from '../src/lib/catalog/ranking.ts';
 
 function show(id: number, averageScore?: number, popularity?: number) {
   return { anime: { id, averageScore, popularity } };
@@ -19,6 +19,12 @@ test('topRanked orders by score, then popularity, then id', () => {
     show(4, 80, 5)
   ]);
   assert.deepEqual(ids(ranked), [2, 4, 5, 3, 1]);
+});
+
+test('byRating keeps unrated shows last without mutating the input', () => {
+  const input = [show(1), show(2, 60), show(3, undefined, 50), show(4, 85)];
+  assert.deepEqual(ids(byRating(input)), [4, 2, 3, 1]);
+  assert.deepEqual(ids(input), [1, 2, 3, 4]);
 });
 
 test('topRanked places unscored shows after scored ones by popularity', () => {

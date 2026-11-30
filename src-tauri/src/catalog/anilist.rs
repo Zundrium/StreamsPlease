@@ -759,8 +759,10 @@ pub(super) fn has_series_prequel(metadata: &Value) -> bool {
         .and_then(Value::as_array)
         .is_some_and(|edges| {
             edges.iter().any(|edge| {
-                edge.get("relationType").and_then(Value::as_str) == Some("PREQUEL")
-                    && edge.pointer("/node/type").and_then(Value::as_str) == Some("ANIME")
+                matches!(
+                    edge.get("relationType").and_then(Value::as_str),
+                    Some("PREQUEL" | "PARENT")
+                ) && edge.pointer("/node/type").and_then(Value::as_str) == Some("ANIME")
                     && matches!(
                         edge.pointer("/node/format").and_then(Value::as_str),
                         Some("TV" | "TV_SHORT" | "ONA")
@@ -1102,7 +1104,14 @@ mod tests {
                 "node": { "type": "ANIME", "format": "MOVIE" }
             }] }
         });
+        let special = serde_json::json!({
+            "relations": { "edges": [{
+                "relationType": "PARENT",
+                "node": { "type": "ANIME", "format": "ONA" }
+            }] }
+        });
         assert!(has_series_prequel(&sequel));
+        assert!(has_series_prequel(&special));
         assert!(!has_series_prequel(&movie_prequel));
     }
 

@@ -28,7 +28,7 @@
     type SeasonCatalogMatch
   } from '$lib/catalog/season.svelte';
   import { scheduledProvider as scheduledProviderIn } from '$lib/catalog/media';
-  import { topRanked } from '$lib/catalog/ranking';
+  import { byRating, topRanked } from '$lib/catalog/ranking';
   import { hasSeriesPrequel } from '$lib/discovery/airing';
   import { libraryEntryMatches } from '$lib/library';
   import type { CatalogDetailsActions } from '$lib/catalog/contracts';
@@ -91,14 +91,7 @@
   let selectedIsCurrentSeason = $derived(
     seasonCatalog.season === initialSeason.season && seasonCatalog.year === initialSeason.year
   );
-  let availableShows = $derived.by(() =>
-    [...seasonCatalog.seasonMatches].sort((left, right) => {
-      const leftAir = left.anime.nextAiringEpisode?.airingAt ?? Number.MAX_SAFE_INTEGER;
-      const rightAir = right.anime.nextAiringEpisode?.airingAt ?? Number.MAX_SAFE_INTEGER;
-      if (leftAir !== rightAir) return leftAir - rightAir;
-      return preferredTitle(left.anime).localeCompare(preferredTitle(right.anime));
-    })
-  );
+  let availableShows = $derived(byRating(seasonCatalog.seasonMatches));
   let topShows = $derived(
     topRanked(seasonCatalog.seasonMatches.filter(({ anime }) => !hasSeriesPrequel(anime)))
   );
@@ -115,6 +108,12 @@
         ...(anime.synonyms ?? [])
       ].some((title) => title && normalizeCatalogTitle(title).includes(term))
     );
+  });
+  let showTopShows = $derived(topShows.length > 0 && !query);
+  let seasonListShows = $derived.by(() => {
+    if (!showTopShows) return filteredShows;
+    const topIds = new Set(topShows.map(({ anime }) => anime.id));
+    return filteredShows.filter(({ anime }) => !topIds.has(anime.id));
   });
   let archiveShows = $derived.by(() =>
     [...(seasonCatalog.providerIndex?.shows ?? [])].sort((left, right) =>
@@ -323,18 +322,15 @@
 {:else}
   <main class="h-full min-h-0 w-full overflow-y-auto bg-(--bg) text-(--text)">
     <ContextToolbar class="grid h-auto min-h-16 grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-2 px-3 py-2 sm:grid-cols-[auto_minmax(0,1fr)_minmax(10rem,18rem)] sm:gap-x-4 sm:px-5 lg:px-10">
-      <div
-        class="col-start-1 row-start-1 flex items-center gap-1 justify-self-start"
-        role="group"
-        aria-label="SubsPlease catalog mode"
-      >
-        <Button
-          variant={mode === 'season' ? 'default' : 'ghost'}
-          size="sm"
-          class="px-2 text-xs sm:px-3 sm:text-sm"
-          aria-pressed={mode === 'season'}
-          onclick={() => selectMode('season')}
-        >Season</Button>
+      <div class="col-start-1 row-start-1 flex items-center justify-self-start">
+        {#if mode === 'archive'}
+          <Button
+            variant="ghost"
+            size="sm"
+            class="px-2 text-xs sm:px-3 sm:text-sm"
+            onclick={() => selectMode('season')}
+          >Back to season</Button>
+        {/if}
       </div>
 
       <div class="col-start-2 row-start-1 justify-self-center">
@@ -538,7 +534,7 @@
             />
           {/if}
 
-          {#if topShows.length && !query}
+          {#if showTopShows}
             <section class="mt-7" aria-labelledby="season-top-heading">
               <h2 id="season-top-heading" class="text-2xl font-semibold tracking-[-0.045em]">
                 Top {topShows.length} this season
@@ -552,19 +548,21 @@
                 {/each}
               </ol>
             </section>
-            <h2 class="mt-8 text-lg font-semibold tracking-[-0.03em]">All season titles</h2>
+            {#if seasonListShows.length}
+              <h2 class="mt-8 text-lg font-semibold tracking-[-0.03em]">All season titles</h2>
+            {/if}
           {/if}
 
-          {#if filteredShows.length}
+          {#if seasonListShows.length}
             <section
-              class="{topShows.length && !query ? 'mt-4' : 'mt-7'} grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6"
+              class="{showTopShows ? 'mt-4' : 'mt-7'} grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6"
               aria-label="Confirmed SubsPlease season matches"
             >
-              {#each filteredShows as item (item.anime.id)}
+              {#each seasonListShows as item (item.anime.id)}
                 {@render seasonCard(item)}
               {/each}
             </section>
-          {:else}
+          {:else if !showTopShows}
             <CatalogNotice
               centered
               title={query ? 'No season titles match' : 'No confirmed SubsPlease matches found'}

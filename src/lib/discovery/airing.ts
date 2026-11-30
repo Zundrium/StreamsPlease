@@ -29,7 +29,7 @@ export function candidateKey(candidate: DiscoveryCandidate | null | undefined): 
 export function hasSeriesPrequel(show: AniListSeasonShow): boolean {
   return (show.relations?.edges ?? []).some(
     (edge) =>
-      edge.relationType === 'PREQUEL' &&
+      ['PREQUEL', 'PARENT'].includes(edge.relationType ?? '') &&
       edge.node?.type === 'ANIME' &&
       ['TV', 'TV_SHORT', 'ONA'].includes(edge.node.format ?? '')
   );

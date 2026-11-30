@@ -19,11 +19,13 @@ test('isObviousSequelTitle flags numbered and spelled-out continuations', () => 
   }
 });
 
-test('hasSeriesPrequel only counts anime TV, TV short, or ONA prequels', () => {
+test('hasSeriesPrequel only counts anime TV, TV short, or ONA prequels and parents', () => {
   const edge = (relationType: string, type: string, format: string) =>
     ({ relationType, node: { id: 1, type, format } });
   const show = (...edges: unknown[]) => ({ id: 1, relations: { edges } }) as never;
   assert.equal(hasSeriesPrequel(show(edge('PREQUEL', 'ANIME', 'TV'))), true);
+  assert.equal(hasSeriesPrequel(show(edge('PARENT', 'ANIME', 'ONA'))), true);
+  assert.equal(hasSeriesPrequel(show(edge('PARENT', 'ANIME', 'MOVIE'))), false);
   assert.equal(hasSeriesPrequel(show(edge('PREQUEL', 'ANIME', 'MOVIE'))), false);
   assert.equal(hasSeriesPrequel(show(edge('SEQUEL', 'ANIME', 'TV'))), false);
   assert.equal(hasSeriesPrequel(show(edge('PREQUEL', 'MANGA', 'TV'))), false);
