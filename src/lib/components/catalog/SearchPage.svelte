@@ -139,11 +139,43 @@
     selectedCatalogDetails = previous?.catalogDetails ?? null;
   }
 
+  const idle = $derived(!search.query && !navigationError);
+  let keepSearchFocus = false;
+
   function runSearch(): void {
     navigationError = '';
+    keepSearchFocus = idle;
     void search.search(query);
   }
+
+  function restoreSearchFocus(form: HTMLFormElement): void {
+    if (!keepSearchFocus) return;
+    keepSearchFocus = false;
+    form.querySelector('input')?.focus();
+  }
 </script>
+
+{#snippet searchForm(className: string)}
+  <form class={className} {@attach restoreSearchFocus} onsubmit={(event) => {
+    event.preventDefault();
+    runSearch();
+  }}>
+    <InputGroup class="min-w-0 flex-1">
+      <InputGroupAddon><Search class="size-4" /></InputGroupAddon>
+      <InputGroupInput bind:value={query} placeholder="Search anime or archive titles" aria-label="Search anime" minlength={2} maxlength={160} />
+      {#if query}
+        <InputGroupAddon align="inline-end">
+          <button type="button" aria-label="Clear search" class="grid size-6 place-items-center rounded-full focus-visible:outline-2" onclick={() => {
+            query = '';
+            navigationError = '';
+            search.clear();
+          }}><X class="size-3.5" /></button>
+        </InputGroupAddon>
+      {/if}
+    </InputGroup>
+    <Button type="submit" disabled={query.trim().length < 2}>Search</Button>
+  </form>
+{/snippet}
 
 {#if selectedShow}
   <ShowDetailsPage
@@ -157,29 +189,25 @@
     {preferredQuality}
     libraryEntry={selectedEntry?.following ? selectedEntry : undefined}
   />
+{:else if idle}
+  <main class="flex h-full min-h-0 w-full flex-col overflow-y-auto bg-(--bg) text-(--text)">
+    <ContextToolbar>
+      <h1 class="text-sm font-semibold">Series search</h1>
+    </ContextToolbar>
+    <div class="flex flex-1 flex-col items-center justify-center px-5 pb-24 sm:px-8">
+      <div class="mb-8 max-w-md text-center">
+        <span class="mx-auto grid size-16 place-items-center rounded-full bg-(--text)/6"><Search class="size-7 text-(--text)/45" /></span>
+        <h2 class="mt-5 text-2xl font-semibold tracking-[-0.04em]">Find your next series</h2>
+        <p class="mt-2 text-sm leading-6 text-(--text)/45">Search any anime series by title, across every season. Results are matched against the SubsPlease archive so you can see what's ready to watch.</p>
+      </div>
+      {@render searchForm('flex w-full max-w-xl gap-2')}
+    </div>
+  </main>
 {:else}
   <main class="h-full min-h-0 w-full overflow-y-auto bg-(--bg) text-(--text)">
     <ContextToolbar class="flex h-auto min-h-16 flex-wrap justify-between gap-3 py-3">
       <h1 class="text-sm font-semibold">Series search</h1>
-      <form class="flex w-full gap-2 sm:max-w-lg" onsubmit={(event) => {
-        event.preventDefault();
-        runSearch();
-      }}>
-        <InputGroup class="min-w-0 flex-1">
-          <InputGroupAddon><Search class="size-4" /></InputGroupAddon>
-          <InputGroupInput bind:value={query} placeholder="Search anime or archive titles" aria-label="Search anime" minlength={2} maxlength={160} />
-          {#if query}
-            <InputGroupAddon align="inline-end">
-              <button type="button" aria-label="Clear search" class="grid size-6 place-items-center rounded-full focus-visible:outline-2" onclick={() => {
-                query = '';
-                navigationError = '';
-                search.clear();
-              }}><X class="size-3.5" /></button>
-            </InputGroupAddon>
-          {/if}
-        </InputGroup>
-        <Button type="submit" disabled={query.trim().length < 2}>Search</Button>
-      </form>
+      {@render searchForm('flex w-full gap-2 sm:max-w-lg')}
     </ContextToolbar>
 
     <div class="px-5 pb-24 pt-8 sm:px-8 lg:px-10">
@@ -233,8 +261,6 @@
           description={search.searchError || search.providerError
             ? 'A catalog service is unavailable. Retry later or browse your library.'
             : 'Try another title, spelling, or romanized name.'} />
-      {:else}
-        <CatalogNotice centered title="Find an anime series" description="Search across seasons using available catalogs and saved results. SubsPlease archive search remains available during catalog outages." />
       {/if}
     </div>
   </main>
