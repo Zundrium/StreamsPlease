@@ -28,6 +28,8 @@
     type SeasonCatalogMatch
   } from '$lib/catalog/season.svelte';
   import { scheduledProvider as scheduledProviderIn } from '$lib/catalog/media';
+  import { topRanked } from '$lib/catalog/ranking';
+  import { hasSeriesPrequel } from '$lib/discovery/airing';
   import { libraryEntryMatches } from '$lib/library';
   import type { CatalogDetailsActions } from '$lib/catalog/contracts';
   import CatalogStatusBadge from '$lib/components/catalog/CatalogStatusBadge.svelte';
@@ -96,6 +98,9 @@
       if (leftAir !== rightAir) return leftAir - rightAir;
       return preferredTitle(left.anime).localeCompare(preferredTitle(right.anime));
     })
+  );
+  let topShows = $derived(
+    topRanked(seasonCatalog.seasonMatches.filter(({ anime }) => !hasSeriesPrequel(anime)))
   );
   let filteredShows = $derived.by(() => {
     const term = normalizeCatalogTitle(query);
@@ -279,6 +284,24 @@
     selectedDay = undefined;
   }
 </script>
+
+{#snippet seasonCard(item: SeasonCatalogMatch, rank?: number)}
+  {@const entry = libraryEntries.find((candidate) =>
+    libraryEntryMatches(candidate, item.anime.id, item.provider.page)
+  )}
+  <AnimePosterCard
+    title={preferredTitle(item.anime)}
+    imageUrl={matchPosterUrl(item)}
+    verdict={entry?.discoveryVerdict}
+    {rank}
+    score={item.anime.averageScore}
+    bottomLeft={item.anime.episodes ? `${item.anime.episodes} eps` : 'Episodes TBA'}
+    airingDay={item.day}
+    airingTime={item.schedule?.time}
+    bottomRight="Archive"
+    onOpen={() => openAvailableShow(item)}
+  />
+{/snippet}
 
 {#if selectedShow}
   <ShowDetailsPage
@@ -515,25 +538,30 @@
             />
           {/if}
 
+          {#if topShows.length && !query}
+            <section class="mt-7" aria-labelledby="season-top-heading">
+              <h2 id="season-top-heading" class="text-2xl font-semibold tracking-[-0.045em]">
+                Top {topShows.length} this season
+                <span class="ml-1 text-base font-normal tracking-normal text-(--text)/42">excluding sequels</span>
+              </h2>
+              <ol class="mt-4 grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-5">
+                {#each topShows as item, index (item.anime.id)}
+                  <li class="min-w-0">
+                    {@render seasonCard(item, index + 1)}
+                  </li>
+                {/each}
+              </ol>
+            </section>
+            <h2 class="mt-8 text-lg font-semibold tracking-[-0.03em]">All season titles</h2>
+          {/if}
+
           {#if filteredShows.length}
             <section
-              class="mt-7 grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6"
+              class="{topShows.length && !query ? 'mt-4' : 'mt-7'} grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6"
               aria-label="Confirmed SubsPlease season matches"
             >
               {#each filteredShows as item (item.anime.id)}
-                {@const entry = libraryEntries.find((candidate) =>
-                  libraryEntryMatches(candidate, item.anime.id, item.provider.page)
-                )}
-                <AnimePosterCard
-                  title={preferredTitle(item.anime)}
-                  imageUrl={matchPosterUrl(item)}
-                  verdict={entry?.discoveryVerdict}
-                  bottomLeft={item.anime.episodes ? `${item.anime.episodes} eps` : 'Episodes TBA'}
-                  airingDay={item.day}
-                  airingTime={item.schedule?.time}
-                  bottomRight="Archive"
-                  onOpen={() => openAvailableShow(item)}
-                />
+                {@render seasonCard(item)}
               {/each}
             </section>
           {:else}

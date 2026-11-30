@@ -4,6 +4,7 @@
   import { Badge } from '$lib/components/ui/badge';
   import RevealImage from '$lib/components/shared/RevealImage.svelte';
   import TasteIndicator from '$lib/components/catalog/TasteIndicator.svelte';
+  import { scoreHue } from '$lib/catalog/presentation';
   import type { DayName, DiscoveryVerdict } from '$lib/types';
 
   let {
@@ -15,6 +16,8 @@
     airingDay,
     airingTime = '',
     notice = '',
+    rank,
+    score,
     onOpen,
     bottomLeftContent,
     posterOverlay,
@@ -28,12 +31,22 @@
     airingDay?: DayName;
     airingTime?: string;
     notice?: string;
+    rank?: number;
+    score?: number;
     onOpen?: () => void;
     bottomLeftContent?: Snippet;
     posterOverlay?: Snippet;
     footer?: Snippet;
   } = $props();
 
+  const rankMetals = [
+    { fill: '#e9b730, #c98a06 55%, #7d5200', tint: '245 180 30' },
+    { fill: '#b9c1ce, #8892a3 55%, #596373', tint: '215 224 238' },
+    { fill: '#d98f5f, #b0622f 55%, #74401c', tint: '225 125 65' }
+  ];
+  const plainMetal = { fill: '#6f7888, #414a59 55%, #232a36', tint: '140 150 170' };
+
+  let rankMetal = $derived(rank ? rankMetals[rank - 1] ?? plainMetal : plainMetal);
   let bottomRightLabel = $derived(
     airingTime
       ? airingDay ? `Next on ${airingDay.slice(0, 3)} ${airingTime}` : `Next at ${airingTime}`
@@ -69,11 +82,37 @@
 
     <span class="absolute inset-x-0 bottom-0 {posterOverlay ? 'h-40' : 'h-24'} bg-gradient-to-t from-black/90 to-transparent"></span>
 
-    {#if notice}
-      <span class="absolute left-3 top-3 rounded-full bg-black/65 px-2.5 py-1 text-[10px] font-semibold text-white shadow-lg backdrop-blur-md">
-        {notice}
-      </span>
+    {#if rank}
+      <span
+        class="absolute inset-x-0 top-0 h-1/5"
+        style:background-image={`linear-gradient(to bottom, rgb(${rankMetal.tint} / 0.4), transparent)`}
+      ></span>
     {/if}
+
+    <span class="absolute left-3 top-3 z-10 flex flex-col items-start gap-1.5">
+      {#if rank}
+        <span
+          class="rounded-full px-3 py-1 text-base font-bold leading-6 tabular-nums text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.55)]"
+          style:background-image={`linear-gradient(135deg, ${rankMetal.fill})`}
+          aria-label={`Ranked number ${rank}`}
+        >
+          #{rank}
+        </span>
+      {:else if notice}
+        <span class="rounded-full bg-black/65 px-2.5 py-1 text-[10px] font-semibold text-white shadow-lg backdrop-blur-md">
+          {notice}
+        </span>
+      {/if}
+      {#if score}
+        <span
+          class="rounded-full px-2.5 py-1 text-xs font-bold tabular-nums text-white"
+          style:background-color={`oklch(0.6 0.19 ${scoreHue(score)})`}
+          aria-label={`Average score ${score} percent`}
+        >
+          {score}%
+        </span>
+      {/if}
+    </span>
 
     <TasteIndicator
       {verdict}

@@ -414,6 +414,7 @@ export interface LibraryEntry {
   synopsis?: string;
   genres?: string[];
   year?: number;
+  averageScore?: number;
   trailer?: SubsPleaseShowResponse['trailer'];
   metadataId?: number;
   following: boolean;

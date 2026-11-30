@@ -43,6 +43,11 @@ const NAMED_ENTITIES: Record<string, string> = {
   times: '\u00d7', deg: '\u00b0', star: '\u2606', hearts: '\u2665'
 };
 
+export function scoreHue(score: number): number {
+  const position = Math.min(1, Math.max(0, (score - 20) / 70));
+  return Math.round(25 + position * 120);
+}
+
 export function decodeEntities(value: string): string {
   return value.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (entity, code: string) => {
     if (!code.startsWith('#')) return NAMED_ENTITIES[code] ?? NAMED_ENTITIES[code.toLowerCase()] ?? entity;

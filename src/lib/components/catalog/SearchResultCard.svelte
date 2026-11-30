@@ -24,6 +24,7 @@
 <AnimePosterCard
   title={preferredTitle(anime)}
   imageUrl={posterUrl(anime.coverImage?.extraLarge ?? anime.coverImage?.large ?? '')}
+  score={anime.averageScore}
   bottomLeft={availability}
   onOpen={match || !checking ? onOpen : undefined}
 >

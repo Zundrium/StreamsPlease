@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { preferredDownload, scheduledProvider, trailerLinks } from '../src/lib/catalog/media.ts';
-import { decodeEntities, metadataLabel, posterUrl, seasonLabel, seasonOrdinal } from '../src/lib/catalog/presentation.ts';
+import { decodeEntities, metadataLabel, posterUrl, scoreHue, seasonLabel, seasonOrdinal } from '../src/lib/catalog/presentation.ts';
 import { validCatalogRequest, validSearchQuery } from '../src/lib/catalog/providers.ts';
 import { matchSubsPleaseSeason } from '../src/lib/catalog/matching.ts';
 
@@ -11,6 +11,14 @@ test('posterUrl resolves provider paths and only passes https URLs', () => {
   assert.equal(posterUrl('https://s4.anilist.co/a.jpg'), 'https://s4.anilist.co/a.jpg');
   assert.equal(posterUrl('http://example.com/a.jpg'), '');
   assert.equal(posterUrl(''), '');
+});
+
+test('scoreHue runs from red at 20 to green at 90 and clamps outside', () => {
+  assert.equal(scoreHue(20), 25);
+  assert.equal(scoreHue(90), 145);
+  assert.equal(scoreHue(55), 85);
+  assert.equal(scoreHue(0), 25);
+  assert.equal(scoreHue(100), 145);
 });
 
 test('presentation helpers share one label and entity behavior', () => {

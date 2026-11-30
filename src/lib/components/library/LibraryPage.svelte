@@ -307,6 +307,7 @@
     airingDay={entry.day}
     airingTime={entry.airingTime}
     notice={waiting > 0 ? `${waiting} new` : ''}
+    score={entry.averageScore}
     onOpen={() => openEntry(entry)}
   >
     {#snippet bottomLeftContent()}

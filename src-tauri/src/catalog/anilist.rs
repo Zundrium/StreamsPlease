@@ -242,6 +242,8 @@ fn season_request(season: &str, year: i32) -> (&'static str, Value) {
                 format
                 status
                 episodes
+                averageScore
+                popularity
                 nextAiringEpisode { episode airingAt timeUntilAiring }
                 relations {
                     edges {

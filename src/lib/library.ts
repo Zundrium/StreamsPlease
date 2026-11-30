@@ -44,6 +44,12 @@ function optionalNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
+function optionalScore(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100
+    ? value
+    : undefined;
+}
+
 function optionalId(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
     ? value
@@ -163,6 +169,7 @@ function normalizeLibraryEntry(value: unknown, now: string): LibraryEntry | unde
     synopsis: optionalString(value.synopsis),
     genres: optionalStringArray(value.genres),
     year: optionalNumber(value.year),
+    averageScore: optionalScore(value.averageScore),
     trailer: trailer(value.trailer),
     metadataId,
     following:
@@ -507,6 +514,7 @@ export function entryFromShow(
         : details.synopsis || previous?.synopsis,
     genres: details.genres ?? previous?.genres,
     year: details.year ?? previous?.year,
+    averageScore: optionalScore(details.average_score) ?? previous?.averageScore,
     trailer: details.trailer ?? previous?.trailer,
     metadataId: details.metadata_id ?? scheduleShow.anilist_id ?? previous?.metadataId,
     following: previous?.following ?? true,

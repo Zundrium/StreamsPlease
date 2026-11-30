@@ -133,6 +133,7 @@ function previewSeason(season: AnimeSeason, year: number): AniListSeasonResponse
       format: 'TV',
       status: offset === 1 ? 'NOT_YET_RELEASED' : 'RELEASING',
       episodes: 12,
+      averageScore: 60 + ((index * 7) % 31),
       popularity: 1_000 - index
     }))
   };

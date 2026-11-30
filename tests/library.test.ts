@@ -208,6 +208,18 @@ test('syncLibraryShow keeps updatedAt and returns the same reference when unchan
   assert.equal(seeded[0].availableEpisodes.length, 3);
 });
 
+test('syncLibraryShow stores a valid average score and keeps it when details omit it', () => {
+  const show = details('show-a', 1);
+  const schedule = scheduleShow('show-a', 1);
+  const seeded = toggleLibraryShow([], show, schedule, undefined, T0);
+  assert.equal(seeded[0].averageScore, undefined);
+
+  const scored = syncLibraryShow(seeded, { ...show, average_score: 84 }, schedule);
+  assert.equal(scored[0].averageScore, 84);
+  assert.equal(syncLibraryShow(scored, show, schedule), scored);
+  assert.equal(syncLibraryShow(scored, { ...show, average_score: 140 }, schedule), scored);
+});
+
 test('episode reducers resolve by anilist id when slug differs and do not mutate', () => {
   const entries = [entry({ anilistId: 7, slug: 'real-slug' })];
   const identity = { anilistId: 7, slug: 'other-slug' };
