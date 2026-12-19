@@ -1,6 +1,6 @@
 use std::{sync::Mutex, time::Duration};
 
-use reqwest::{Client, StatusCode};
+use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use tauri::{ipc::Channel, AppHandle, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -8,7 +8,6 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 const GITHUB_RELEASES_URL: &str =
     "https://api.github.com/repos/Zundrium/StreamsPlease/releases?per_page=10";
 const GITHUB_API_VERSION: &str = "2022-11-28";
-const EMBEDDED_GITHUB_TOKEN: Option<&str> = option_env!("STREAMSPLEASE_GITHUB_TOKEN");
 
 pub struct UpdateState {
     client: Client,
@@ -68,16 +67,9 @@ pub enum UpdateDownloadEvent {
     Finished,
 }
 
-fn embedded_update_token() -> Option<&'static str> {
-    EMBEDDED_GITHUB_TOKEN
-        .map(str::trim)
-        .filter(|token| !token.is_empty())
-}
-
-fn github_request(client: &Client, url: &str, token: &str) -> reqwest::RequestBuilder {
+fn releases_request(client: &Client) -> reqwest::RequestBuilder {
     client
-        .get(url)
-        .bearer_auth(token)
+        .get(GITHUB_RELEASES_URL)
         .header("Accept", "application/vnd.github+json")
         .header("X-GitHub-Api-Version", GITHUB_API_VERSION)
 }
@@ -91,18 +83,11 @@ fn latest_manifest_url(releases: Vec<GithubRelease>) -> Option<String> {
         .map(|asset| asset.url)
 }
 
-async fn fetch_manifest_url(client: &Client, token: &str) -> Result<Option<String>, String> {
-    let response = github_request(client, GITHUB_RELEASES_URL, token)
+async fn fetch_manifest_url(client: &Client) -> Result<Option<String>, String> {
+    let releases = releases_request(client)
         .send()
         .await
-        .map_err(|error| format!("GitHub releases could not be checked: {error}"))?;
-    if response.status() == StatusCode::UNAUTHORIZED || response.status() == StatusCode::FORBIDDEN {
-        return Err("GitHub rejected the embedded release token.".into());
-    }
-    if response.status() == StatusCode::NOT_FOUND {
-        return Err("The embedded token cannot access the private repository.".into());
-    }
-    let releases = response
+        .map_err(|error| format!("GitHub releases could not be checked: {error}"))?
         .error_for_status()
         .map_err(|error| format!("GitHub releases could not be checked: {error}"))?
         .json::<Vec<GithubRelease>>()
@@ -123,10 +108,10 @@ pub async fn check_for_update(
     app: AppHandle,
     state: State<'_, UpdateState>,
 ) -> Result<UpdateCheckResult, String> {
-    let Some(token) = embedded_update_token() else {
+    if cfg!(debug_assertions) {
         return Ok(UpdateCheckResult::NotConfigured);
-    };
-    let Some(manifest_url) = fetch_manifest_url(&state.client, token).await? else {
+    }
+    let Some(manifest_url) = fetch_manifest_url(&state.client).await? else {
         *lock_pending(&state)? = None;
         return Ok(UpdateCheckResult::UpToDate);
     };
@@ -136,8 +121,6 @@ pub async fn check_for_update(
     let updater = app
         .updater_builder()
         .endpoints(vec![endpoint])
-        .map_err(|error| error.to_string())?
-        .header("Authorization", format!("Bearer {token}"))
         .map_err(|error| error.to_string())?
         .header("Accept", "application/octet-stream")
         .map_err(|error| error.to_string())?
@@ -190,7 +173,23 @@ pub async fn install_update(
 
 #[cfg(test)]
 mod tests {
-    use super::{latest_manifest_url, GithubAsset, GithubRelease, UpdateCheckResult};
+    use super::{
+        latest_manifest_url, releases_request, GithubAsset, GithubRelease, UpdateCheckResult,
+    };
+
+    #[test]
+    fn queries_public_releases_without_credentials() {
+        let request = releases_request(&reqwest::Client::new()).build().unwrap();
+        assert_eq!(request.url().scheme(), "https");
+        assert_eq!(request.url().host_str(), Some("api.github.com"));
+        assert_eq!(
+            request.url().path(),
+            "/repos/Zundrium/StreamsPlease/releases"
+        );
+        assert!(!request
+            .headers()
+            .contains_key(reqwest::header::AUTHORIZATION));
+    }
 
     #[test]
     fn serializes_update_contract_as_camel_case() {

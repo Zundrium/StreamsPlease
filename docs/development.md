@@ -40,15 +40,16 @@ controls and surfaces come from the locally installed Lily component source in
 
 Playback uses `tauri-plugin-libmpv` and its MPL-2.0 wrapper. The Windows runtime is an LGPL libmpv build and is bundled from `src-tauri/lib`; Tauri copies that directory, including the pinned trailer resolver, into desktop packages. The frontend serializes initialization and retries once if the native player instance is recreated.
 
-To build a desktop bundle with updater artifacts, provide the Tauri signing key and private-repository token through the process environment:
+To build a desktop bundle with updater artifacts, provide the Tauri signing key through the process environment.
 
 ```powershell
 $env:TAURI_SIGNING_PRIVATE_KEY = 'C:\path\to\streamsplease.key'
 $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ''
-$env:STREAMSPLEASE_GITHUB_TOKEN = (Get-Content 'C:\path\to\github-token.txt' -Raw).Trim()
 npm run tauri build
 ```
 
 The public updater key is bundled in `src-tauri/tauri.conf.json`. Keep the corresponding private key outside the repository and configure it as the `TAURI_SIGNING_PRIVATE_KEY` GitHub Actions secret. Configure `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` too when the key is password-protected.
 
-Set `STREAMSPLEASE_GITHUB_TOKEN` as a GitHub Actions secret containing a fine-grained token limited to `Zundrium/StreamsPlease` with **Contents: read** permission. Release builds compile that token into the executable so startup checks need no user configuration. GitHub has no releases-only permission, and anyone with the executable can extract the token and read the private repository. Revoking or expiring it also prevents existing builds from downloading later updates. The Windows release workflow builds a single signed NSIS installer (`StreamsPlease_<version>_x64-setup.exe`) and publishes `latest.json`; the app asks for approval before downloading, then verifies, installs, and restarts for newer releases. Choose **Later** to keep using the current version. Versions older than 0.6.0 still use their original automatic-update behavior when upgrading to this version.
+Creating a GitHub release for a version tag triggers the Windows release workflow. The workflow uses its job-scoped GitHub token to upload the NSIS installer (`StreamsPlease_<version>_x64-setup.exe`), its Tauri updater signature and `latest.json`.
+
+Release builds check the public GitHub releases API without credentials and use the newest available manifest. Debug builds skip startup update checks. The app asks for approval before downloading an update, then verifies the signature before installation. Choose **Later** to keep using the current version. Versions older than 0.6.0 still use their original automatic-update behavior when upgrading to this version.
