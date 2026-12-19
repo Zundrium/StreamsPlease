@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hasNyaaEpisodes, normalizeNyaaReleases, nyaaEpisodes } from '../src/lib/torrent/nyaa.ts';
+import { findNyaaEpisodes, hasNyaaEpisodes, normalizeNyaaReleases, nyaaEpisodes } from '../src/lib/torrent/nyaa.ts';
 import type { NyaaRelease } from '../src/lib/types.ts';
 
 const series = { title: 'Fool Night', aliases: ['Fūru Naito'], episodes: 12, status: 'FINISHED', year: 2026 };
+
+function failOnWarning(reason: unknown): never {
+  throw reason;
+}
 
 function release(title: string, hash = 'a', seeders = 10): NyaaRelease {
   return {
@@ -79,4 +83,139 @@ test('prefers available individual releases and then trusted, non-remake release
   assert.deepEqual(episodes, nyaaEpisodes(series, results.reverse()));
   assert.ok(episodes.find((item) => item.episode === '01')?.downloads[0].magnet.endsWith('c'.repeat(40)));
   assert.ok(episodes.find((item) => item.episode === '02')?.downloads[0].magnet.endsWith('a'.repeat(40)));
+});
+
+test('Fool Night uses one verified torrent source for the whole season and reuses the requested quality', async () => {
+  const preferred = { ...release('[Erai-raws] Fool Night - 01 ~ 12 [1080p NF WEB-DL HEVC EAC3][MultiSub] [BATCH]'), torrentId: 123 };
+  const alternate = { ...release('[Group] Fool Night S01 720p (Multi-Subs) (Batch)', 'b'), torrentId: 456 };
+  const calls: number[] = [];
+  const episodes = await findNyaaEpisodes(async () => [preferred, alternate], series, [], failOnWarning,
+    async (id, hash) => {
+      calls.push(id);
+      assert.equal(hash, preferred.infoHash);
+      return Array.from({ length: 12 }, (_, i) => i + 1);
+    });
+  assert.deepEqual(calls, [123]);
+  assert.equal(episodes.length, 12);
+  for (const episode of episodes) {
+    assert.equal(episode.downloads.length, 2);
+    const magnet = new URL(episode.downloads[0].magnet);
+    assert.equal(magnet.searchParams.get('xt'), 'urn:btih:' + preferred.infoHash);
+    assert.equal(magnet.searchParams.get('xs'), 'https://nyaa.si/download/123.torrent');
+    assert.equal(episode.downloads[0].batch, true);
+    assert.equal(episode.downloads[0].res, '1080');
+  }
+  for (const torrentId of [-1, 0, '123', 123.5, 4294967296, '0&xs=https://invalid.example/']) {
+    const [invalid] = normalizeNyaaReleases([{ ...preferred, torrentId }]);
+    assert.equal(invalid.torrentId, undefined);
+    assert.equal(new URL(nyaaEpisodes(series, [invalid])[0].downloads[0].magnet).searchParams.has('xs'), false);
+  }
+});
+
+test('older packs with missing ranges or catalog counts use only uniquely numbered files', async () => {
+  for (const title of [
+    '[Group] Night Train [BD 1080p HEVC]', 'Night Train (Complete) [720p]',
+    'Night Train S01 1080p', 'Night.Train.S01.COMPLETE.1080p.WEB-DL',
+    'Night Train Season 1 [Dual Audio]', 'Night Train [Dual Audio]', 'Night Train - Collection [1080p]'
+  ]) {
+    const pack = { ...release(title), torrentId: 789 };
+    const show = { title: 'Night Train', status: 'FINISHED' };
+    assert.equal(hasNyaaEpisodes(show, [pack]), true, title);
+    const episodes = await findNyaaEpisodes(async () => [pack], show, [], failOnWarning, async () => [1, 3, 12]);
+    assert.deepEqual(episodes.map((item) => item.episode), ['01', '03', '12'], title);
+    assert.ok(episodes.every(({ downloads }) => downloads[0].batch), title);
+    if (!title.includes('p')) assert.equal(episodes[0].downloads[0].res, '');
+  }
+  const inferred = { ...release('Fool Night Season 1 [1080p]'), torrentId: 456 };
+  const sparse = await findNyaaEpisodes(async () => [inferred], series, [], failOnWarning, async () => [1, 3, 99]);
+  assert.deepEqual(sparse.map((item) => item.episode), ['01', '03']);
+  const empty = await findNyaaEpisodes(async () => [inferred], series, [], failOnWarning, async () => []);
+  assert.deepEqual(empty, []);
+});
+
+test('same-season ranges, bounded partial packs and alternative numbering are recognized', async () => {
+  for (const title of [
+    'Fool Night S01E01-S01E12 1080p', 'Fool Night S01E01-E12 1080p',
+    'Fool Night (01-12) [720p]', 'Fool Night Eps 01-12 [720p]',
+    'Fool Night 1-12 Complete [1080p]', 'Fool Night Season 1 - 01 ~ 12 [1080p]',
+    'Fool Night [01–12] (1080p)'
+  ]) {
+    const episodes = nyaaEpisodes(series, [release(title)]);
+    assert.equal(episodes.length, 12, title);
+    assert.equal(episodes[0].downloads[0].batch, true);
+  }
+  const pack = { ...release('Fool Night - 05-10 [1080p]'), torrentId: 44 };
+  const rows = await findNyaaEpisodes(async () => [pack], series, [], failOnWarning, async () => [4, 5, 8, 11]);
+  assert.deepEqual(rows.map((item) => item.episode), ['05', '08']);
+});
+
+test('an unavailable file list preserves explicit ranges and does not invent an unlabelled season', async () => {
+  const errors: unknown[] = [];
+  const inspect = async () => { throw new Error('No file list'); };
+  const pack = { ...release('Fool Night - 01 ~ 12 [720p]'), torrentId: 11 };
+  const episodes = await findNyaaEpisodes(async () => [pack], series, [], (err) => errors.push(err), inspect);
+  assert.equal(episodes.length, 12);
+  assert.equal(errors.length, 1);
+  const old = { ...pack, title: 'Fool Night [1080p]' };
+  assert.deepEqual(await findNyaaEpisodes(async () => [old], series, [], (err) => errors.push(err), inspect), []);
+  assert.equal(errors.length, 2);
+});
+
+test('pack probes stay bounded and skip unrelated shows, extra videos and already covered episodes', async () => {
+  const titles = ['Fool Night S02 [1080p]', 'Fool Night [1080p].mkv', 'Fool Night Movie (1080p)',
+    'Another Show [1080p]', 'Fool Night S01-S02 1080p'];
+  const unrelated = titles.map((title) => ({ ...release(title), torrentId: 123 }));
+  assert.equal(hasNyaaEpisodes(series, unrelated), false);
+  const packs = Array.from({ length: 10 }, (_, i) => ({ ...release('Fool Night [BD 1080p]', i.toString()), torrentId: i + 1 }));
+  const inspected: number[] = [];
+  const episodes = await findNyaaEpisodes(async () => [...unrelated, ...packs], series, [], failOnWarning, async (id) => {
+    inspected.push(id);
+    return [];
+  });
+  assert.deepEqual(episodes, []);
+  assert.equal(inspected.length, 3);
+  assert.equal(inspected.includes(123), false);
+});
+
+test('a full older search checks season labels even if the batch keyword misses', async () => {
+  const queries: string[] = [];
+  const full = Array.from({ length: 75 }, () => release('Other - 01 (1080p)'));
+  const episodes = await findNyaaEpisodes(async (query) => {
+    queries.push(query);
+    if (query === 'Night Train Season 2') return full;
+    if (query === 'Night Train S02') return [release('Night Train S02 (1080p)')];
+    return [];
+  }, { title: 'Night Train Season 2', episodes: 3, status: 'FINISHED' }, [], failOnWarning);
+  assert.deepEqual(queries, ['Night Train Season 2', 'Night Train Season 2 batch', 'Night Train S02']);
+  assert.deepEqual(episodes.map((item) => item.episode), ['01', '02', '03']);
+});
+
+test('alternate magnets are limited to seeded releases of the same episode and resolution', () => {
+  const rows = nyaaEpisodes(series, [
+    release('Fool Night - 01 ~ 12 [1080p]', 'a', 100),
+    release('Fool Night - 02 ~ 04 [1080p]', 'b', 80),
+    release('Fool Night - 01 ~ 12 [1080p]', 'c', 0),
+    release('Fool Night - 01 ~ 12 [720p]', 'd', 30)
+  ]);
+  assert.equal(rows[0].downloads[0].alternateMagnets, undefined);
+  assert.deepEqual(rows[1].downloads[0].alternateMagnets, ['magnet:?xt=urn:btih:' + 'b'.repeat(40)]);
+  assert.equal(rows[4].downloads[0].alternateMagnets, undefined);
+  const many = Array.from({ length: 10 }, (_, i) => release('Fool Night S01 1080p', String(i), 50 - i));
+  assert.equal(nyaaEpisodes(series, many)[0].downloads[0].alternateMagnets?.length, 3);
+});
+
+test('a bare alias cannot pull a first-season pack into an explicitly numbered sequel', () => {
+  const sequel = { title: 'Night Train Season 2', aliases: ['Night Train'], episodes: 12, status: 'FINISHED' };
+  const wrongSeason = [release('Night Train S01 (1080p)'), release('Night Train Complete (720p)')];
+  assert.equal(hasNyaaEpisodes(sequel, wrongSeason), false);
+  assert.equal(nyaaEpisodes(sequel, [release('Night Train S02 Complete [1080p]')]).length, 12);
+});
+
+test('a newly dropped season with delayed catalog status only exposes confirmed episode files', async () => {
+  const airing = { ...series, status: 'RELEASING' };
+  const batch = { ...release('Fool Night S01 1080p (Batch)'), torrentId: 7 };
+  assert.deepEqual(nyaaEpisodes(airing, [batch]), []);
+  const available = await findNyaaEpisodes(async () => [batch], airing, [], failOnWarning, async () => [1, 2, 4]);
+  assert.deepEqual(available.map((entry) => entry.episode), ['01', '02', '04']);
+  assert.equal(hasNyaaEpisodes({ ...series, status: 'NOT_YET_RELEASED' }, [batch]), false);
 });

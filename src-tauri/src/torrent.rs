@@ -1,4 +1,5 @@
 mod episode;
+mod nyaa;
 
 use std::{
     collections::HashSet,
@@ -26,6 +27,7 @@ const STREAMABLE_FILES_PATTERN: &str =
 
 pub struct TorrentState {
     api: Api,
+    nyaa: nyaa::NyaaTorrents,
     stream_port: u16,
     download_dir: PathBuf,
     seeding: Arc<SeedingManager>,
@@ -136,6 +138,7 @@ impl TorrentState {
 
             Ok(Self {
                 api,
+                nyaa: nyaa::NyaaTorrents::new()?,
                 stream_port,
                 download_dir,
                 seeding,
@@ -189,6 +192,23 @@ fn parse_have_pieces(debug_bitfield: &str) -> Vec<bool> {
 }
 
 #[tauri::command]
+pub async fn nyaa_pack_episodes(
+    state: State<'_, TorrentState>,
+    torrent_id: u32,
+    info_hash: String,
+) -> Result<Vec<u32>, String> {
+    let hash = crate::seeding::normalize_info_hash(&info_hash)
+        .ok_or_else(|| "Invalid Nyaa.si torrent hash.".to_string())?;
+    if torrent_id == 0 {
+        return Err("Invalid Nyaa.si release ID.".into());
+    }
+    let torrent = state.nyaa.get(torrent_id, &hash).await?;
+    tokio::task::spawn_blocking(move || episode::pack_episodes(&torrent.files))
+        .await
+        .map_err(|_| "Unable to inspect the Nyaa.si episode list.".to_string())?
+}
+
+#[tauri::command]
 pub async fn add_magnet(
     state: State<'_, TorrentState>,
     magnet: String,
@@ -201,16 +221,21 @@ pub async fn add_magnet(
     let info_hash = magnet_info_hash(magnet.trim())?;
 
     state.seeding.begin_stream(&info_hash).await;
-    let response =
-        match start_streaming_torrent(&state.api, magnet.trim(), &info_hash, episode.as_deref())
-            .await
-        {
-            Ok(response) => response,
-            Err(error) => {
-                state.seeding.stream_failed(&info_hash).await;
-                return Err(error);
-            }
-        };
+    let response = match start_streaming_torrent(
+        &state.api,
+        &state.nyaa,
+        magnet.trim(),
+        &info_hash,
+        episode.as_deref(),
+    )
+    .await
+    {
+        Ok(response) => response,
+        Err(error) => {
+            state.seeding.stream_failed(&info_hash).await;
+            return Err(error);
+        }
+    };
     state
         .seeding
         .stream_started(&info_hash, response.details.name.clone())
@@ -221,36 +246,9 @@ pub async fn add_magnet(
     serde_json::to_value(response).map_err(|error| error.to_string())
 }
 
-fn select_episode(metadata: &librqbit::ListOnlyResponse, episode: &str) -> Result<usize, String> {
-    let mut files = Vec::new();
-    for file in metadata
-        .info
-        .iter_file_details()
-        .map_err(|error| error.to_string())?
-    {
-        if file.attrs().symlink {
-            return Err("The torrent contains an unsupported symbolic link.".into());
-        }
-        let components = file.filename.to_vec().map_err(|error| error.to_string())?;
-        if components.is_empty() {
-            return Err("The torrent contains an empty file path.".into());
-        }
-        for component in &components {
-            episode::validate_component(component)?;
-        }
-        files.push((
-            components.join("/"),
-            if file.attrs().padding { 0 } else { file.len },
-        ));
-    }
-    episode::select_file(
-        files.iter().map(|(name, len)| (name.as_str(), *len)),
-        episode,
-    )
-}
-
 async fn add_episode(
     api: &Api,
+    nyaa: &nyaa::NyaaTorrents,
     magnet: &str,
     info_hash: &str,
     episode: &str,
@@ -290,8 +288,35 @@ async fn add_episode(
             seen_peers: None,
         });
     }
+    let source_id = nyaa::source_id(magnet);
+    if let Some(id) = source_id {
+        if let Ok(torrent) = nyaa.get(id, info_hash).await {
+            let selected = episode::select_file(
+                torrent
+                    .files
+                    .iter()
+                    .map(|(name, len)| (name.as_str(), *len)),
+                episode,
+            )?;
+            return start_selected_file(
+                api,
+                AddTorrent::from_bytes(torrent.bytes.clone()),
+                info_hash,
+                selected,
+                None,
+            )
+            .await;
+        }
+    }
+    let fallback;
+    let magnet = if source_id.is_some() {
+        fallback = nyaa::fallback_magnet(info_hash)?;
+        &fallback
+    } else {
+        magnet
+    };
     let listing = tokio::time::timeout(
-        Duration::from_secs(45),
+        Duration::from_secs(if source_id.is_some() { 20 } else { 45 }),
         api.session().add_torrent(
             AddTorrent::from_url(magnet),
             Some(AddTorrentOptions {
@@ -302,7 +327,10 @@ async fn add_episode(
         ),
     )
     .await
-    .map_err(|_| "Timed out waiting for torrent metadata from peers.".to_string())?
+    .map_err(|_| {
+        "No peers provided the episode file list in time. Try again or choose another release."
+            .to_string()
+    })?
     .map_err(|error| format!("Could not retrieve torrent metadata: {error}"))?;
     let AddTorrentResponse::ListOnly(metadata) = listing else {
         return Err("The torrent engine did not return a file list.".into());
@@ -312,12 +340,33 @@ async fn add_episode(
     if metadata.info_hash != hash || parsed.info_hash != hash {
         return Err("The received metadata does not match the selected torrent.".into());
     }
-    let selected = select_episode(&metadata, episode)?;
-    api.api_add_torrent(
+    let files = episode::checked_files(&metadata.info)?;
+    let selected = episode::select_file(
+        files.iter().map(|(name, len)| (name.as_str(), *len)),
+        episode,
+    )?;
+    start_selected_file(
+        api,
         AddTorrent::from_bytes(metadata.torrent_bytes),
+        info_hash,
+        selected,
+        Some(metadata.seen_peers),
+    )
+    .await
+}
+
+async fn start_selected_file(
+    api: &Api,
+    torrent: AddTorrent<'_>,
+    info_hash: &str,
+    selected: usize,
+    initial_peers: Option<Vec<std::net::SocketAddr>>,
+) -> Result<ApiAddTorrentResponse, String> {
+    api.api_add_torrent(
+        torrent,
         Some(AddTorrentOptions {
             only_files: Some(vec![selected]),
-            initial_peers: Some(metadata.seen_peers),
+            initial_peers,
             overwrite: true,
             sub_folder: Some(info_hash.into()),
             ..Default::default()
@@ -329,12 +378,13 @@ async fn add_episode(
 
 async fn start_streaming_torrent(
     api: &Api,
+    nyaa: &nyaa::NyaaTorrents,
     magnet: &str,
     info_hash: &str,
     episode: Option<&str>,
 ) -> Result<ApiAddTorrentResponse, String> {
     let response = if let Some(episode) = episode {
-        add_episode(api, magnet, info_hash, episode).await?
+        add_episode(api, nyaa, magnet, info_hash, episode).await?
     } else {
         api.api_add_torrent(
             AddTorrent::from_url(magnet),
@@ -478,8 +528,9 @@ mod tests {
             .await
             .unwrap();
         let magnet = format!("magnet:?xt=urn:btih:{hash}");
+        let nyaa = super::nyaa::NyaaTorrents::new().unwrap();
         for number in ["01", "02", "01"] {
-            let result = super::start_streaming_torrent(&api, &magnet, &hash, Some(number))
+            let result = super::start_streaming_torrent(&api, &nyaa, &magnet, &hash, Some(number))
                 .await
                 .unwrap();
             assert_eq!(result.id, response.id);
@@ -490,7 +541,7 @@ mod tests {
             assert_eq!(selected[0].name, format!("Show - {number}.mkv"));
         }
         assert!(
-            super::start_streaming_torrent(&api, &magnet, &hash, Some("03"))
+            super::start_streaming_torrent(&api, &nyaa, &magnet, &hash, Some("03"))
                 .await
                 .is_err()
         );

@@ -49,6 +49,26 @@ test('Nyaa queries share the release cache and invalid or mismatched identities 
   assert.deepEqual(calls, ['nyaa_search', 'nyaa_search', 'catalog_media', 'catalog_media']);
 });
 
+test('Nyaa file lists validate IDs, share requests by hash and never cache malformed results', async () => {
+  const hash = 'a'.repeat(40);
+  let calls = 0;
+  const client = createCatalogClient(async <T>(name: string, args?: unknown): Promise<T> => {
+    calls++;
+    assert.equal(name, 'nyaa_pack_episodes');
+    assert.deepEqual(args, { torrentId: 7, infoHash: hash });
+    return (calls === 1 ? [1, '02'] : [12, 1, 3, 3]) as T;
+  }, { cacheScope: 'preview' });
+  await assert.rejects(client.loadNyaaPack(0, hash), /Invalid Nyaa/);
+  await assert.rejects(client.loadNyaaPack(7, 'bad'), /Invalid Nyaa/);
+  assert.equal(calls, 0);
+  await assert.rejects(client.loadNyaaPack(7, hash), /invalid episode list/);
+  const pending = client.loadNyaaPack(7, hash);
+  assert.equal(pending, client.loadNyaaPack(7, hash));
+  assert.deepEqual(await pending, [1, 3, 12]);
+  assert.deepEqual(await client.loadNyaaPack(8, hash), [1, 3, 12]);
+  assert.equal(calls, 2);
+});
+
 test('catalog client shares inflight searches and evicts rejected requests', async () => {
   let calls = 0;
   let fail = false;

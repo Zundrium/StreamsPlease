@@ -38,6 +38,7 @@ export type BackendCommands = {
   catalog_providers: Command<NoArgs, unknown>;
   catalog_media: Command<{ anilistId: number }, CatalogMedia>;
   nyaa_search: Command<{ query: string }, NyaaRelease[]>;
+  nyaa_pack_episodes: Command<{ torrentId: number; infoHash: string }, number[]>;
   catalog_request: Command<
     { provider: string; request: CatalogRequest; myAnimeListClientId?: string },
     unknown

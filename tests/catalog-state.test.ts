@@ -146,3 +146,35 @@ test('provider schedule failure is independent of catalog and can be retried', a
   assert.equal(catalog.scheduleError, '');
   catalog.dispose();
 });
+
+test('search finds older packs behind a full feed and ignores stale supplementary pages', async () => {
+  const calls: string[] = [];
+  const page = deferred<NyaaRelease[]>();
+  const row = { title: 'Unrelated - 01 [1080p]', infoHash: 'a'.repeat(40),
+    publishedAt: '', remake: false, trusted: true, seeders: 10 };
+  const full = Array.from({ length: 75 }, () => row);
+  const pack = { ...row, torrentId: 7, title: '[Group] Black Torch S01 [1080p]' };
+  const search = createCatalogSearch(
+    async () => ({ results: [{ ...anime, status: 'FINISHED', episodes: 12 }] }),
+    async () => index,
+    async (query) => {
+      calls.push(query);
+      if (query === 'Black Torch S01') return [pack];
+      if (query === 'Black Torch batch') return [];
+      if (query === 'black torch batch') return page.promise;
+      return full;
+    }
+  );
+  await search.search('Black Torch');
+  assert.equal(search.verifiedResults[0].nyaa, true);
+  assert.deepEqual(calls, ['Black Torch', 'Black Torch batch', 'Black Torch S01']);
+  const pending = search.search('black torch');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(calls.at(-1), 'black torch batch');
+  await search.search('other');
+  page.resolve([pack]);
+  await pending;
+  assert.equal(search.verifiedResults[0].nyaa, false);
+  assert.equal(search.nyaaLoading, false);
+  assert.equal(calls.at(-1), 'other');
+});

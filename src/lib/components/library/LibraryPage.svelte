@@ -21,7 +21,7 @@
     preferredTitle,
     saveProviderMapping
   } from '$lib/catalog';
-  import { preferredDownload } from '$lib/catalog/media';
+  import { playbackSource, preferredDownload } from '$lib/catalog/media';
   import { catalogPage } from '$lib/torrent/providers';
   import {
     libraryEntryMatches,
@@ -280,8 +280,7 @@
         title: details.title || entry.title,
         imageUrl: details.image_url || entry.imageUrl,
         episode: release.episode,
-        magnet: download.magnet,
-        quality: download.res,
+        ...playbackSource(release, download),
         day: entry.day,
         airingTime: entry.airingTime
       });

@@ -7,8 +7,8 @@ use tauri::State;
 
 use super::{
     http::{
-        check_status, ProviderFailure, ProviderHttp, ProviderPolicy, ProviderResponse,
-        NETWORK_COOLDOWN,
+        check_status, read_bounded_body, ProviderFailure, ProviderHttp, ProviderPolicy,
+        ProviderResponse, NETWORK_COOLDOWN,
     },
     validate_catalog_query, CatalogState,
 };
@@ -16,6 +16,8 @@ use crate::seeding::normalize_info_hash;
 
 const CATEGORY: &str = "1_2";
 const MAX_RESULTS: usize = 75;
+const MAX_TORRENT_BYTES: usize = 4 * 1024 * 1024;
+const DOWNLOAD_ROOT: &str = "https://nyaa.si/download/";
 static POLICY: ProviderPolicy = ProviderPolicy {
     label: "Nyaa.si",
     accept: "application/rss+xml, application/xml, text/xml",
@@ -28,8 +30,8 @@ static POLICY: ProviderPolicy = ProviderPolicy {
     interpret: interpret_feed,
 };
 
-pub(super) fn client() -> Result<ProviderHttp, String> {
-    let http = reqwest::Client::builder()
+pub(crate) fn http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
         .user_agent(concat!(
             "StreamsPlease/",
             env!("CARGO_PKG_VERSION"),
@@ -38,8 +40,42 @@ pub(super) fn client() -> Result<ProviderHttp, String> {
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(10))
         .build()
-        .map_err(|error| error.to_string())?;
-    Ok(ProviderHttp::new(http, &POLICY))
+        .map_err(|error| error.to_string())
+}
+
+pub(super) fn client() -> Result<ProviderHttp, String> {
+    Ok(ProviderHttp::new(http_client()?, &POLICY))
+}
+
+pub(crate) fn torrent_id(link: &str) -> Option<u32> {
+    let id = link.strip_prefix(DOWNLOAD_ROOT)?.strip_suffix(".torrent")?;
+    if id.starts_with('0') || !id.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    id.parse().ok()
+}
+
+pub(crate) async fn download_torrent(http: &reqwest::Client, id: u32) -> Result<Vec<u8>, String> {
+    if id == 0 {
+        return Err("Invalid Nyaa.si release ID.".into());
+    }
+    let response = http
+        .get(format!("{DOWNLOAD_ROOT}{id}.torrent"))
+        .timeout(Duration::from_secs(6))
+        .header(
+            "Accept",
+            "application/x-bittorrent, application/octet-stream",
+        )
+        .send()
+        .await
+        .map_err(|_| "Could not reach Nyaa.si for the torrent file.".to_string())?;
+    if response.status() != reqwest::StatusCode::OK {
+        return Err(format!(
+            "Nyaa.si could not provide the torrent file ({}).",
+            response.status()
+        ));
+    }
+    read_bounded_body(response, MAX_TORRENT_BYTES, "Nyaa.si torrent").await
 }
 
 fn search_url(query: &str) -> Result<Url, String> {
@@ -71,6 +107,7 @@ struct Channel {
 #[serde(default, rename_all = "camelCase")]
 struct Item {
     title: String,
+    link: String,
     category_id: String,
     pub_date: String,
     info_hash: String,
@@ -83,6 +120,8 @@ struct Item {
 #[serde(rename_all = "camelCase")]
 struct Release {
     title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    torrent_id: Option<u32>,
     info_hash: String,
     published_at: String,
     seeders: u32,
@@ -121,6 +160,7 @@ fn parse_feed(body: &[u8]) -> Result<Vec<Release>, String> {
         }
         releases.push(Release {
             title: title.into(),
+            torrent_id: torrent_id(&item.link),
             info_hash,
             published_at: item.pub_date,
             seeders,
@@ -148,7 +188,25 @@ pub async fn nyaa_search(state: State<'_, CatalogState>, query: String) -> Resul
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_feed, search_url};
+    use super::{parse_feed, search_url, torrent_id};
+
+    #[test]
+    fn only_uses_positive_release_ids_from_canonical_download_links() {
+        let link = "https://nyaa.si/download/1234.torrent";
+        assert_eq!(torrent_id(link), Some(1234));
+        for invalid in [
+            "http://nyaa.si/download/1.torrent",
+            "https://nyaa.si@localhost/download/1.torrent",
+            "https://nyaa.si/download/../1.torrent",
+            "https://nyaa.si/download/01.torrent",
+            "https://nyaa.si/download/0.torrent",
+            "https://nyaa.si/download/+1.torrent",
+            "https://nyaa.si/download/1.torrent?redirect=x",
+            "https://nyaa.si/download/4294967296.torrent",
+        ] {
+            assert_eq!(torrent_id(invalid), None);
+        }
+    }
 
     #[test]
     fn restricts_search_to_the_anime_feed_and_encodes_input() {
@@ -186,6 +244,15 @@ mod tests {
         let releases = parse_feed(xml.as_bytes()).unwrap();
         assert_eq!(releases.len(), 1);
         assert_eq!(releases[0].title, "[Group] Sky & Sea - 01 (1080p)");
+        assert_eq!(releases[0].torrent_id, None);
+        let xml = xml.replace(
+            "http://127.0.0.1:8080/",
+            "https://nyaa.si/download/1234.torrent",
+        );
+        assert_eq!(
+            parse_feed(xml.as_bytes()).unwrap()[0].torrent_id,
+            Some(1234)
+        );
         assert_eq!(releases[0].info_hash, hash.to_ascii_lowercase());
         assert_eq!(releases[0].seeders, 42);
         assert!(releases[0].trusted && !releases[0].remake);

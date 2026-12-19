@@ -1,4 +1,4 @@
-use std::sync::LazyLock;
+use std::{collections::BTreeMap, sync::LazyLock};
 
 use regex::Regex;
 
@@ -10,17 +10,17 @@ struct Patterns {
 static PATTERNS: LazyLock<Result<Patterns, regex::Error>> = LazyLock::new(|| {
     Ok(Patterns {
         extra: Regex::new(
-            r"(?i)(?:^|[ \[._\-\\/])(?:samples?|extras?|trailers?|ncop|nced|op|ed|pv|creditless)(?:[ \]_.\-\\/0-9]|$)",
+            r"(?i)(?:^|[ \[(._\-\\/])(?:samples?|extras?|trailers?|ncop|nced|op|ed|pv|creditless|ova|oad|specials?|sp)(?:[ \])_.\-\\/0-9]|$)",
         )?,
         numbers: [
             Regex::new(
-                r"(?i)(?:^|[ ._\-\[])(?:s[0-9]{1,2}[ ._-]*)?(?:e(?:p(?:isode)?)?\.?|#)[ _-]*([0-9]{1,5}(?:\.[0-9]{1,2})?)(?:v[0-9]+)?(?:$|[ ._\-\[\]()])",
+                r"(?i)(?:^|[ ._\-\[(])(?:s[0-9]{1,2}[ ._-]*)?(?:e(?:p(?:isode)?)?\.?|#)[ _-]*([0-9]{1,5}(?:\.[0-9]{1,2})?)(?:v[0-9]+)?(?:$|[ ._\-\[\]()])",
             )?,
             Regex::new(
                 r"(?i)[ _][-–—][ _]*([0-9]{1,5}(?:\.[0-9]{1,2})?)(?:v[0-9]+)?(?:$|[ ._\-\[\]()])",
             )?,
             Regex::new(
-                r"(?i)(?:^|[ ._\[])([0-9]{1,4}(?:\.[0-9]{1,2})?)(?:v[0-9]+)?(?:$|[ _\-\[\]()])",
+                r"(?i)(?:^|[ ._\[(])([0-9]{1,4}(?:\.[0-9]{1,2})?)(?:v[0-9]+)?(?:$|[ ._\-\[\]()])",
             )?,
         ],
     })
@@ -72,10 +72,39 @@ fn episode_number(value: &str) -> Option<f64> {
     main.parse::<f64>().ok()
 }
 
-pub(super) fn select_file<'a>(
-    files: impl Iterator<Item = (&'a str, u64)>,
-    episode: &str,
-) -> Result<usize, String> {
+pub(super) fn checked_files<B: AsRef<[u8]>>(
+    info: &librqbit::TorrentMetaV1Info<B>,
+) -> Result<Vec<(String, u64)>, String> {
+    let mut files = Vec::new();
+    for file in info
+        .iter_file_details()
+        .map_err(|error| error.to_string())?
+    {
+        if file.attrs().symlink {
+            return Err("The torrent contains an unsupported symbolic link.".into());
+        }
+        let components = file.filename.to_vec().map_err(|error| error.to_string())?;
+        if components.is_empty() || components.len() > 64 || files.len() >= 10_000 {
+            return Err("The torrent has an invalid or oversized file list.".into());
+        }
+        for component in &components {
+            validate_component(component)?;
+        }
+        files.push((
+            components.join("/"),
+            if file.attrs().padding { 0 } else { file.len },
+        ));
+    }
+    Ok(files)
+}
+
+struct Video {
+    index: usize,
+    number: Option<f64>,
+    explicit: bool,
+}
+
+fn video_files<'a>(files: impl Iterator<Item = (&'a str, u64)>) -> Result<Vec<Video>, String> {
     let patterns = PATTERNS.as_ref().map_err(|error| error.to_string())?;
     let mut videos = Vec::new();
     for (index, (path, length)) in files.enumerate() {
@@ -91,36 +120,69 @@ pub(super) fn select_file<'a>(
         {
             continue;
         }
-        if !patterns.extra.is_match(path) {
-            videos.push((index, stem));
+        if patterns.extra.is_match(path) {
+            continue;
+        }
+        let number = patterns
+            .numbers
+            .iter()
+            .enumerate()
+            .find_map(|(i, pattern)| {
+                pattern.captures_iter(stem).find_map(|capture| {
+                    let value = episode_number(capture.get(1)?.as_str())?;
+                    (i < 2 || value < 1900.0).then_some((value, i < 2))
+                })
+            });
+        videos.push(Video {
+            index,
+            number: number.map(|(value, _)| value),
+            explicit: number.is_some_and(|(_, explicit)| explicit),
+        });
+    }
+    Ok(videos)
+}
+
+pub(super) fn pack_episodes(files: &[(String, u64)]) -> Result<Vec<u32>, String> {
+    let videos = video_files(files.iter().map(|(name, len)| (name.as_str(), *len)))?;
+    if videos.len() < 2 {
+        return Ok(Vec::new());
+    }
+    let mut counts = BTreeMap::new();
+    for number in videos.into_iter().filter_map(|video| video.number) {
+        if number.fract() == 0.0 && (1.0..=9999.0).contains(&number) {
+            *counts.entry(number as u32).or_insert(0) += 1;
         }
     }
-    let number = |name: &str, patterns: &[Regex]| {
-        patterns.iter().find_map(|pattern| {
-            let capture = pattern.captures(name)?;
-            episode_number(capture.get(1)?.as_str())
-        })
-    };
+    Ok(counts
+        .into_iter()
+        .filter_map(|(n, count)| (count == 1).then_some(n))
+        .collect())
+}
+
+pub(super) fn select_file<'a>(
+    files: impl Iterator<Item = (&'a str, u64)>,
+    episode: &str,
+) -> Result<usize, String> {
+    let videos = video_files(files)?;
     let requested = episode_number(episode);
     match videos.as_slice() {
         [] => return Err("This torrent does not contain a supported episode video.".into()),
-        [(index, name)] => {
-            if let (Some(actual), Some(requested)) =
-                (number(name, &patterns.numbers[..2]), requested)
+        [video] => {
+            if let (true, Some(actual), Some(requested)) = (video.explicit, video.number, requested)
             {
                 if actual != requested {
                     return Err(format!("The file does not match episode {episode}."));
                 }
             }
-            return Ok(*index);
+            return Ok(video.index);
         }
         _ => {}
     }
     let requested =
         requested.ok_or_else(|| "This season pack needs a numeric episode number.".to_string())?;
-    let mut matching = videos.into_iter().filter_map(|(index, name)| {
-        (number(name, &patterns.numbers) == Some(requested)).then_some(index)
-    });
+    let mut matching = videos
+        .into_iter()
+        .filter_map(|video| (video.number == Some(requested)).then_some(video.index));
     let selected = matching.next().ok_or_else(|| {
         format!("Episode {episode} could not be located in the files of this torrent.")
     })?;
@@ -134,7 +196,43 @@ pub(super) fn select_file<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{select_file, validate_component, validate_episode};
+    use super::{pack_episodes, select_file, validate_component, validate_episode};
+
+    #[test]
+    fn pack_listing_and_selection_agree_across_mixed_names_gaps_and_extras() {
+        let files = [
+            "Extras/Fool Night S01E01.mkv",
+            "Fool.Night.S01E12.Epilogue.1080p.NF.WEB-DL.mkv",
+            "[Group] Fool Night - 01 [1080p NF WEB-DL HEVC EAC3][MultiSub][23DA25A3].mkv",
+            "Fool Night - 02 [720p].mkv",
+            "Fool Night (EP02) [1080p].mkv",
+            "Fool Night - 03.ass",
+            "Specials/Fool Night - 03.mkv",
+            "Fool Night OVA - 03.mkv",
+            "Fool Night - 04.5.mkv",
+            "Fool.Night.05.1080p.WEB.mkv",
+            "06 - A title.mp4",
+            "Fool Night (07) [1080p].mkv",
+            "Fool Night [2026] (1080p).mkv",
+        ]
+        .map(|path| (path.to_owned(), 200));
+        let numbers = pack_episodes(&files).unwrap();
+        assert_eq!(numbers, [1, 5, 6, 7, 12]);
+        let select = |episode: &str| {
+            select_file(
+                files.iter().map(|(name, len)| (name.as_str(), *len)),
+                episode,
+            )
+        };
+        for (number, index) in numbers.into_iter().zip([2, 9, 10, 11, 1]) {
+            assert_eq!(select(&number.to_string()).unwrap(), index);
+        }
+        assert!(select("02").is_err());
+        assert!(select("03").is_err());
+        assert!(pack_episodes(&[("Movie.mkv".into(), 1)])
+            .unwrap()
+            .is_empty());
+    }
 
     #[test]
     fn selects_episode_in_original_file_order_without_extras() {

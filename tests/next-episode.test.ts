@@ -113,3 +113,18 @@ test('stale plans are discarded and failures clear the suggestion', async () => 
     { episode: null, fromLibrary: false }
   );
 });
+
+test('Watch next stays on a working Nyaa season pack without reusing alternatives across providers', async () => {
+  const details = show('current', ['02', '03']);
+  const next = details.episode['03'];
+  next.provider = 'nyaa';
+  next.downloads[0].alternateMagnets = [request.magnet, 'magnet:?third'];
+  const plan = await planNextEpisode(request, deps({ current: details }));
+  assert.equal(plan?.episode?.episode, '03');
+  assert.equal(plan?.episode?.magnet, request.magnet);
+  assert.deepEqual(plan?.episode?.alternateMagnets, ['magnet:?third']);
+  next.provider = 'subsplease';
+  const preferred = await planNextEpisode(request, deps({ current: details }));
+  assert.equal(preferred?.episode?.magnet, next.downloads[0].magnet);
+  assert.equal(preferred?.episode?.alternateMagnets, undefined);
+});

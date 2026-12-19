@@ -23,7 +23,7 @@ import type {
 
 import { createCatalogCoordinator } from '$lib/catalog/coordinator';
 import { seasonItems, validSearchQuery, type CatalogSearchResponse } from '$lib/catalog/providers';
-import { normalizeNyaaReleases } from '$lib/torrent/nyaa';
+import { normalizeNyaaReleases, validNyaaId } from '$lib/torrent/nyaa';
 import { errorMessage } from '$lib/errors';
 const DEFAULT_MAX_CONCURRENT_REQUESTS = 4;
 const DEFAULT_MAX_ENTRIES = 100;
@@ -169,6 +169,19 @@ export function createCatalogClient(
       if (!validSearchQuery(query)) return Promise.reject(new Error('Invalid Nyaa.si search.'));
       return request(`nyaa:${normalizedKey(query)}`, 5 * 60 * 1000, async () =>
         normalizeNyaaReleases(await call('nyaa_search', { query: query.trim() })));
+    },
+    loadNyaaPack(torrentId: number, infoHash: string): Promise<number[]> {
+      if (!validNyaaId(torrentId) || !/^[a-f0-9]{40}$/.test(infoHash)) {
+        return Promise.reject(new Error('Invalid Nyaa.si release.'));
+      }
+      return request('nyaa-pack:' + infoHash, 30 * 60 * 1000, async () => {
+        const episodes: unknown = await call('nyaa_pack_episodes', { torrentId, infoHash });
+        if (!Array.isArray(episodes) || episodes.length > 10_000 ||
+          !episodes.every((number) => Number.isInteger(number) && number > 0 && number <= 9999)) {
+          throw new Error('Nyaa.si returned an invalid episode list.');
+        }
+        return [...new Set<number>(episodes)].sort((a, b) => a - b);
+      });
     },
     loadMedia(anilistId: number): Promise<CatalogMedia> {
       if (!Number.isSafeInteger(anilistId) || anilistId < 1 || anilistId > 2_147_483_647) {

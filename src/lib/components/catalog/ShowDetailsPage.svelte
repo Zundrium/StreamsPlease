@@ -42,7 +42,7 @@
   import CatalogNotice from '$lib/components/catalog/CatalogNotice.svelte';
   import { isTauri } from '$lib/backend';
   import { decodeEntities, errorMessage, metadataLabel, posterUrl, preferredTitle } from '$lib/catalog';
-  import { preferredDownload, trailerLinks } from '$lib/catalog/media';
+  import { playbackSource, preferredDownload, trailerLinks } from '$lib/catalog/media';
   import { TORRENT_PROVIDERS } from '$lib/settings';
   import { buildEpisodeSupplements, episodeNumberKey } from '$lib/episodeMetadata';
   import { firstUnwatchedEpisode, resumePosition } from '$lib/library';
@@ -343,7 +343,7 @@
   function qualityLabel(release: SubsPleaseRelease): string {
     return [...new Set(release.downloads.map((download) => download.res))]
       .sort((left, right) => Number(left) - Number(right))
-      .map((quality) => `${quality}p`)
+      .map((quality) => quality ? `${quality}p` : 'Auto')
       .join(' · ');
   }
 
@@ -422,8 +422,7 @@
         title: details?.title || show.title,
         imageUrl: details?.image_url || show.image_url,
         episode: release.episode,
-        magnet: download.magnet,
-        quality: download.res,
+        ...playbackSource(release, download),
         day,
         airingTime: show.time
       });

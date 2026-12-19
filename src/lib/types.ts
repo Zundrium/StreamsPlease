@@ -349,6 +349,7 @@ export interface TorrentProviderPreference {
 
 export interface NyaaRelease {
   title: string;
+  torrentId?: number;
   infoHash: string;
   publishedAt: string;
   seeders: number;
@@ -360,6 +361,7 @@ export interface SubsPleaseDownload {
   res: string;
   torrent: string;
   magnet: string;
+  alternateMagnets?: string[];
   xdcc?: string;
   releaseTitle?: string;
   seeders?: number;
@@ -474,6 +476,7 @@ export interface EpisodePlaybackRequest {
   imageUrl: string;
   episode: string;
   magnet: string;
+  alternateMagnets?: string[];
   quality: string;
   day?: DayName;
   airingTime?: string;

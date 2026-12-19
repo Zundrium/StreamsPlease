@@ -1,6 +1,6 @@
 import { errorMessage } from '$lib/catalog/presentation';
 import { loadProviderMappings, matchSubsPleaseSeason, searchArchive } from '$lib/catalog/matching';
-import { hasNyaaEpisodes } from '$lib/torrent/nyaa';
+import { additionalPackSearch, hasNyaaEpisodes } from '$lib/torrent/nyaa';
 import { releaseSeries } from '$lib/torrent/providers';
 import type { CatalogMedia, NyaaRelease, SubsPleaseIndexResponse } from '$lib/types';
 import { validSearchQuery, type CatalogProvenance, type CatalogSearchResponse } from '$lib/catalog/providers';
@@ -76,6 +76,24 @@ export function createCatalogSearch(
         (reason: unknown) => { if (current()) nyaaError = errorMessage(reason); }
       ).finally(() => { if (current()) nyaaLoading = false; })
     ]);
+    if (!current() || !loadNyaa) return;
+    const extra = additionalPackSearch(term, results.map(releaseSeries), nyaaReleases);
+    if (!extra) return;
+    nyaaLoading = true;
+    try {
+      for (const query of extra.queries) {
+        const packs = await loadNyaa(query);
+        if (!current()) return;
+        if (hasNyaaEpisodes(extra.series, packs)) {
+          nyaaReleases = [...nyaaReleases, ...packs];
+          break;
+        }
+      }
+    } catch (reason) {
+      if (current()) nyaaError = errorMessage(reason);
+    } finally {
+      if (current()) nyaaLoading = false;
+    }
   }
 
   function clear(): void {

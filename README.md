@@ -45,7 +45,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 - **Rich show pages.** Artwork, synopsis, genres, and scores come from AniList, MyAnimeList, Jikan, or Kitsu, in the order you choose. If one fails, the next one or a saved result takes over.
 - **Search across seasons.** Search checks the enabled torrent providers alongside the metadata catalog. The results and episode rows show where releases were found.
 - **Set episode priority.** Under **Account settings → Preferences → Torrent providers**, turn each source on or off and change its position. Both start enabled. SubsPlease gets first choice by default and Nyaa.si fills gaps, including series missing from the archive.
-- **Play season packs.** Select an episode to stream its matching file. Ambiguous selections produce an error so you can choose a different source.
+- **Play season packs.** Pick one episode from a full-season torrent. StreamsPlease checks the file list and selects just that video. If a Nyaa.si release stalls, **Try another release** switches to an available alternative at the same quality.
 
 ### A real player, not a browser tab
 

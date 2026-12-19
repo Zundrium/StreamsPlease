@@ -195,6 +195,7 @@
   const decideDiscoveryShow = setDiscoveryVerdict;
   let libraryEntries = $derived(library.entries);
   let playingEpisode = $state<EpisodePlaybackRequest | null>(null);
+  let openingEpisode = $state<EpisodePlaybackRequest | null>(null);
   let nextEpisode = $state<EpisodePlaybackRequest | null>(null);
   let nextEpisodeFromLibrary = $state(false);
   let nextEpisodeStarting = $state(false);
@@ -414,10 +415,12 @@
   );
   let waitingForPeers = $derived(
     phase === 'buffering' &&
+      stats !== null &&
       Date.now() - stream.bufferingStartedAt > 12_000 &&
       livePeers === 0 &&
       downloadSpeed === 0
   );
+  let retryEpisode = $derived(room.role === 'solo' ? openingEpisode ?? playingEpisode : null);
   let bitrateLabel = $derived(
     tracks.find((track) => track.type === 'video')?.codec?.toUpperCase() ??
       (current?.video.name.toLowerCase().endsWith('.mkv') ? 'MKV' : 'AUTO')
@@ -1213,18 +1216,28 @@
     episodeOriginView = originView;
     queueOpen = false;
     playingEpisode = null;
+    openingEpisode = request;
     autoMarkedPlaybackKey = '';
     const started = await startTorrent(request.magnet, startAt, request.episode);
     if (!started || !episodeRequests.isCurrent(generation)) return;
+    openingEpisode = null;
     playingEpisode = request;
     void prepareNextEpisode(request, generation);
   }
 
   async function stopEpisode(): Promise<void> {
     flushResumePoint();
+    openingEpisode = null;
     const generation = episodeRequests.next();
     await torrents.stop();
     if (episodeRequests.isCurrent(generation)) phase = 'idle';
+  }
+
+  function tryAnotherRelease() {
+    const request = retryEpisode;
+    if (!request?.alternateMagnets?.length) return;
+    const [magnet, ...alternateMagnets] = request.alternateMagnets;
+    void requestEpisode({ ...request, magnet, alternateMagnets });
   }
 
   function dismissNextEpisode(): void {
@@ -1439,7 +1452,11 @@
 
   async function retryPlayback() {
     const torrent = current;
-    if (!torrent || trailerPlayback || mpvMediaOwner !== 'episode') return;
+    if (trailerPlayback || mpvMediaOwner !== 'episode') return;
+    if (!torrent) {
+      if (retryEpisode) await requestEpisode(retryEpisode);
+      return;
+    }
     error = '';
     stream.restart();
     phase = 'buffering';
@@ -1459,6 +1476,15 @@
   }
 
 </script>
+
+{#snippet retryActions(waiting: boolean)}
+  <div class="pointer-events-auto col-start-2 mt-3 flex flex-wrap gap-2" class:justify-center={waiting}>
+    <Button variant="ghost" size="sm" onclick={() => void retryPlayback()}>{waiting ? 'Retry connection' : 'Try again'}</Button>
+    {#if retryEpisode?.alternateMagnets?.length}
+      <Button size="sm" onclick={tryAnotherRelease}>Try another release</Button>
+    {/if}
+  </div>
+{/snippet}
 
 <div class="grid h-screen min-h-0 grid-cols-[minmax(0,1fr)] overflow-hidden text-(--text) {immersiveMode ? 'grid-rows-[minmax(0,1fr)]' : 'grid-rows-[4rem_minmax(0,1fr)]'}">
   {#if !immersiveMode}
@@ -1587,20 +1613,18 @@
             <div class="grid size-full place-items-center text-white" role="status" aria-live="polite">
               <div class="flex flex-col items-center text-center">
                 <Spinner class="size-11 border-[3px] border-white/15 border-t-white" />
-                <h2 class="mt-5 text-base font-medium tracking-[-0.01em]">Connecting</h2>
-                <p class="mt-1.5 text-xs text-white/48">Finding seeders for this episode</p>
-                <div class="mt-5 flex items-center gap-3 text-[10px] font-medium uppercase tracking-[0.14em] text-white/34">
-                  <span>Seeders</span>
-                  <strong class="font-medium text-white/65">Searching</strong>
-                  <span class="h-3 w-px bg-white/14" aria-hidden="true"></span>
-                  <span>Download</span>
-                  <strong class="font-medium normal-case tracking-normal text-white/65">—</strong>
-                </div>
+                <h2 class="mt-5 text-base font-medium tracking-[-0.01em]">Opening episode {openingEpisode?.episode}</h2>
+                <p class="mt-1.5 text-xs text-white/48">Checking the torrent file list</p>
               </div>
             </div>
-          {:else if !current && phase === 'error'}
-            <div class="grid size-full place-items-center p-6">
-              <Alert variant="destructive" class="max-w-md"><AlertCircle class="size-5" /><AlertTitle>Episode could not start</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>
+          {:else if phase === 'error'}
+            <div class="absolute inset-0 z-30 grid place-items-center p-6">
+              <Alert variant="destructive" class="max-w-md">
+                <AlertCircle class="size-5" />
+                <AlertTitle>{current ? 'Stream' : 'Episode'} could not start</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+                {#if current || retryEpisode}{@render retryActions(false)}{/if}
+              </Alert>
             </div>
           {/if}
 
@@ -1619,9 +1643,7 @@
                   <span>Download</span>
                   <strong class="font-medium normal-case tracking-normal tabular-nums text-white/65">{downloadSpeedLabel}</strong>
                 </div>
-                {#if waitingForPeers}
-                  <Button variant="ghost" size="sm" class="pointer-events-auto mt-4 text-white/70 hover:bg-white/10 hover:text-white" onclick={() => void retryPlayback()}>Retry connection</Button>
-                {/if}
+                {#if waitingForPeers}{@render retryActions(true)}{/if}
               </div>
             </div>
           {/if}
@@ -1636,12 +1658,6 @@
                   <Button variant="ghost" size="sm" class="pointer-events-auto mt-4 text-white/70 hover:bg-white/10 hover:text-white" onclick={room.playAnyway}>Play anyway</Button>
                 {/if}
               </div>
-            </div>
-          {/if}
-
-          {#if current && phase === 'error'}
-            <div class="grid size-full place-items-center p-6">
-              <Alert variant="destructive" class="max-w-md"><AlertCircle class="size-5" /><AlertTitle>Stream could not start</AlertTitle><AlertDescription>{error}</AlertDescription><Button variant="ghost" size="sm" class="mt-3" onclick={() => void retryPlayback()}>Try again</Button></Alert>
             </div>
           {/if}
 

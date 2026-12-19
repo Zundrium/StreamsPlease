@@ -54,6 +54,7 @@ pub fn run() {
             catalog::catalog_request,
             catalog::catalog_media,
             catalog::nyaa::nyaa_search,
+            torrent::nyaa_pack_episodes,
             catalog::subsplease::subsplease_schedule,
             catalog::subsplease::subsplease_index,
             catalog::subsplease::subsplease_show,

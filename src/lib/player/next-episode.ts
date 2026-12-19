@@ -1,4 +1,4 @@
-import { preferredDownload } from '$lib/catalog/media';
+import { playbackSource, preferredDownload } from '$lib/catalog/media';
 import { libraryEntryMatches, nextUnwatchedEpisode, sortEpisodeNumbers } from '$lib/library';
 import type {
   EpisodePlaybackRequest,
@@ -78,7 +78,8 @@ function playbackRequest(
   details: SubsPleaseShowResponse,
   release: SubsPleaseRelease,
   download: SubsPleaseDownload,
-  fallback: Pick<EpisodePlaybackRequest, 'anilistId' | 'slug' | 'title' | 'imageUrl' | 'day' | 'airingTime'>
+  fallback: Pick<EpisodePlaybackRequest, 'anilistId' | 'slug' | 'title' | 'imageUrl' | 'day' | 'airingTime'>,
+  currentMagnet?: string
 ): EpisodePlaybackRequest {
   return {
     anilistId: details.metadata_id ?? fallback.anilistId,
@@ -86,8 +87,7 @@ function playbackRequest(
     title: details.title || fallback.title,
     imageUrl: details.image_url || fallback.imageUrl,
     episode: release.episode,
-    magnet: download.magnet,
-    quality: download.res,
+    ...playbackSource(release, download, currentMagnet),
     day: fallback.day,
     airingTime: fallback.airingTime
   };
@@ -138,7 +138,7 @@ export async function planNextEpisode(
       ? continuationDownload(release, request.quality, deps.preferredQuality)
       : undefined;
     if (release && download?.magnet) {
-      return { episode: playbackRequest(details, release, download, request), fromLibrary: false };
+      return { episode: playbackRequest(details, release, download, request, request.magnet), fromLibrary: false };
     }
 
     const recommendation = await libraryRecommendation(request, deps);

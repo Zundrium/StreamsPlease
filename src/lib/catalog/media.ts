@@ -1,6 +1,7 @@
 import { DAY_ORDER } from '$lib/types';
 import type {
   DayName,
+  EpisodePlaybackRequest,
   PlaybackQuality,
   SubsPleaseDownload,
   SubsPleaseRelease,
@@ -40,6 +41,18 @@ export function trailerLinks(trailer: TrailerSource | null | undefined, origin =
     };
   }
   return { watchUrl: '', embedUrl: '' };
+}
+
+export function playbackSource(
+  release: SubsPleaseRelease,
+  download: SubsPleaseDownload,
+  currentMagnet?: string
+): Pick<EpisodePlaybackRequest, 'magnet' | 'quality' | 'alternateMagnets'> {
+  const { magnet, res: quality } = download;
+  if (release.provider !== 'nyaa' || !download.alternateMagnets?.length) return { magnet, quality };
+  const sources = [magnet, ...download.alternateMagnets];
+  const index = currentMagnet ? Math.max(0, sources.indexOf(currentMagnet)) : 0;
+  return { magnet: sources[index], quality, alternateMagnets: sources.slice(index + 1) };
 }
 
 export function preferredDownload(

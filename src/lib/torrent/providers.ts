@@ -10,7 +10,8 @@ import type {
   SubsPleaseShowResponse, TorrentProviderId
 } from '$lib/types';
 
-type Sources = Pick<CatalogClient, 'loadSearch' | 'loadMedia' | 'loadIndex' | 'loadShow' | 'loadNyaa' | 'loadSchedule'>;
+type Sources = Pick<CatalogClient, 'loadSearch' | 'loadMedia' | 'loadIndex' | 'loadShow' | 'loadNyaa' | 'loadSchedule'>
+  & Partial<Pick<CatalogClient, 'loadNyaaPack'>>;
 type Episodes = SubsPleaseShowResponse['episode'];
 
 export function catalogPage(id: number): string {
@@ -159,12 +160,14 @@ export function createTorrentProviders(
     async function indexedReleases() {
       const show = await catalogDetails();
       if (!show.title) return [];
+      const inspect = client.loadNyaaPack;
       return findNyaaEpisodes(loadNyaa, {
         title: show.title, aliases: [...(media ? animeTitles(media) : []), show.archive_title ?? ''],
         episodes: show.episode_count ?? media?.episodes ?? entry?.episodeCount,
         format: show.format ?? media?.format, year: show.year ?? media?.seasonYear,
         status: show.status ?? media?.status
-      }, [show.archive_title, media?.title.romaji, search?.query], (reason) => warnings.push(errorMessage(reason)));
+      }, [show.archive_title, media?.title.romaji, search?.query], (reason) => warnings.push(errorMessage(reason)),
+        inspect && ((torrentId, hash) => enabled().includes('nyaa') ? inspect(torrentId, hash) : Promise.resolve([])));
     }
 
     const adapters: Record<TorrentProviderId, () => Promise<SubsPleaseRelease[]>> = {

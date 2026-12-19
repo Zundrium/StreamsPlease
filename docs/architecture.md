@@ -4,7 +4,7 @@
 SvelteKit UI + Lily components (Tauri WebView)
   ├─ catalog coordinator ──> native provider registry ──> AniList / MyAnimeList / Jikan / Kitsu
   │                              └─ persistent cross-provider identity resolver
-  ├─ torrent providers ──> SubsPlease archive and Nyaa.si RSS
+  ├─ torrent providers ──> SubsPlease archive and Nyaa.si RSS and torrent metadata
   ├─ Tauri commands ──> librqbit session ──> trackers / DHT / peers
   ├─ player controls ─> in-process libmpv playback ──> episodes + trailers
   ├─ trailer search ───> bundled yt-dlp + Deno ──> first YouTube result
@@ -61,18 +61,27 @@ adapter ranks candidates within each resolution using seed availability, episode
 trusted status, remake status and seeder count. A source outage leaves the other results usable.
 
 The native `nyaa_search` command queries the fixed HTTPS RSS endpoint in anime category
-`1_2`. It limits response size, validates the XML and v1 info hashes, and discards links
-from the feed. Magnets contain just the verified hash. Searches are paced and cached for
-five minutes. No Nyaa.si WebView permissions are required. The background Library refresh
-uses only known SubsPlease pages and avoids replacing complementary episode lists.
+`1_2`. It validates the XML and v1 info hashes and extracts a numeric ID only from canonical
+Nyaa.si download links. RSS requests are paced and cached for five minutes. A full RSS page
+can trigger more specific searches for a batch, a season number or a complete release.
+No Nyaa.si WebView permissions are required. The background Library refresh uses only known
+SubsPlease pages and avoids replacing complementary episode lists.
+
+On a series page, `nyaa_pack_episodes` can inspect up to three candidate packs to fill gaps.
+The backend fetches a size-limited torrent file over HTTPS without redirects, checks the
+info hash, piece count and file paths, and retains only approved Nyaa.si tracker addresses.
+The command returns unique episode numbers. It never starts a download session for the videos.
+The six most recent verified torrent files are kept in memory for playback.
 
 The AniList ID remains the library identity. A series without an archive page uses
 `anilist-<id>` as its local page key. The `catalog_media` command restores metadata by ID
 when opening it from the library, a backup or a related series. Confirmed archive matches
 can replace that page key while retaining progress.
 
-When `add_magnet` receives an episode, it resolves metadata before starting the download.
-It validates paths and selects one video index. Ambiguous multi-file matches fail before
+When `add_magnet` receives an episode, it first checks for a cached torrent. Nyaa.si magnets
+carry the canonical download link as an `xs` hint. Rust reconstructs the URL from the validated
+ID and uses the verified torrent file. If the file is unavailable, the client can also retrieve
+metadata through the trackers and DHT. It selects one video index. Ambiguous multi-file matches fail before
 playback. Reopening the same hash updates the existing session's selected file. Piece
 offsets use the complete file list, while the cache counts bytes already downloaded for
 other episodes in the pack. The room protocol already carries the episode number.
@@ -128,3 +137,5 @@ Saved preview results still take precedence; use a fresh browser profile for an 
 Remote artwork and trailer embeds still need network access. The preview uses simulated
 episode playback. Search for **Fool Night** for a Nyaa.si-only pack or **Black Torch** for
 overlapping releases. Use `?catalogPreview=nyaa-offline` to simulate an RSS outage.
+Use `?catalogPreview=nyaa-retry` and play **Fool Night** to switch from an unavailable
+release to another pack.

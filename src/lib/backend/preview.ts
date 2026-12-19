@@ -153,6 +153,8 @@ function previewRecommendations(ids: number[]): AniListSearchResult[] {
 }
 
 const previewPackHash = 'f'.repeat(40);
+const previewPackId = 123456;
+const unavailablePackHash = 'e'.repeat(40);
 const previewNyaaSeries: AniListSearchResult = {
   id: 213457,
   title: { english: 'Fool Night', romaji: 'Fool Night', native: 'フールナイト' },
@@ -167,10 +169,13 @@ function previewNyaa(query: string): NyaaRelease[] {
   if (catalogPreviewMode() === 'nyaa-offline') throw new Error('Nyaa.si is unavailable in this preview.');
   const term = normalizeTitle(query);
   const releases = [
-    { title: '[Preview] Fool Night - 01 ~ 12 [1080p][MultiSub] [BATCH]', infoHash: previewPackHash },
+    { title: '[Preview] Fool Night S01 [1080p][MultiSub] [BATCH]', infoHash: previewPackHash, torrentId: previewPackId },
     { title: '[Preview] Black Torch - 03 [1080p]', infoHash: 'a'.repeat(40) },
     { title: '[Preview] Black Torch - 04 [720p]', infoHash: 'b'.repeat(40) }
   ];
+  if (catalogPreviewMode() === 'nyaa-retry') {
+    releases.push({ title: '[Preview] Fool Night - 01 ~ 12 [1080p] [BATCH]', infoHash: unavailablePackHash, torrentId: 123457 });
+  }
   return releases.filter(({ title }) => normalizeTitle(title).includes(term)).map((item) => ({
     ...item, seeders: 42, trusted: true, remake: false, publishedAt: '2026-11-26T12:00:00Z'
   }));
@@ -391,7 +396,11 @@ const previewHandlers: PreviewHandlers = {
     mockStartedAt = Date.now();
     mockFileId = 0;
     mockFiles = mockDetails.files ?? [];
-    if (magnet === 'magnet:?xt=urn:btih:' + previewPackHash) {
+    const source = magnet.split('&')[0];
+    if (source === 'magnet:?xt=urn:btih:' + unavailablePackHash && catalogPreviewMode() === 'nyaa-retry') {
+      throw new Error('No peers provided the episode file list in time. Try again or choose another release.');
+    }
+    if (source === 'magnet:?xt=urn:btih:' + previewPackHash) {
       if (!episode || !/^(?:0?[1-9]|1[0-2])$/.test(episode)) throw new Error('Choose an episode from this pack.');
       mockFileId = Number(episode) - 1;
       mockFiles = Array.from({ length: 12 }, (_, index) => {
@@ -460,6 +469,11 @@ const previewHandlers: PreviewHandlers = {
   subsplease_schedule: ({ timezone }) => ({ tz: String(timezone ?? 'Europe/Amsterdam'), schedule }),
   subsplease_index: () => mockIndex,
   nyaa_search: ({ query }) => previewNyaa(query),
+  nyaa_pack_episodes: ({ torrentId, infoHash }) => {
+    if (!(torrentId === previewPackId && infoHash === previewPackHash)
+      && !(torrentId === 123457 && infoHash === unavailablePackHash)) throw new Error('Unknown preview torrent.');
+    return Array.from({ length: 12 }, (_, i) => i + 1);
+  },
   catalog_media: ({ anilistId }) => {
     if (anilistId === previewNyaaSeries.id) return structuredClone(previewNyaaSeries);
     const show = mockIndex.shows.find((item) => previewId(item.page) === anilistId);

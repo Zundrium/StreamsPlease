@@ -16,7 +16,11 @@ Search checks the enabled sources in parallel with the anime catalog. On a serie
 
 Nyaa.si is an index of releases from multiple groups. Enabling it sends search terms and series titles to its English-translated anime RSS search when needed. The automatic library refresh does not submit your library to Nyaa.si. Open a series to check for new Nyaa.si episodes. Hover over the release information to inspect the release title. A seed count is a snapshot and cannot guarantee playback.
 
-Matching covers recognizable episode numbers, explicit ranges and labeled season packs. A full season label can use a finished series' known episode count. The player verifies the selected file against torrent metadata before streaming. If a pack is ambiguous, change the provider order or disable that source and reopen the series. Each RSS query checks up to 75 releases. A full page that leaves gaps in a finished season triggers a separate batch search. Other languages, unusual file names or older releases can be missed.
+StreamsPlease recognizes individual episodes, number ranges, season labels and complete collections. When you open a series, it can read the file lists of matching Nyaa.si torrents over HTTPS. This also works for older packs that omit the episode range or resolution. A missing resolution appears as **Auto**. Video downloads start when you choose an episode. Files with ambiguous episode numbers are skipped.
+
+Each RSS search checks up to 75 releases. If a full page leaves gaps in a finished series, StreamsPlease can search for the batch, season number and complete collection separately. Unusual file names and packs spanning multiple seasons may still be missed.
+
+If a torrent stalls or cannot start, use **Try another release** when available. It keeps the episode and quality and tries a different torrent from the same provider. **Watch next** keeps using the working pack when it also contains the next episode. In a watch room, the host chooses the shared release.
 
 ## Catalog metadata
 
