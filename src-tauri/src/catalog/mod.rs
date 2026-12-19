@@ -16,6 +16,7 @@ mod identity;
 mod jikan;
 mod kitsu;
 mod myanimelist;
+pub mod nyaa;
 pub mod subsplease;
 
 use identity::IdentityResolver;
@@ -391,6 +392,7 @@ type MyAnimeListSession = (String, Arc<myanimelist::MyAnimeListAdapter>);
 
 pub struct CatalogState {
     http: reqwest::Client,
+    nyaa: http::ProviderHttp,
     anilist: Arc<anilist::AniListClient>,
     identity: Arc<IdentityResolver>,
     myanimelist: Mutex<Option<MyAnimeListSession>>,
@@ -437,6 +439,7 @@ impl CatalogState {
         }
 
         Ok(Self {
+            nyaa: nyaa::client()?,
             http,
             anilist,
             identity,
@@ -520,6 +523,23 @@ pub async fn catalog_request(
         return adapter.request(request, cache_dir).await;
     }
     state.adapter(&provider)?.request(request, cache_dir).await
+}
+
+#[tauri::command]
+pub async fn catalog_media(
+    state: State<'_, CatalogState>,
+    anilist_id: i64,
+) -> Result<Value, String> {
+    let value = state
+        .anilist
+        .metadata_by_id(anilist_id)
+        .await?
+        .ok_or_else(|| "This series could not be found on AniList.".to_string())?;
+    let media = CatalogMedia::from_anilist(value)?;
+    if media.id != anilist_id {
+        return Err("AniList returned a different series.".into());
+    }
+    serde_json::to_value(media).map_err(|error| error.to_string())
 }
 
 #[tauri::command]

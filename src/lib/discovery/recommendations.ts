@@ -79,7 +79,7 @@ export function mergeRecommendationDetails(
   return {
     ...details,
     title: preferredTitle(recommendation),
-    synopsis: recommendation.description ?? details.synopsis,
+    synopsis: recommendation.description?.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() || details.synopsis,
     image_url:
       recommendation.coverImage?.extraLarge ??
       recommendation.coverImage?.large ??

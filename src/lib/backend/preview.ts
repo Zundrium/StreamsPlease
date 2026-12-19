@@ -12,6 +12,7 @@ import type {
   AnimeSeason,
   AniListSearchResult,
   AniListSeasonResponse,
+  NyaaRelease,
   SeedingEpisode,
   SeedingOverview,
   SubsPleaseIndexResponse,
@@ -151,10 +152,35 @@ function previewRecommendations(ids: number[]): AniListSearchResult[] {
     }));
 }
 
+const previewPackHash = 'f'.repeat(40);
+const previewNyaaSeries: AniListSearchResult = {
+  id: 213457,
+  title: { english: 'Fool Night', romaji: 'Fool Night', native: 'フールナイト' },
+  description: 'In a world without sunlight, humanity survives by turning people into plants. Toshiro must decide what he is willing to give up.',
+  coverImage: { extraLarge: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx213457-gN5p1GZjK3zi.jpg' },
+  bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/213457-5Y8ybSHL7utP.jpg',
+  season: 'FALL', seasonYear: 2026, status: 'FINISHED', episodes: 12, format: 'ONA',
+  averageScore: 82, genres: ['Drama', 'Sci-Fi', 'Thriller']
+};
+
+function previewNyaa(query: string): NyaaRelease[] {
+  if (catalogPreviewMode() === 'nyaa-offline') throw new Error('Nyaa.si is unavailable in this preview.');
+  const term = normalizeTitle(query);
+  const releases = [
+    { title: '[Preview] Fool Night - 01 ~ 12 [1080p][MultiSub] [BATCH]', infoHash: previewPackHash },
+    { title: '[Preview] Black Torch - 03 [1080p]', infoHash: 'a'.repeat(40) },
+    { title: '[Preview] Black Torch - 04 [720p]', infoHash: 'b'.repeat(40) }
+  ];
+  return releases.filter(({ title }) => normalizeTitle(title).includes(term)).map((item) => ({
+    ...item, seeders: 42, trusted: true, remake: false, publishedAt: '2026-11-26T12:00:00Z'
+  }));
+}
+
 function previewSearch(query: string): AniListSearchResult[] {
   const term = normalizeTitle(query);
   const current = currentSeason();
   const candidates = [
+    previewNyaaSeries,
     ...previewSeason(current.season, current.year).shows,
     ...mockIndex.shows.map((show) => ({
       id: previewId(show.page)!,
@@ -267,6 +293,8 @@ function previewCatalog(
 }
 
 let mockStartedAt = Date.now();
+let mockFileId = 0;
+let mockFiles = mockDetails.files ?? [];
 
 const GIB = 1024 ** 3;
 const previewSeedingStartedAt = Date.now();
@@ -358,19 +386,34 @@ const previewHandlers: PreviewHandlers = {
   }),
   check_for_update: () => ({ status: 'upToDate' }),
   install_update: () => undefined,
-  add_magnet: ({ magnet }) => {
+  add_magnet: ({ magnet, episode }) => {
     if (!String(magnet ?? '').startsWith('magnet:?')) throw new Error('Enter a valid magnet link.');
     mockStartedAt = Date.now();
+    mockFileId = 0;
+    mockFiles = mockDetails.files ?? [];
+    if (magnet === 'magnet:?xt=urn:btih:' + previewPackHash) {
+      if (!episode || !/^(?:0?[1-9]|1[0-2])$/.test(episode)) throw new Error('Choose an episode from this pack.');
+      mockFileId = Number(episode) - 1;
+      mockFiles = Array.from({ length: 12 }, (_, index) => {
+        const name = `Fool Night - ${String(index + 1).padStart(2, '0')}.mkv`;
+        return { name, components: [name], included: index === mockFileId, length: index === 10 ? 480_000_000 : 360_000_000 };
+      });
+      const details = { ...mockDetails, info_hash: previewPackHash, name: 'Fool Night', files: mockFiles };
+      return { id: 7, details, output_folder: details.output_folder };
+    }
     return { id: 7, details: mockDetails, output_folder: mockDetails.output_folder };
   },
-  stream_url: () => 'http://127.0.0.1:42420/torrents/7/stream/0',
+  stream_url: ({ id, fileId }) => `http://127.0.0.1:42420/torrents/${id}/stream/${fileId}`,
   torrent_status: () => {
     const elapsed = (Date.now() - mockStartedAt) / 1000;
-    const progress = Math.min(1_294_727_168, 92_000_000 + elapsed * 3_800_000);
+    const total = mockFiles[mockFileId].length;
+    const progress = Math.min(total, 92_000_000 + elapsed * 3_800_000);
+    const start = mockFiles.slice(0, mockFileId).reduce((sum, file) => sum + file.length, 0);
+    const pieces = Math.ceil(mockFiles.reduce((sum, file) => sum + file.length, 0) / 2 ** 20);
     return {
-      state: 'live', file_progress: [progress, 0], progress_bytes: progress,
-      uploaded_bytes: elapsed * 210_000, total_bytes: 1_294_727_168, finished: false,
-      pieces: Array.from({ length: 1236 }, (_, index) => index < 105 || (index >= 420 && index < 455)),
+      state: 'live', file_progress: mockFiles.map((_, index) => index === mockFileId ? progress : 0), progress_bytes: progress,
+      uploaded_bytes: elapsed * 210_000, total_bytes: total, finished: progress === total,
+      pieces: Array.from({ length: pieces }, (_, index) => index >= Math.floor(start / 2 ** 20) && index * 2 ** 20 < start + progress),
       live: {
         download_speed: { mbps: 3.8, human_readable: '3.80 MiB/s' },
         upload_speed: { mbps: 0.21, human_readable: '0.21 MiB/s' },
@@ -416,6 +459,13 @@ const previewHandlers: PreviewHandlers = {
   },
   subsplease_schedule: ({ timezone }) => ({ tz: String(timezone ?? 'Europe/Amsterdam'), schedule }),
   subsplease_index: () => mockIndex,
+  nyaa_search: ({ query }) => previewNyaa(query),
+  catalog_media: ({ anilistId }) => {
+    if (anilistId === previewNyaaSeries.id) return structuredClone(previewNyaaSeries);
+    const show = mockIndex.shows.find((item) => previewId(item.page) === anilistId);
+    if (!show) throw new Error('This series could not be found in the preview.');
+    return { id: anilistId, title: { romaji: show.title }, episodes: 12, format: 'TV' };
+  },
   subsplease_show: ({ slug, anilistId, includeMetadata }) =>
     previewShow(
       String(slug ?? ''),

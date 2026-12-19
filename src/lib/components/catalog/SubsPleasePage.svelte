@@ -28,6 +28,7 @@
     type SeasonCatalogMatch
   } from '$lib/catalog/season.svelte';
   import { scheduledProvider as scheduledProviderIn } from '$lib/catalog/media';
+  import { catalogPage } from '$lib/torrent/providers';
   import { byRating, topRanked } from '$lib/catalog/ranking';
   import { hasSeriesPrequel } from '$lib/discovery/airing';
   import { libraryEntryMatches } from '$lib/library';
@@ -242,22 +243,13 @@
     const generation = ++navigationGeneration;
     const providers = seasonCatalog.providerIndex ?? await seasonCatalog.refreshProvider();
     if (disposed || generation !== navigationGeneration) return;
-    if (!providers) {
-      throw new Error(seasonCatalog.providerError || 'The SubsPlease archive is unavailable.');
-    }
-
-    const match = matchSubsPleaseShow(media, providers.shows, loadProviderMappings());
-    if (!match || match.confidence < CONFIRMED_MATCH_CONFIDENCE) {
-      throw new Error(
-        `${preferredTitle(media)} could not be confidently matched in the SubsPlease archive.`
-      );
-    }
-
-    saveProviderMapping(media.id, match.provider.page);
-    const scheduled = scheduledProvider(match.provider.page);
+    const match = matchSubsPleaseShow(media, providers?.shows ?? [], loadProviderMappings());
+    const page = match && match.confidence >= CONFIRMED_MATCH_CONFIDENCE ? match.provider.page : undefined;
+    if (page) saveProviderMapping(media.id, page);
+    const scheduled = page ? scheduledProvider(page) : undefined;
     const nextShow: SubsPleaseScheduleShow = {
       title: preferredTitle(media),
-      page: match.provider.page,
+      page: page ?? catalogPage(media.id),
       image_url: media.coverImage?.extraLarge ?? media.coverImage?.large ?? '',
       time: scheduled?.show.time ?? '',
       anilist_id: media.id,

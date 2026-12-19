@@ -74,7 +74,8 @@
   import { localNow } from '$lib/room/clock';
   import type { LocalPlayback, PlaybackPort } from '$lib/room/reconcile';
   import { RoomSession } from '$lib/room/session.svelte';
-  import { loadSettings, saveSettings } from '$lib/settings';
+  import { enabledTorrentProviders, loadSettings, saveSettings } from '$lib/settings';
+  import { catalogPage, catalogPageId, createTorrentProviders } from '$lib/torrent/providers';
   import { localTimezone } from '$lib/time';
   import {
     bufferedSecondsAhead,
@@ -91,6 +92,7 @@
   import { isSupportedTrailerUrl } from '$lib/trailers';
   import AccountSettingsPage from '$lib/components/settings/AccountSettingsPage.svelte';
   import DiscoveryPage from '$lib/components/catalog/DiscoveryPage.svelte';
+  import CatalogNotice from '$lib/components/catalog/CatalogNotice.svelte';
   import LibraryPage from '$lib/components/library/LibraryPage.svelte';
   import NextEpisodePrompt from '$lib/components/player/NextEpisodePrompt.svelte';
   import PlayerTransport from '$lib/components/player/PlayerTransport.svelte';
@@ -115,7 +117,8 @@
     RuntimeInfo,
     SubtitleLanguage,
     TrailerPlaybackRequest,
-    TorrentStats
+    TorrentStats,
+    TorrentProviderPreference
   } from '$lib/types';
 
   type TrailerResumeState = {
@@ -138,12 +141,8 @@
 
   const catalogClient = createCatalogClient();
   const {
-    loadSearch: loadAniListSearch,
     loadSeason: loadAniListSeason,
-    loadRecommendations: loadCatalogRecommendations,
-    loadIndex: loadSubsPleaseIndex,
-    loadSchedule: loadSubsPleaseSchedule,
-    loadShow: loadSubsPleaseShow
+    loadRecommendations: loadCatalogRecommendations
   } = catalogClient;
 
   const MIN_STREAM_START_BYTES = 1024 * 1024;
@@ -181,6 +180,10 @@
   let activeView = $state<AppView>('library');
   let episodeOriginView = $state<AppView>('subsplease');
   const library = new LibraryStore();
+  let torrentProviders = $state(loadSettings().torrentProviders);
+  const enabledProviders = $derived(enabledTorrentProviders(torrentProviders));
+  const archiveEnabled = $derived(enabledProviders.includes('subsplease'));
+  const releases = createTorrentProviders(catalogClient, () => enabledProviders, () => untrack(() => library.entries));
   const {
     syncShow: syncLibraryShow,
     toggleShow: toggleLibraryShow,
@@ -275,7 +278,7 @@
 
   const torrents = new TorrentSession(
     {
-      addMagnet: (magnet) => callBackend('add_magnet', { magnet }),
+      addMagnet: (magnet, episode) => callBackend('add_magnet', { magnet, episode }),
       release: async (id) => {
         if (isTauri()) await callBackend('release_torrent', { id });
       }
@@ -1085,7 +1088,7 @@
     return false;
   }
 
-  async function startTorrent(releaseMagnet: string, startAt: number): Promise<boolean> {
+  async function startTorrent(releaseMagnet: string, startAt: number, episode: string): Promise<boolean> {
     error = '';
     pendingResumeTime = startAt;
     const magnet = releaseMagnet.trim();
@@ -1098,7 +1101,7 @@
 
     phase = 'connecting';
     try {
-      const result = await torrents.start(magnet);
+      const result = await torrents.start(magnet, episode);
       return result.status === 'started';
     } catch (reason) {
       return failPlayback(errorMessage(reason));
@@ -1108,14 +1111,23 @@
   function importLibrary(backups: LibraryBackupEntry[]): Promise<{ failed: string[] }> {
     return library.importBackups(backups, {
       timezone: localTimezone(),
-      loadSchedule: loadSubsPleaseSchedule,
-      loadShow: (slug, timezone, anilistId) => loadSubsPleaseShow(slug, timezone, anilistId)
+      loadSchedule: releases.loadSchedule,
+      loadShow: releases.loadShow
     });
   }
 
   function updatePreferredQuality(quality: PlaybackQuality) {
     preferredQuality = quality;
     saveSettings({ preferredQuality: quality, preferredSubtitleLanguage });
+  }
+
+  function updateTorrentProviders(providers: TorrentProviderPreference[]) {
+    torrentProviders = providers;
+    saveSettings({ torrentProviders: providers });
+    if (playingEpisode) {
+      nextEpisode = null;
+      void prepareNextEpisode(playingEpisode, episodeRequests.next());
+    }
   }
 
   function updatePreferredSubtitleLanguage(language: SubtitleLanguage) {
@@ -1129,12 +1141,13 @@
   }
 
   async function prepareNextEpisode(request: EpisodePlaybackRequest, generation: number): Promise<void> {
+    if (!enabledProviders.length) return;
     const sourceKey = episodePlaybackKey(request);
     const plan = await planNextEpisode(request, {
       timezone: localTimezone(),
       preferredQuality,
       libraryEntries: () => library.entries,
-      loadShow: loadSubsPleaseShow,
+      loadShow: releases.loadShow,
       isCurrent: () =>
         episodeRequests.isCurrent(generation) &&
         playingEpisode !== null &&
@@ -1201,7 +1214,7 @@
     queueOpen = false;
     playingEpisode = null;
     autoMarkedPlaybackKey = '';
-    const started = await startTorrent(request.magnet, startAt);
+    const started = await startTorrent(request.magnet, startAt, request.episode);
     if (!started || !episodeRequests.isCurrent(generation)) return;
     playingEpisode = request;
     void prepareNextEpisode(request, generation);
@@ -1231,7 +1244,8 @@
 
   function returnToShowDetails() {
     if (!playingEpisode) return;
-    requestedShowSlug = playingEpisode.slug;
+    requestedShowSlug = playingLibraryEntry?.slug ?? (!archiveEnabled && playingEpisode.anilistId
+      ? catalogPage(playingEpisode.anilistId) : playingEpisode.slug);
     theaterMode = false;
     activeView = episodeDetailsView();
     window.setTimeout(() => void syncVideoViewport(), 120);
@@ -1239,6 +1253,7 @@
 
   function episodeDetailsView(): AppView {
     if (playingLibraryEntry) return 'library';
+    if (!archiveEnabled || (playingEpisode && catalogPageId(playingEpisode.slug))) return 'search';
     return episodeOriginView === 'search' ? 'search' : 'subsplease';
   }
 
@@ -1471,8 +1486,9 @@
   {#if activeView === 'library'}
     <LibraryPage
       entries={libraryEntries}
-      loadIndex={loadSubsPleaseIndex}
-      loadShow={loadSubsPleaseShow}
+      loadIndex={releases.loadIndex}
+      loadShow={releases.loadShow}
+      refreshLibraryShow={releases.refreshLibraryShow}
       onPlay={requestEpisode}
       onPlayTrailer={playTrailer}
       onBrowse={() => void changeActiveView('discovery')}
@@ -1487,9 +1503,11 @@
     />
   {:else if activeView === 'search'}
     <SearchPage
-      loadSearch={loadAniListSearch}
-      loadIndex={loadSubsPleaseIndex}
-      loadShow={loadSubsPleaseShow}
+      loadSearch={releases.loadSearch}
+      loadIndex={releases.loadIndex}
+      loadNyaa={releases.loadNyaa}
+      providers={enabledProviders}
+      loadShow={releases.loadShow}
       onPlay={requestEpisode}
       onPlayTrailer={playTrailer}
       {libraryEntries}
@@ -1503,23 +1521,28 @@
     />
   {:else if activeView === 'discovery'}
     <DiscoveryPage
+      {archiveEnabled}
       loadSeason={loadAniListSeason}
       loadRecommendations={loadCatalogRecommendations}
-      loadIndex={loadSubsPleaseIndex}
-      loadSchedule={loadSubsPleaseSchedule}
-      loadShow={loadSubsPleaseShow}
+      loadIndex={releases.loadIndex}
+      loadSchedule={releases.loadSchedule}
+      loadShow={releases.loadShow}
       libraryEntries={libraryEntries}
       onDecide={decideDiscoveryShow}
       onOpenLibrary={() => void changeActiveView('library')}
       onPlayTrailer={playTrailer}
       onCloseTrailer={closeTrailer}
     />
+  {:else if activeView === 'subsplease' && !archiveEnabled}
+    <CatalogNotice centered title="SubsPlease is turned off"
+      description="Enable SubsPlease in Account settings to browse its archive and weekly schedule."
+      actionLabel="Search all series" onAction={() => void changeActiveView('search')} />
   {:else if activeView === 'subsplease'}
     <SubsPleasePage
       loadSeason={loadAniListSeason}
-      loadIndex={loadSubsPleaseIndex}
-      loadSchedule={loadSubsPleaseSchedule}
-      loadShow={loadSubsPleaseShow}
+      loadIndex={releases.loadIndex}
+      loadSchedule={releases.loadSchedule}
+      loadShow={releases.loadShow}
       onPlay={requestEpisode}
       onPlayTrailer={playTrailer}
       libraryEntries={libraryEntries}
@@ -1533,6 +1556,8 @@
     />
   {:else if activeView === 'account'}
     <AccountSettingsPage
+      {torrentProviders}
+      onTorrentProvidersChange={updateTorrentProviders}
       {preferredQuality}
       {preferredSubtitleLanguage}
       {libraryEntries}
@@ -1555,7 +1580,7 @@
             <div class="grid size-full place-items-center px-6 text-center text-white/42">
               <div>
                 <MonitorPlay class="mx-auto mb-4 size-9 stroke-[1.4]" />
-                <p class="text-sm font-medium tracking-[-0.01em] text-white/62" aria-live="polite">{room.role === 'guest' ? 'Waiting for the host to pick something.' : 'Select an episode from SubsPlease first.'}</p>
+                <p class="text-sm font-medium tracking-[-0.01em] text-white/62" aria-live="polite">{room.role === 'guest' ? 'Waiting for the host to pick something.' : 'Select an episode to start watching.'}</p>
               </div>
             </div>
           {:else if phase === 'connecting'}

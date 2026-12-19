@@ -4,7 +4,7 @@ import { chooseVideoFile } from '$lib/torrent/media';
 import type { AddTorrentResponse, CurrentTorrent } from '$lib/types';
 
 export type TorrentBackend = {
-  addMagnet: (magnet: string) => Promise<AddTorrentResponse>;
+  addMagnet: (magnet: string, episode?: string) => Promise<AddTorrentResponse>;
   release: (id: number) => Promise<void>;
 };
 
@@ -36,12 +36,12 @@ export class TorrentSession {
     return this.currentValue;
   }
 
-  start(magnet: string): Promise<TorrentStartResult> {
+  start(magnet: string, episode?: string): Promise<TorrentStartResult> {
     const generation = this.starts.next();
     return this.queue.run(async () => {
       if (!this.starts.isCurrent(generation)) return SUPERSEDED;
       try {
-        return await this.replace(magnet, generation);
+        return await this.replace(magnet, generation, episode);
       } catch (reason) {
         if (!this.starts.isCurrent(generation)) return SUPERSEDED;
         throw reason;
@@ -54,11 +54,11 @@ export class TorrentSession {
     return this.queue.run(() => this.clear());
   }
 
-  private async replace(magnet: string, generation: number): Promise<TorrentStartResult> {
+  private async replace(magnet: string, generation: number, episode?: string): Promise<TorrentStartResult> {
     await this.clear();
     if (!this.starts.isCurrent(generation)) return SUPERSEDED;
 
-    const response = await this.backend.addMagnet(magnet);
+    const response = await this.backend.addMagnet(magnet, episode);
     if (response.id === undefined) throw new Error('The torrent engine did not return a session ID.');
     if (!this.starts.isCurrent(generation)) {
       await this.release(response.id);

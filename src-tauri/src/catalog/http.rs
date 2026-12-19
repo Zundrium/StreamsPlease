@@ -329,6 +329,16 @@ pub(super) fn interpret_json(
     policy: &ProviderPolicy,
     response: &ProviderResponse,
 ) -> Result<Value, ProviderFailure> {
+    check_status(policy, response)?;
+    serde_json::from_slice(&response.body).map_err(|error| {
+        policy.transport_failure(format!("{} returned invalid JSON: {error}", policy.label))
+    })
+}
+
+pub(super) fn check_status(
+    policy: &ProviderPolicy,
+    response: &ProviderResponse,
+) -> Result<(), ProviderFailure> {
     let label = policy.label;
     let status = response.status;
     if status == StatusCode::TOO_MANY_REQUESTS {
@@ -362,9 +372,7 @@ pub(super) fn interpret_json(
             "{label} returned an HTTP {status} error."
         )));
     }
-    serde_json::from_slice(&response.body).map_err(|error| {
-        policy.transport_failure(format!("{label} returned invalid JSON: {error}"))
-    })
+    Ok(())
 }
 
 pub(super) fn retry_after_seconds(retry_after: Option<&str>) -> Option<u64> {

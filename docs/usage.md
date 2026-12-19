@@ -1,15 +1,26 @@
 # Usage
 
-1. Start StreamsPlease and paste a magnet link.
-2. Select **Open torrent**. StreamsPlease chooses the largest video file and prioritizes media and subtitles.
+1. Open **Search** and enter a series title. Select a result to see its episodes and sources.
+2. Select **Play** on an episode you have permission to watch. For a season pack, StreamsPlease matches the episode against the file list and selects just that video. Adjacent files can share a torrent piece.
 3. Switch embedded audio and subtitles through the player or details panel.
 4. Use **External subtitle** to add a local subtitle file.
 5. Starting another episode releases the previous torrent. Fully downloaded episodes keep seeding until they reach the target ratio and are then deleted; partial downloads are paused and kept so they can resume quickly. When the cache exceeds 10 GB, the least recently watched episodes that are not playing are removed first. Seeding state and upload totals survive restarts. **Account settings → Seeding & cache** can cap the total upload rate (64 KiB/s minimum, unlimited by default); the header always shows the current total download and upload speed.
 6. The Library keeps airing shows at the top. Shows whose AniList episode count has been fully released move to **Completed** at the bottom, below **Checked**.
 7. Each library show remembers where you stopped in an unwatched episode. Starting that episode again resumes from the saved position, and the Library and show pages label it with the time. The position is saved every 10 seconds and whenever playback pauses. It is cleared once the episode is marked watched, which happens automatically at 80%.
 
-The **Search** tab searches across seasons and checks each result against the SubsPlease
-archive. AniList is preferred by default; reorder AniList, official MyAnimeList, Jikan, and Kitsu in **Account settings**.
+## Torrent providers
+
+Open **Account settings → Preferences → Torrent providers**. Use the switches to choose sources and the arrows or drag handles to set their order. Changes are saved on this device. Both providers start enabled, with SubsPlease first.
+
+Search checks the enabled sources in parallel with the anime catalog. On a series page, the first provider with a valid release wins for each episode. If SubsPlease has episodes 1 and 3 and Nyaa.si has episodes 2 and 3, the default order takes only episode 2 from Nyaa.si. Preferred quality applies within the chosen provider. With both sources off, you can still look up catalog information.
+
+Nyaa.si is an index of releases from multiple groups. Enabling it sends search terms and series titles to its English-translated anime RSS search when needed. The automatic library refresh does not submit your library to Nyaa.si. Open a series to check for new Nyaa.si episodes. Hover over the release information to inspect the release title. A seed count is a snapshot and cannot guarantee playback.
+
+Matching covers recognizable episode numbers, explicit ranges and labeled season packs. A full season label can use a finished series' known episode count. The player verifies the selected file against torrent metadata before streaming. If a pack is ambiguous, change the provider order or disable that source and reopen the series. Each RSS query checks up to 75 releases. A full page that leaves gaps in a finished season triggers a separate batch search. Other languages, unusual file names or older releases can be missed.
+
+## Catalog metadata
+
+AniList is preferred by default. Reorder AniList, official MyAnimeList, Jikan, and Kitsu in **Account settings** separately from torrent priority.
 The official MyAnimeList API requires your public application **Client ID**, obtained from
 [MyAnimeList API settings](https://myanimelist.net/apiconfig). Enter the Client ID, not a client secret
 or OAuth token. It is saved locally and sent only to native official MyAnimeList requests as
@@ -19,7 +30,7 @@ New requests use the saved order. During an outage, validated saved results take
 the next provider. Compact badges beside catalog counts identify failed and replacement providers;
 source, cache age, and coverage details are available on the badge. Search results use the shared
 poster cards, including archive-only results with saved artwork or a placeholder. Possible SubsPlease matches are labeled for review and never saved as confirmed
-identities. Results that are not on SubsPlease open a details page built from the catalog result, with the trailer but without episodes, taste, or library actions. Archive titles remain accessible when catalog providers cannot be reached.
+identities. Series found only on Nyaa.si support the same library, resume, watched and next-episode controls. Archive titles remain accessible when catalog providers cannot be reached.
 
 The **SubsPlease** tab starts with a normalized season catalog and filters it against the SubsPlease
 show archive. Use the previous and next controls to browse other seasons. The Archive toolbar
@@ -30,8 +41,8 @@ chosen magnet link to the same local player flow.
 
 The **Discovery** toolbar switches between **Airing** and **Recommendations**. Recommendations
 use up to ten of your most recently loved shows, routed through AniList, MyAnimeList, or Jikan
-according to provider priority. Only confidently matched SubsPlease archive titles are shown;
-unmapped titles are never guessed. Reviewed shows are excluded. Seeds stay fixed while you review
+according to provider priority. Discovery uses confirmed matches when SubsPlease is enabled.
+With SubsPlease off, Discovery checks each presented catalog title against the remaining enabled source. Reviewed shows are excluded. Seeds stay fixed while you review
 the queue; refresh or re-enter the mode to use your latest loves. Recommendation metadata is retained
 without requiring AniList details enrichment. Autoplay sits beside the series title, and source/cache
 age appears beside its date. Episode lists run newest-first; library timing uses a compact next-airing badge.
@@ -68,7 +79,7 @@ The **Legal Sintel demo** button enters a Creative Commons/open movie torrent so
 
 - The bundled libmpv integration is currently tested most thoroughly on Windows x86-64; macOS and Linux builds need platform-specific libmpv libraries.
 - In this initial version, the UI manages one active episode at a time; the Rust engine can manage multiple torrents.
-- Individual cached episodes can be removed from **Seeding & cache**, but the download directory and cache limit are not configurable yet.
+- **Seeding & cache** manages each torrent as a unit. Removing a season pack clears all episodes cached under its info hash. The download directory and cache limit are fixed.
 - StreamsPlease does not open an inbound BitTorrent peer port, so seeding only reaches peers it connects to itself. The watch-together room endpoint is separate and exists only while a room is open.
 - Watch together has been checked with two instances on one machine. Its sync between two machines on different networks and its behavior behind a firewall have not been verified yet.
 - A room needs a reachable public iroh relay for the first contact, holds at most 8 participants, has no chat and no guest control, and plays the host's file and quality for everyone. The host and all guests need the same room protocol version. Only Windows is checked.

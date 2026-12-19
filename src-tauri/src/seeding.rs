@@ -376,6 +376,13 @@ fn apply_upload_limit(api: &Api, limit: Option<u32>) {
 fn snapshot(id: usize, handle: &ManagedTorrent) -> TorrentSnapshot {
     let stats = handle.stats();
     let live = stats.live.as_ref();
+    let downloaded_bytes = stats
+        .file_progress
+        .iter()
+        .copied()
+        .sum::<u64>()
+        .max(stats.progress_bytes);
+    let remaining = stats.total_bytes.saturating_sub(stats.progress_bytes);
     TorrentSnapshot {
         id,
         info_hash: handle.info_hash().as_string(),
@@ -383,8 +390,8 @@ fn snapshot(id: usize, handle: &ManagedTorrent) -> TorrentSnapshot {
         state: stats.state,
         paused: handle.is_paused(),
         finished: stats.finished,
-        size_bytes: stats.total_bytes,
-        downloaded_bytes: stats.progress_bytes,
+        size_bytes: downloaded_bytes.saturating_add(remaining),
+        downloaded_bytes,
         session_uploaded_bytes: stats.uploaded_bytes,
         upload_speed_mbps: live.map(|live| live.upload_speed.mbps).unwrap_or(0.0),
         peers: live.map(|live| live.snapshot.peer_stats.live).unwrap_or(0),

@@ -30,6 +30,18 @@ test('formats byte counts and release file names for display', () => {
   assert.equal(readableTitle('[SubsPlease] Black_Torch.-.01.(1080p).mkv'), 'Black Torch - 01 (1080p)');
 });
 
+test('maps selected-episode statistics against all piece offsets in the original pack', () => {
+  const piece = 2 ** 20;
+  const files = [{ ...file('01.mkv', 6 * piece), included: false }, file('02.mkv', 2 * piece)];
+  const torrent: CurrentTorrent = {
+    id: 1, details: { info_hash: 'x', output_folder: '', files }, video: files[1], fileId: 1
+  };
+  const stats = { total_bytes: 2 * piece, pieces: [false, false, false, false, false, false, true, false] } as TorrentStats;
+  assert.equal(bufferedSecondsAhead(stats, torrent, 120, 0), 60);
+  assert.deepEqual(torrentPieceRanges(stats, torrent, 120), [{ start: 0, end: 50 }]);
+  assert.equal(chooseVideoFile([files[0], file('empty.mp4', 0)]), undefined);
+});
+
 test('normalizes observed mpv tracks and drops entries without a usable integer id', () => {
   assert.deepEqual(normalizeTracks(null), []);
   assert.deepEqual(

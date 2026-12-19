@@ -1,14 +1,18 @@
+mod episode;
+
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 
 use librqbit::{
-    api::{Api, TorrentIdOrHash},
+    api::{Api, ApiAddTorrentResponse, TorrentIdOrHash},
     dht::PersistentDhtConfig,
     http_api::{HttpApi, HttpApiOptions},
-    AddTorrent, AddTorrentOptions, Magnet, Session, SessionOptions, SessionPersistenceConfig,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, Magnet, Session, SessionOptions,
+    SessionPersistenceConfig,
 };
 use serde::Serialize;
 use tauri::{Manager, State};
@@ -77,6 +81,9 @@ fn remove_saved_state(path: &Path) {
 }
 
 pub(crate) fn magnet_info_hash(magnet: &str) -> Result<String, String> {
+    if reqwest::Url::parse(magnet).is_ok_and(|url| url.query_pairs().any(|(key, _)| key == "so")) {
+        return Err("File selection must come from the requested episode.".into());
+    }
     Magnet::parse(magnet)
         .ok()
         .and_then(|magnet| magnet.as_id20())
@@ -185,24 +192,25 @@ fn parse_have_pieces(debug_bitfield: &str) -> Vec<bool> {
 pub async fn add_magnet(
     state: State<'_, TorrentState>,
     magnet: String,
+    episode: Option<String>,
 ) -> Result<serde_json::Value, String> {
     validate_magnet(&magnet)?;
+    if let Some(number) = episode.as_deref() {
+        episode::validate_episode(number)?;
+    }
     let info_hash = magnet_info_hash(magnet.trim())?;
-    let options = AddTorrentOptions {
-        only_files_regex: Some(STREAMABLE_FILES_PATTERN.into()),
-        overwrite: true,
-        sub_folder: Some(info_hash.clone()),
-        ..Default::default()
-    };
 
     state.seeding.begin_stream(&info_hash).await;
-    let response = match start_streaming_torrent(&state.api, magnet.trim(), options).await {
-        Ok(response) => response,
-        Err(error) => {
-            state.seeding.stream_failed(&info_hash).await;
-            return Err(error);
-        }
-    };
+    let response =
+        match start_streaming_torrent(&state.api, magnet.trim(), &info_hash, episode.as_deref())
+            .await
+        {
+            Ok(response) => response,
+            Err(error) => {
+                state.seeding.stream_failed(&info_hash).await;
+                return Err(error);
+            }
+        };
     state
         .seeding
         .stream_started(&info_hash, response.details.name.clone())
@@ -213,15 +221,133 @@ pub async fn add_magnet(
     serde_json::to_value(response).map_err(|error| error.to_string())
 }
 
+fn select_episode(metadata: &librqbit::ListOnlyResponse, episode: &str) -> Result<usize, String> {
+    let mut files = Vec::new();
+    for file in metadata
+        .info
+        .iter_file_details()
+        .map_err(|error| error.to_string())?
+    {
+        if file.attrs().symlink {
+            return Err("The torrent contains an unsupported symbolic link.".into());
+        }
+        let components = file.filename.to_vec().map_err(|error| error.to_string())?;
+        if components.is_empty() {
+            return Err("The torrent contains an empty file path.".into());
+        }
+        for component in &components {
+            episode::validate_component(component)?;
+        }
+        files.push((
+            components.join("/"),
+            if file.attrs().padding { 0 } else { file.len },
+        ));
+    }
+    episode::select_file(
+        files.iter().map(|(name, len)| (name.as_str(), *len)),
+        episode,
+    )
+}
+
+async fn add_episode(
+    api: &Api,
+    magnet: &str,
+    info_hash: &str,
+    episode: &str,
+) -> Result<ApiAddTorrentResponse, String> {
+    let hash = info_hash
+        .parse()
+        .map_err(|_| "Invalid torrent hash.".to_string())?;
+    if let Some(handle) = api.session().get(TorrentIdOrHash::Hash(hash)) {
+        let id = TorrentIdOrHash::Id(handle.id());
+        tokio::time::timeout(Duration::from_secs(60), handle.wait_until_initialized())
+            .await
+            .map_err(|_| "Checking the cached season took too long.".to_string())?
+            .map_err(|error| error.to_string())?;
+        let mut details = api
+            .api_torrent_details(id)
+            .map_err(|error| error.to_string())?;
+        let files = details.files.as_deref().unwrap_or_default();
+        let selected = episode::select_file(
+            files.iter().map(|file| {
+                let excluded = file.attributes.padding || file.attributes.symlink;
+                (file.name.as_str(), if excluded { 0 } else { file.length })
+            }),
+            episode,
+        )?;
+        if handle.only_files().as_deref() != Some(&[selected]) {
+            api.api_torrent_action_update_only_files(id, &HashSet::from([selected]))
+                .await
+                .map_err(|error| format!("The episode could not be selected: {error}"))?;
+            details = api
+                .api_torrent_details(id)
+                .map_err(|error| error.to_string())?;
+        }
+        return Ok(ApiAddTorrentResponse {
+            id: details.id,
+            output_folder: details.output_folder.clone(),
+            details,
+            seen_peers: None,
+        });
+    }
+    let listing = tokio::time::timeout(
+        Duration::from_secs(45),
+        api.session().add_torrent(
+            AddTorrent::from_url(magnet),
+            Some(AddTorrentOptions {
+                list_only: true,
+                sub_folder: Some(info_hash.into()),
+                ..Default::default()
+            }),
+        ),
+    )
+    .await
+    .map_err(|_| "Timed out waiting for torrent metadata from peers.".to_string())?
+    .map_err(|error| format!("Could not retrieve torrent metadata: {error}"))?;
+    let AddTorrentResponse::ListOnly(metadata) = listing else {
+        return Err("The torrent engine did not return a file list.".into());
+    };
+    let parsed = librqbit::torrent_from_bytes::<librqbit::ByteBuf>(&metadata.torrent_bytes)
+        .map_err(|error| format!("Invalid torrent metadata: {error}"))?;
+    if metadata.info_hash != hash || parsed.info_hash != hash {
+        return Err("The received metadata does not match the selected torrent.".into());
+    }
+    let selected = select_episode(&metadata, episode)?;
+    api.api_add_torrent(
+        AddTorrent::from_bytes(metadata.torrent_bytes),
+        Some(AddTorrentOptions {
+            only_files: Some(vec![selected]),
+            initial_peers: Some(metadata.seen_peers),
+            overwrite: true,
+            sub_folder: Some(info_hash.into()),
+            ..Default::default()
+        }),
+    )
+    .await
+    .map_err(|error| format!("The episode could not be started: {error}"))
+}
+
 async fn start_streaming_torrent(
     api: &Api,
     magnet: &str,
-    options: AddTorrentOptions,
-) -> Result<librqbit::api::ApiAddTorrentResponse, String> {
-    let response = api
-        .api_add_torrent(AddTorrent::from_url(magnet), Some(options))
+    info_hash: &str,
+    episode: Option<&str>,
+) -> Result<ApiAddTorrentResponse, String> {
+    let response = if let Some(episode) = episode {
+        add_episode(api, magnet, info_hash, episode).await?
+    } else {
+        api.api_add_torrent(
+            AddTorrent::from_url(magnet),
+            Some(AddTorrentOptions {
+                only_files_regex: Some(STREAMABLE_FILES_PATTERN.into()),
+                overwrite: true,
+                sub_folder: Some(info_hash.into()),
+                ..Default::default()
+            }),
+        )
         .await
-        .map_err(|error| format!("The torrent could not be started: {error}"))?;
+        .map_err(|error| format!("The torrent could not be started: {error}"))?
+    };
     let id = response
         .id
         .ok_or_else(|| "The torrent engine did not return a session ID.".to_string())?;
@@ -311,6 +437,67 @@ mod tests {
     use super::{magnet_info_hash, parse_have_pieces, start_session, validate_magnet};
 
     #[tokio::test]
+    async fn switches_cached_episodes_without_resolving_the_magnet_or_selecting_the_entire_season()
+    {
+        use librqbit::{
+            create_torrent, AddTorrent, AddTorrentOptions, Api, Session, SessionOptions,
+        };
+
+        let root = tempfile::tempdir().unwrap();
+        let media = root.path().join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        for (number, size) in [(1, 20000), (2, 30000), (11, 90000)] {
+            std::fs::write(
+                media.join(format!("Show - {number:02}.mkv")),
+                vec![number; size],
+            )
+            .unwrap();
+        }
+        let torrent = create_torrent(&media, Default::default()).await.unwrap();
+        let hash = torrent.info_hash().as_string();
+        let session = Session::new_with_opts(
+            root.path().to_owned(),
+            SessionOptions {
+                disable_dht: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let api = Api::new(session, None, None);
+        let response = api
+            .api_add_torrent(
+                AddTorrent::from_bytes(torrent.as_bytes().unwrap()),
+                Some(AddTorrentOptions {
+                    paused: true,
+                    overwrite: true,
+                    sub_folder: Some("media".into()),
+                    ..Default::default()
+                }),
+            )
+            .await
+            .unwrap();
+        let magnet = format!("magnet:?xt=urn:btih:{hash}");
+        for number in ["01", "02", "01"] {
+            let result = super::start_streaming_torrent(&api, &magnet, &hash, Some(number))
+                .await
+                .unwrap();
+            assert_eq!(result.id, response.id);
+            let files = result.details.files.unwrap();
+            assert_eq!(files.len(), 3);
+            let selected: Vec<_> = files.iter().filter(|file| file.included).collect();
+            assert_eq!(selected.len(), 1);
+            assert_eq!(selected[0].name, format!("Show - {number}.mkv"));
+        }
+        assert!(
+            super::start_streaming_torrent(&api, &magnet, &hash, Some("03"))
+                .await
+                .is_err()
+        );
+        api.session().stop().await;
+    }
+
+    #[tokio::test]
     async fn starts_when_the_saved_dht_port_is_unavailable() {
         let root = tempfile::tempdir().unwrap();
         let occupied_file = root.path().join("occupied.json");
@@ -355,6 +542,12 @@ mod tests {
     fn rejects_oversized_magnet_links() {
         let magnet = format!("magnet:?xt=urn:btih:{}", "a".repeat(32_768));
         assert!(validate_magnet(&magnet).is_err());
+    }
+
+    #[test]
+    fn file_selection_cannot_be_overridden_by_magnet_parameters() {
+        let magnet = format!("magnet:?xt=urn:btih:{}&so=0-5", "a".repeat(40));
+        assert!(magnet_info_hash(&magnet).is_err());
     }
 
     #[test]

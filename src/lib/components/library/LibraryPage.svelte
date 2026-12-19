@@ -22,6 +22,7 @@
     saveProviderMapping
   } from '$lib/catalog';
   import { preferredDownload } from '$lib/catalog/media';
+  import { catalogPage } from '$lib/torrent/providers';
   import {
     libraryEntryMatches,
     librarySection,
@@ -52,6 +53,7 @@
     entries,
     loadIndex,
     loadShow,
+    refreshLibraryShow,
     onPlay,
     onPlayTrailer,
     onBrowse,
@@ -66,6 +68,7 @@
   }: {
     entries: LibraryEntry[];
     loadIndex: () => Promise<SubsPleaseIndexResponse>;
+    refreshLibraryShow: (entry: LibraryEntry, timezone: string) => Promise<SubsPleaseShowResponse | undefined>;
     loadShow: (
       slug: string,
       timezone: string,
@@ -158,8 +161,10 @@
     refreshing = true;
     void Promise.allSettled(
       posterShows.map(async (entry) => {
-        const details = await loadShow(entry.slug, timezone, entry.anilistId, false);
-        if (!cancelled) onShowLoaded(details, scheduleShow(entry), entry.day);
+        const details = await refreshLibraryShow(entry, timezone);
+        if (!cancelled && details) {
+          onShowLoaded(details, scheduleShow(entry), entry.day);
+        }
       })
     ).finally(() => {
       if (!cancelled) refreshing = false;
@@ -229,16 +234,14 @@
       nextShow = scheduleShow(libraryMatch);
       nextDay = libraryMatch.day;
     } else {
-      const providerIndex = await loadIndex();
+      const providerIndex = await loadIndex().catch(() => ({ shows: [] }));
       if (disposed || generation !== relationGeneration) return;
       const match = matchSubsPleaseShow(media, providerIndex.shows, loadProviderMappings());
-      if (!match || match.confidence < CONFIRMED_MATCH_CONFIDENCE) {
-        throw new Error(`${preferredTitle(media)} is not available in the SubsPlease archive.`);
-      }
-      saveProviderMapping(media.id, match.provider.page);
+      const page = match && match.confidence >= CONFIRMED_MATCH_CONFIDENCE ? match.provider.page : undefined;
+      if (page) saveProviderMapping(media.id, page);
       nextShow = {
         title: preferredTitle(media),
-        page: match.provider.page,
+        page: page ?? catalogPage(media.id),
         image_url: media.coverImage?.extraLarge ?? media.coverImage?.large ?? '',
         time: '',
         anilist_id: media.id
@@ -264,7 +267,8 @@
       const timezone = localTimezone();
       const show = scheduleShow(entry);
       const details = await loadShow(entry.slug, timezone, entry.anilistId);
-      onShowLoaded(details, show, entry.day);
+      if (disposed) return;
+      if (Object.keys(details.episode).length) onShowLoaded(details, show, entry.day);
       const release = Object.values(details.episode).find((item) => item.episode === episode);
       if (!release) throw new Error(`Episode ${episode} is no longer available.`);
       const download = preferredDownload(release, preferredQuality);
@@ -461,7 +465,7 @@
                   {#if backlogShows.length}
                     Open a backlog show below to add it to your library and track its episodes.
                   {:else}
-                    Love a show in Discovery, or add one from SubsPlease to keep it here and track its episodes.
+                    Find a series in Search or Discovery and add it here to track its episodes.
                   {/if}
                 </p>
                 <Button class="mt-6 gap-2" onclick={onBrowse}><Play class="size-4" fill="currentColor" /> Start discovering</Button>

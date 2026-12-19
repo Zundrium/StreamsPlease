@@ -7,19 +7,23 @@ import {
 import {
   createCatalogCache,
   normalizeProviderIndex,
+  normalizeSearchResponse,
   type CatalogCacheScope,
   type CatalogStorage
 } from '$lib/catalog/cache';
 import type {
   AnimeSeason,
   AniListSeasonResponse,
+  CatalogMedia,
+  NyaaRelease,
   SubsPleaseIndexResponse,
   SubsPleaseScheduleResponse,
   SubsPleaseShowResponse
 } from '$lib/types';
 
 import { createCatalogCoordinator } from '$lib/catalog/coordinator';
-import { seasonItems, type CatalogSearchResponse } from '$lib/catalog/providers';
+import { seasonItems, validSearchQuery, type CatalogSearchResponse } from '$lib/catalog/providers';
+import { normalizeNyaaReleases } from '$lib/torrent/nyaa';
 import { errorMessage } from '$lib/errors';
 const DEFAULT_MAX_CONCURRENT_REQUESTS = 4;
 const DEFAULT_MAX_ENTRIES = 100;
@@ -161,6 +165,21 @@ export function createCatalogClient(
   }
 
   return {
+    loadNyaa(query: string): Promise<NyaaRelease[]> {
+      if (!validSearchQuery(query)) return Promise.reject(new Error('Invalid Nyaa.si search.'));
+      return request(`nyaa:${normalizedKey(query)}`, 5 * 60 * 1000, async () =>
+        normalizeNyaaReleases(await call('nyaa_search', { query: query.trim() })));
+    },
+    loadMedia(anilistId: number): Promise<CatalogMedia> {
+      if (!Number.isSafeInteger(anilistId) || anilistId < 1 || anilistId > 2_147_483_647) {
+        return Promise.reject(new Error('Invalid AniList ID.'));
+      }
+      return request(`media:${anilistId}`, 5 * 60 * 1000, async () => {
+        const [media] = normalizeSearchResponse([await call('catalog_media', { anilistId })]) ?? [];
+        if (!media || media.id !== anilistId) throw new Error('Invalid series details from AniList.');
+        return media;
+      });
+    },
     loadSearch(query: string): Promise<CatalogSearchResponse> {
       const order = normalizeCatalogProviderOrder(providerOrder());
       const configuration = catalogConfiguration();

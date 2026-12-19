@@ -1,5 +1,6 @@
+import { isRecord } from '$lib/catalog/guards';
 import { cleanDisplayName } from '$lib/room/protocol';
-import type { PlaybackQuality, SubtitleLanguage } from '$lib/types';
+import type { PlaybackQuality, SubtitleLanguage, TorrentProviderId, TorrentProviderPreference } from '$lib/types';
 
 const STORAGE_KEY = 'streamsplease.settings.v1';
 
@@ -12,10 +13,16 @@ export const CATALOG_PROVIDERS = [
 
 export type CatalogProviderId = (typeof CATALOG_PROVIDERS)[number]['id'];
 
+export const TORRENT_PROVIDERS = {
+  subsplease: { label: 'SubsPlease', description: 'Series archive and weekly releases' },
+  nyaa: { label: 'Nyaa.si', description: 'English-translated anime and season packs' }
+} satisfies Record<TorrentProviderId, { label: string; description: string }>;
+
 export interface AppSettings {
   preferredQuality: PlaybackQuality;
   preferredSubtitleLanguage: SubtitleLanguage;
   catalogProviderOrder: CatalogProviderId[];
+  torrentProviders: TorrentProviderPreference[];
   myAnimeListClientId?: string;
   roomDisplayName?: string;
 }
@@ -23,8 +30,30 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   preferredQuality: '1080',
   preferredSubtitleLanguage: 'en',
-  catalogProviderOrder: CATALOG_PROVIDERS.map((provider) => provider.id)
+  catalogProviderOrder: CATALOG_PROVIDERS.map((provider) => provider.id),
+  torrentProviders: [{ id: 'subsplease', enabled: true }, { id: 'nyaa', enabled: true }]
 };
+
+export function normalizeTorrentProviders(value: unknown): TorrentProviderPreference[] {
+  const result: TorrentProviderPreference[] = [];
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (!isRecord(item)) continue;
+      const { id, enabled } = item;
+      if ((id !== 'subsplease' && id !== 'nyaa') || typeof enabled !== 'boolean'
+        || result.some((provider) => provider.id === id)) continue;
+      result.push({ id, enabled });
+    }
+  }
+  for (const provider of DEFAULT_SETTINGS.torrentProviders) {
+    if (!result.some(({ id }) => id === provider.id)) result.push({ ...provider });
+  }
+  return result;
+}
+
+export function enabledTorrentProviders(providers: readonly TorrentProviderPreference[]): TorrentProviderId[] {
+  return providers.filter(({ enabled }) => enabled).map(({ id }) => id);
+}
 
 export function normalizeMyAnimeListClientId(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
@@ -65,17 +94,18 @@ function normalizeSettings(value: unknown): AppSettings {
         ? preferredSubtitleLanguage
         : DEFAULT_SETTINGS.preferredSubtitleLanguage,
     catalogProviderOrder: normalizeCatalogProviderOrder(settings.catalogProviderOrder),
+    torrentProviders: normalizeTorrentProviders(settings.torrentProviders),
     ...(myAnimeListClientId ? { myAnimeListClientId } : {}),
     ...(roomDisplayName ? { roomDisplayName } : {})
   };
 }
 
 export function loadSettings(): AppSettings {
-  if (typeof window === 'undefined') return { ...DEFAULT_SETTINGS, catalogProviderOrder: [...DEFAULT_SETTINGS.catalogProviderOrder] };
+  if (typeof window === 'undefined') return normalizeSettings({});
   try {
     return normalizeSettings(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}'));
   } catch {
-    return { ...DEFAULT_SETTINGS, catalogProviderOrder: [...DEFAULT_SETTINGS.catalogProviderOrder] };
+    return normalizeSettings({});
   }
 }
 

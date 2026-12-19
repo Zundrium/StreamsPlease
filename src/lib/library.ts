@@ -525,7 +525,10 @@ export function entryFromShow(
     airingTime: scheduleShow.time || previous?.airingTime,
     episodeCount: details.episode_count ?? previous?.episodeCount,
     availableEpisodes: sortEpisodeNumbers(
-      unique(Object.values(details.episode ?? {}).map((release) => release.episode))
+      unique([
+        ...(details.providerWarnings?.length ? previous?.availableEpisodes ?? [] : []),
+        ...Object.values(details.episode ?? {}).map((release) => release.episode)
+      ])
     ),
     watchedEpisodes: previous?.watchedEpisodes ?? [],
     resumePoint: previous?.resumePoint,

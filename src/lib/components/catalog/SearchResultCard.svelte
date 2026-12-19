@@ -1,19 +1,25 @@
 <script lang="ts">
   import AnimePosterCard from '$lib/components/catalog/AnimePosterCard.svelte';
   import { CONFIRMED_MATCH_CONFIDENCE, preferredTitle, posterUrl, metadataLabel, type ProviderMatch } from '$lib/catalog';
-  import type { AniListSearchResult } from '$lib/types';
+  import { TORRENT_PROVIDERS } from '$lib/settings';
+  import type { AniListSearchResult, TorrentProviderId } from '$lib/types';
 
-  let { anime, match, verified, checking, onOpen }: {
+  let { anime, match, providers, nyaa, verified, checking, onOpen }: {
     anime: AniListSearchResult;
     match?: ProviderMatch;
+    providers: TorrentProviderId[];
+    nyaa: boolean;
     verified: boolean;
     checking: boolean;
     onOpen: () => void;
   } = $props();
   const confirmed = $derived((match?.confidence ?? 0) >= CONFIRMED_MATCH_CONFIDENCE);
-  const availability = $derived(match
-    ? confirmed ? 'Available on SubsPlease' : 'Possible match · review details'
-    : checking ? 'Checking availability…' : verified ? 'Not found on SubsPlease' : 'Availability unknown');
+  const sources = $derived(providers.filter((id) => id === 'nyaa' ? nyaa : confirmed));
+  const availability = $derived(sources.length
+    ? sources.map((id) => TORRENT_PROVIDERS[id].label).join(' · ')
+    : !providers.length ? 'Catalog only'
+    : checking ? 'Checking availability…' : match ? 'Possible match · review details'
+    : !verified ? 'Availability unknown' : providers.includes('nyaa') ? 'Check series details' : 'Not found on SubsPlease');
   const metadata = $derived([
     anime.format ? metadataLabel(anime.format) : '',
     anime.seasonYear,
@@ -26,11 +32,11 @@
   imageUrl={posterUrl(anime.coverImage?.extraLarge ?? anime.coverImage?.large ?? '')}
   score={anime.averageScore}
   bottomLeft={availability}
-  onOpen={match || !checking ? onOpen : undefined}
+  onOpen={confirmed || nyaa || !checking ? onOpen : undefined}
 >
   {#snippet footer()}
     <p class="truncate text-xs text-(--text)/45">{metadata || 'Anime series'}</p>
-    {#if match}
+    {#if match && (confirmed || !nyaa)}
       <p class="mt-2 truncate text-xs text-(--text)/65" title={match.provider.title}>
         {confirmed ? 'SubsPlease' : 'Possible match'}: {match.provider.title}
       </p>

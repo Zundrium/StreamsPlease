@@ -2,9 +2,35 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { callPreviewBackend, SINTEL_MAGNET } from '../src/lib/backend/preview.ts';
 import { entryFromShow } from '../src/lib/library.ts';
+import { createCatalogClient } from '../src/lib/catalog/client.ts';
+import { catalogPage, createTorrentProviders } from '../src/lib/torrent/providers.ts';
+import { chooseVideoFile } from '../src/lib/torrent/media.ts';
+import { nextRelease } from '../src/lib/player/next-episode.ts';
 import { currentSeason } from '../src/lib/catalog/presentation.ts';
 import type { CatalogProviderResponse } from '../src/lib/catalog/providers.ts';
 import type { SubsPleaseShowResponse } from '../src/lib/types.ts';
+
+test('Nyaa-only preview episodes share one pack through search, library and next-episode selection', async () => {
+  const client = createCatalogClient(callPreviewBackend, { cacheScope: 'preview' });
+  const providers = createTorrentProviders(client, () => ['subsplease', 'nyaa']);
+  const [media] = (await providers.loadSearch('Fool Night')).results;
+  const page = catalogPage(media.id);
+  const show = await providers.loadShow(page, 'UTC', media.id);
+  const entry = entryFromShow(show, { title: show.title, page, time: '', image_url: '' });
+  assert.equal(entry.anilistId, media.id);
+  assert.equal(entry.availableEpisodes.length, 12);
+  const next = nextRelease(show, '1');
+  assert.equal(next?.episode, '02');
+  assert.equal(next?.provider, 'nyaa');
+  const magnet = show.episode[1].downloads[0].magnet;
+  assert.equal(magnet, next?.downloads[0].magnet);
+  const torrent = await callPreviewBackend('add_magnet', { magnet, episode: next?.episode });
+  assert.equal(chooseVideoFile(torrent.details.files)?.fileId, 1);
+  const status = await callPreviewBackend('torrent_status', { id: torrent.id! });
+  assert.equal(status.file_progress[0], 0);
+  assert.ok(status.file_progress[1] > 0);
+  await assert.rejects(callPreviewBackend('add_magnet', { magnet, episode: '13' }), /episode/);
+});
 
 test('preview identities are stable across search, seasons, and archive details', async () => {
   const current = currentSeason();

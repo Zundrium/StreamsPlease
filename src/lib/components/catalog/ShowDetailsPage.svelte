@@ -43,6 +43,7 @@
   import { isTauri } from '$lib/backend';
   import { decodeEntities, errorMessage, metadataLabel, posterUrl, preferredTitle } from '$lib/catalog';
   import { preferredDownload, trailerLinks } from '$lib/catalog/media';
+  import { TORRENT_PROVIDERS } from '$lib/settings';
   import { buildEpisodeSupplements, episodeNumberKey } from '$lib/episodeMetadata';
   import { firstUnwatchedEpisode, resumePosition } from '$lib/library';
   import { formatPlaybackTime } from '$lib/player/playback-state';
@@ -82,7 +83,6 @@
     day,
     libraryEntry,
     discoveryVerdict,
-    catalogDetails,
     loadShow,
     onBack,
     onPlay,
@@ -98,7 +98,6 @@
     day?: DayName;
     libraryEntry?: LibraryEntry;
     discoveryVerdict?: DiscoveryVerdict;
-    catalogDetails?: SubsPleaseShowResponse;
     loadShow: (
       slug: string,
       timezone: string,
@@ -155,6 +154,8 @@
     detailsReady && mediaRevealShowPage === show.page
   );
   let episodeSupplements = $derived(buildEpisodeSupplements(details));
+  const sources = $derived([...new Set(Object.values(details?.episode ?? {})
+    .map((release) => TORRENT_PROVIDERS[release.provider ?? 'subsplease'].label))]);
   let prominentTags = $derived.by(() =>
     [...(details?.tags ?? [])]
       .filter((tag) => !tag.isGeneralSpoiler && !tag.isMediaSpoiler)
@@ -233,7 +234,6 @@
   $effect(() => {
     const activeShow = show;
     const activeDay = day;
-    const preloadedDetails = catalogDetails;
     detailsRetry;
     let cancelled = false;
     details = null;
@@ -245,18 +245,12 @@
     trailerError = '';
     relationNavigationId = null;
     relationError = '';
-    if (preloadedDetails) {
-      details = preloadedDetails;
-      loadedShowPage = activeShow.page;
-      detailsLoading = false;
-      return;
-    }
     loadShow(activeShow.page, timezone, activeShow.anilist_id)
       .then((nextDetails) => {
         if (cancelled) return;
         details = nextDetails;
         loadedShowPage = activeShow.page;
-        onShowLoaded(nextDetails, activeShow, activeDay);
+        if (Object.keys(nextDetails.episode).length) onShowLoaded(nextDetails, activeShow, activeDay);
       })
       .catch((reason) => {
         if (!cancelled) detailsError = errorMessage(reason);
@@ -548,13 +542,12 @@
             {/each}
             {#if day}
               <Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur"><CalendarDays class="size-3" /> {DAY_LABELS[day]} · {show.time}</Badge>
-            {:else if catalogDetails}
-              <Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur"><Tv2 class="size-3" /> Not on SubsPlease</Badge>
             {:else if libraryEntry}
               <Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur"><BookMarked class="size-3" /> In your library</Badge>
-            {:else}
-              <Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur"><BookMarked class="size-3" /> SubsPlease archive</Badge>
             {/if}
+            {#each sources as source}
+              <Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur"><Tv2 class="size-3" /> {source}</Badge>
+            {/each}
             {#if details?.year}<Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur">{details.year}</Badge>{/if}
             {#if details?.format}<Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur">{metadataLabel(details.format)}</Badge>{/if}
             {#if details?.status}<Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur">{metadataLabel(details.status)}</Badge>{/if}
@@ -591,7 +584,7 @@
               {#if detailsLoading}<Spinner class="size-4 border-(--bg)/20 border-t-(--bg)" />{:else}<Film class="size-4" />{/if}
               Watch trailer <ExternalLink class="size-3.5 opacity-55" />
             </Button>
-            {#if !catalogDetails}
+            {#if sources.length || libraryEntry || details.subsplease_id}
             <Select
               type="single"
               value={discoveryVerdict ?? 'unknown'}
@@ -663,7 +656,7 @@
       <dl class="text-reveal grid content-start grid-cols-2 gap-x-5 gap-y-6 border-t border-(--text)/8 pt-7 text-sm md:grid-cols-1 md:border-l md:border-t-0 md:pl-8 md:pt-1">
         {#if day}<div><dt class="text-(--text)/35">Airs</dt><dd class="mt-1 font-medium">{DAY_LABELS[day]} at {show.time}</dd></div>{/if}
         <div><dt class="text-(--text)/35">Available</dt><dd class="mt-1 font-medium">{Object.keys(details?.episode ?? {}).length}{details?.episode_count ? ` of ${details.episode_count}` : ''} episodes</dd></div>
-        {#if libraryEntry}<div><dt class="text-(--text)/35">Watched</dt><dd class="mt-1 font-medium">{libraryEntry.watchedEpisodes.length} episodes</dd></div>{/if}
+        {#if libraryEntry}<div><dt class="text-(--text)/35">Watched</dt><dd class="mt-1 font-medium">{libraryEntry.watchedEpisodes.length} {libraryEntry.watchedEpisodes.length === 1 ? 'episode' : 'episodes'}</dd></div>{/if}
         {#if seasonLabel()}<div><dt class="text-(--text)/35">Season</dt><dd class="mt-1 font-medium">{seasonLabel()}</dd></div>{/if}
         {#if originalRun()}<div><dt class="text-(--text)/35">Original run</dt><dd class="mt-1 font-medium">{originalRun()}</dd></div>{/if}
         {#if details?.duration}<div><dt class="text-(--text)/35">Episode length</dt><dd class="mt-1 font-medium">About {details.duration} minutes</dd></div>{/if}
@@ -675,12 +668,17 @@
       </dl>
     </section>
 
-    {#if catalogDetails}
+    {#if details.providerWarnings?.length}
+      <CatalogNotice kind="warning" title="Some releases could not be checked"
+        description={details.providerWarnings.join(' ')} class="mt-8"
+        actionLabel="Retry" onAction={() => (detailsRetry += 1)} />
+    {/if}
+    {#if !sources.length}
     <section class="pt-16" aria-label="Episodes">
       <CatalogNotice
         centered
-        title="Not on SubsPlease yet"
-        description={`There are no episodes to play yet.${nextAiringLabel() ? ` ${nextAiringLabel()}.` : ''}`}
+        title="No playable episodes found"
+        description={nextAiringLabel() || 'Check your torrent providers in settings or try again later.'}
       />
     </section>
     {:else}
@@ -743,8 +741,10 @@
                         {#if supplement?.title}
                           <p class="mt-1 max-w-lg truncate text-sm text-(--text)/58" title={supplement.title}>{supplement.title}</p>
                         {/if}
-                        <small class="mt-1 block text-[11px] text-(--text)/34">
-                          {qualityLabel(release)}{supplement?.site ? ` · ${supplement.site} episode data` : ''}
+                        <small class="mt-1 block text-[11px] text-(--text)/50" title={preferred?.releaseTitle}>
+                          {TORRENT_PROVIDERS[release.provider ?? 'subsplease'].label}{preferred?.batch ? ' · Season pack' : ''} · {qualityLabel(release)}
+                          {#if preferred?.seeders !== undefined} · {preferred.seeders} {preferred.seeders === 1 ? 'seed' : 'seeds'}{/if}
+                          {supplement?.site ? ` · ${supplement.site} episode data` : ''}
                         </small>
                         {#if resumeAt}
                           <small class="mt-1 block text-[11px] font-medium text-(--text)/58">Stopped at {formatPlaybackTime(resumeAt)}</small>

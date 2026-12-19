@@ -52,6 +52,8 @@ pub fn run() {
             room::room_leave,
             catalog::catalog_providers,
             catalog::catalog_request,
+            catalog::catalog_media,
+            catalog::nyaa::nyaa_search,
             catalog::subsplease::subsplease_schedule,
             catalog::subsplease::subsplease_index,
             catalog::subsplease::subsplease_show,

@@ -2,6 +2,7 @@
   import { AlertCircle, Check, ChevronDown, ChevronUp, Database, Download, Languages, MonitorCog, Upload, UserRound } from '@lucide/svelte';
   import ContextToolbar from '$lib/components/shared/ContextToolbar.svelte';
   import SeedingSettingsPanel from '$lib/components/settings/SeedingSettingsPanel.svelte';
+  import TorrentProviderSettings from '$lib/components/settings/TorrentProviderSettings.svelte';
   import { Tabs, TabsContent, TabsList, TabsTrigger } from '$lib/components/ui/tabs';
   import { Alert, AlertDescription, AlertTitle } from '$lib/components/ui/alert';
   import { Button } from '$lib/components/ui/button';
@@ -20,12 +21,15 @@
     LibraryBackupEntry,
     LibraryEntry,
     PlaybackQuality,
-    SubtitleLanguage
+    SubtitleLanguage,
+    TorrentProviderPreference
   } from '$lib/types';
 
   let {
     preferredQuality,
     preferredSubtitleLanguage,
+    torrentProviders,
+    onTorrentProvidersChange,
     libraryEntries,
     onQualityChange,
     onSubtitleLanguageChange,
@@ -33,6 +37,8 @@
   }: {
     preferredQuality: PlaybackQuality;
     preferredSubtitleLanguage: SubtitleLanguage;
+    torrentProviders: TorrentProviderPreference[];
+    onTorrentProvidersChange: (providers: TorrentProviderPreference[]) => void;
     libraryEntries: LibraryEntry[];
     onQualityChange: (quality: PlaybackQuality) => void;
     onSubtitleLanguageChange: (language: SubtitleLanguage) => void;
@@ -231,6 +237,8 @@
       </div>
     </section>
 
+    <TorrentProviderSettings providers={torrentProviders} onChange={onTorrentProvidersChange} />
+
     <section class="mt-10 grid gap-8 border-t border-(--text)/8 pt-10 md:grid-cols-[14rem_minmax(0,1fr)]" aria-labelledby="myanimelist-client-id-title">
       <div class="text-reveal">
         <span class="mb-3 grid size-9 place-items-center rounded-full bg-(--text)/6 text-(--text)/55"><Database class="size-4" /></span>
@@ -330,7 +338,7 @@
             <span class="grid size-10 shrink-0 place-items-center rounded-full bg-(--text)/5 text-(--text)/55"><Upload class="size-4" /></span>
             <span class="min-w-0 flex-1">
               <strong class="block text-sm">Import library</strong>
-              <small class="mt-1 block leading-5 text-(--text)/40">Refresh show details from AniList and SubsPlease, then merge watched progress.</small>
+              <small class="mt-1 block leading-5 text-(--text)/40">Refresh show details using your providers, then merge watched progress.</small>
             </span>
             <Button
               variant="ghost"

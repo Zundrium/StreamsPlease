@@ -3,6 +3,8 @@ import type { CatalogRequest } from '$lib/catalog/providers';
 import type { RoomChannel, RoomOutbound } from '$lib/room/protocol';
 import type {
   AddTorrentResponse,
+  CatalogMedia,
+  NyaaRelease,
   RoomHostResult,
   RoomJoinResult,
   RuntimeInfo,
@@ -22,7 +24,7 @@ export type BackendCommands = {
   runtime_info: Command<NoArgs, RuntimeInfo>;
   check_for_update: Command<NoArgs, UpdateCheckResult>;
   install_update: Command<{ onEvent: Channel<UpdateDownloadEvent> }, void>;
-  add_magnet: Command<{ magnet: string }, AddTorrentResponse>;
+  add_magnet: Command<{ magnet: string; episode?: string }, AddTorrentResponse>;
   torrent_status: Command<{ id: number }, TorrentStats>;
   stream_url: Command<{ id: number; fileId: number }, string>;
   release_torrent: Command<{ id: number }, void>;
@@ -34,6 +36,8 @@ export type BackendCommands = {
   export_library_file: Command<{ contents: string }, boolean>;
   import_library_file: Command<NoArgs, string | null>;
   catalog_providers: Command<NoArgs, unknown>;
+  catalog_media: Command<{ anilistId: number }, CatalogMedia>;
+  nyaa_search: Command<{ query: string }, NyaaRelease[]>;
   catalog_request: Command<
     { provider: string; request: CatalogRequest; myAnimeListClientId?: string },
     unknown

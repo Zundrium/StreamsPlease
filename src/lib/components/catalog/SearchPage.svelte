@@ -17,30 +17,32 @@
   import { createCatalogSearch } from '$lib/catalog/search.svelte';
   import { catalogSourceLabel, type CatalogSearchResponse } from '$lib/catalog/providers';
   import type { CatalogDetailsActions } from '$lib/catalog/contracts';
-  import { mergeRecommendationDetails } from '$lib/discovery/recommendations';
+  import { TORRENT_PROVIDERS } from '$lib/settings';
+  import { catalogPage, catalogPageId } from '$lib/torrent/providers';
   import { libraryEntryMatches } from '$lib/library';
   import type {
     AniListRelationNode, AniListSearchResult, SubsPleaseIndexResponse,
-    SubsPleaseIndexShow, SubsPleaseScheduleShow, SubsPleaseShowResponse
+    NyaaRelease, SubsPleaseIndexShow, SubsPleaseScheduleShow, TorrentProviderId
   } from '$lib/types';
 
-  type DetailView = { show: SubsPleaseScheduleShow; catalogDetails: SubsPleaseShowResponse | null };
-
   let {
-    loadSearch, loadIndex, loadShow, onPlay, onPlayTrailer, libraryEntries,
+    loadSearch, loadIndex, loadNyaa, providers, loadShow, onPlay, onPlayTrailer, libraryEntries,
     onToggleLibrary, onSetDiscoveryVerdict, onToggleWatched, onShowLoaded,
     preferredQuality, openSlug = '', onOpenConsumed = () => undefined
   }: CatalogDetailsActions & {
     loadSearch: (query: string) => Promise<CatalogSearchResponse>;
     loadIndex: () => Promise<SubsPleaseIndexResponse>;
+    loadNyaa: (query: string) => Promise<NyaaRelease[]>;
+    providers: TorrentProviderId[];
   } = $props();
 
-  const search = createCatalogSearch((query) => loadSearch(query), () => loadIndex());
+  const search = createCatalogSearch((query) => loadSearch(query), () => loadIndex(), (query) => loadNyaa(query));
+  const providerNames = $derived(providers.map((id) => TORRENT_PROVIDERS[id].label).join(' and '));
+  const checking = $derived(search.providerLoading || search.nyaaLoading);
   let query = $state('');
   let navigationError = $state('');
   let selectedShow = $state<SubsPleaseScheduleShow | null>(null);
-  let selectedCatalogDetails = $state<SubsPleaseShowResponse | null>(null);
-  let detailHistory = $state<DetailView[]>([]);
+  let detailHistory = $state<SubsPleaseScheduleShow[]>([]);
   let navigationGeneration = 0;
   let disposed = false;
   const selectedEntry = $derived(selectedShow ? libraryEntries.find((entry) =>
@@ -55,6 +57,12 @@
   $effect(() => {
     const slug = openSlug;
     if (!slug) return;
+    const id = catalogPageId(slug);
+    if (id) {
+      selectedShow = { page: slug, title: 'Series', anilist_id: id, image_url: '', time: '' };
+      onOpenConsumed();
+      return;
+    }
     let cancelled = false;
     void loadIndex().then((index) => {
       if (cancelled) return;
@@ -84,30 +92,11 @@
     navigationError = '';
     detailHistory = [];
     selectedShow = scheduleShow(provider, anime);
-    selectedCatalogDetails = null;
   }
 
-  function openCatalogOnly(anime: AniListSearchResult): void {
-    navigationGeneration += 1;
-    navigationError = '';
-    detailHistory = [];
-    selectedShow = {
-      title: preferredTitle(anime),
-      page: '',
-      image_url: posterUrl(anime.coverImage?.extraLarge ?? anime.coverImage?.large ?? ''),
-      time: '',
-      anilist_id: anime.id
-    };
-    selectedCatalogDetails = mergeRecommendationDetails(
-      { title: '', synopsis: '', image_url: '', slug: '', episode: {}, batch: {} },
-      anime,
-      search.provenance?.label
-    );
-  }
-
-  function openResult(anime: AniListSearchResult, match?: ProviderMatch): void {
-    if (!match) {
-      openCatalogOnly(anime);
+  function openResult(anime: AniListSearchResult, match: ProviderMatch | undefined, nyaa: boolean): void {
+    if (!match || (nyaa && match.confidence < CONFIRMED_MATCH_CONFIDENCE)) {
+      openProvider({ title: preferredTitle(anime), page: catalogPage(anime.id) }, anime);
       return;
     }
     const confirmed = match.confidence >= CONFIRMED_MATCH_CONFIDENCE;
@@ -117,26 +106,20 @@
 
   async function openRelatedShow(media: AniListRelationNode): Promise<void> {
     const generation = ++navigationGeneration;
-    const index = search.providerIndex ?? await loadIndex();
+    const index = search.providerIndex ?? await loadIndex().catch(() => ({ shows: [] }));
     if (disposed || generation !== navigationGeneration) return;
     const match = matchSubsPleaseShow(media, index.shows);
-    if (!match || match.confidence < CONFIRMED_MATCH_CONFIDENCE) {
-      throw new Error(`${preferredTitle(media)} could not be confidently matched to SubsPlease.`);
-    }
-    saveProviderMapping(media.id, match.provider.page);
-    if (selectedShow) {
-      detailHistory = [...detailHistory, { show: selectedShow, catalogDetails: selectedCatalogDetails }];
-    }
-    selectedShow = scheduleShow(match.provider, media);
-    selectedCatalogDetails = null;
+    const provider = match && match.confidence >= CONFIRMED_MATCH_CONFIDENCE ? match.provider : undefined;
+    if (provider) saveProviderMapping(media.id, provider.page);
+    if (selectedShow) detailHistory = [...detailHistory, selectedShow];
+    selectedShow = scheduleShow(provider ?? { title: preferredTitle(media), page: catalogPage(media.id) }, media);
   }
 
   function closeDetails(): void {
     navigationGeneration += 1;
     const previous = detailHistory.at(-1);
     detailHistory = previous ? detailHistory.slice(0, -1) : [];
-    selectedShow = previous?.show ?? null;
-    selectedCatalogDetails = previous?.catalogDetails ?? null;
+    selectedShow = previous ?? null;
   }
 
   const idle = $derived(!search.query && !navigationError);
@@ -183,7 +166,6 @@
     {loadShow} {onPlay} {onPlayTrailer}
     onBack={closeDetails}
     discoveryVerdict={selectedEntry?.discoveryVerdict}
-    catalogDetails={selectedCatalogDetails ?? undefined}
     {onToggleLibrary} {onSetDiscoveryVerdict} {onToggleWatched} {onShowLoaded}
     onOpenRelation={openRelatedShow}
     {preferredQuality}
@@ -198,7 +180,7 @@
       <div class="mb-8 max-w-md text-center">
         <span class="mx-auto grid size-16 place-items-center rounded-full bg-(--text)/6"><Search class="size-7 text-(--text)/45" /></span>
         <h2 class="mt-5 text-2xl font-semibold tracking-[-0.04em]">Find your next series</h2>
-        <p class="mt-2 text-sm leading-6 text-(--text)/45">Search any anime series by title, across every season. Results are matched against the SubsPlease archive so you can see what's ready to watch.</p>
+        <p class="mt-2 text-sm leading-6 text-(--text)/45">Search anime by title across all seasons. {providerNames ? `Check ${providerNames} for episodes.` : 'Turn on a torrent provider in settings to find episodes.'}</p>
       </div>
       {@render searchForm('flex w-full max-w-xl gap-2')}
     </div>
@@ -225,10 +207,14 @@
         <CatalogNotice kind="warning" title="SubsPlease could not be checked" description={search.providerError}
           actionLabel="Retry search" onAction={() => void search.search(search.query)} class="mb-6" />
       {/if}
+      {#if search.nyaaError}
+        <CatalogNotice kind="warning" title="Nyaa.si could not be checked" description={search.nyaaError}
+          actionLabel="Retry search" onAction={() => void search.search(search.query)} class="mb-6" />
+      {/if}
 
       {#if search.provenance}
         <p class="mb-6 flex flex-wrap items-center gap-2 text-xs text-(--text)/45" role="status">
-          <span>{search.results.length} {search.results.length === 1 ? 'result' : 'results'} · {catalogSourceLabel(search.provenance)}{search.providerLoading ? ' · Checking SubsPlease…' : ''}</span>
+          <span>{search.results.length} {search.results.length === 1 ? 'result' : 'results'} · {catalogSourceLabel(search.provenance)}{checking ? ' · Checking availability…' : ''}</span>
           <CatalogStatusBadge provenance={search.provenance} warning={search.cacheWarning} />
         </p>
       {/if}
@@ -238,12 +224,12 @@
         <section class="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6" aria-label={`Search results for ${search.query}`}>
           {#each search.verifiedResults as result (result.anime.id)}
             <SearchResultCard anime={result.anime} match={result.match}
-              verified={Boolean(search.providerIndex)} checking={search.providerLoading}
-              onOpen={() => openResult(result.anime, result.match)} />
+              {providers} nyaa={result.nyaa} verified={!search.providerError && !search.nyaaError} {checking}
+              onOpen={() => openResult(result.anime, result.match, result.nyaa)} />
           {/each}
         </section>
-      {:else if search.query && search.providerLoading && !search.providerIndex}
-        <CatalogLoading label="Searching the SubsPlease archive" />
+      {:else if search.query && checking && !search.archiveResults.length}
+        <CatalogLoading label="Checking torrent providers" />
       {:else if search.query && search.archiveResults.length}
         <section aria-label="SubsPlease archive search results">
           <h2 class="text-base font-medium">SubsPlease archive</h2>

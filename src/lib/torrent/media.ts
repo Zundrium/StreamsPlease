@@ -12,7 +12,7 @@ export function chooseVideoFile(
 ): { file: TorrentFile; fileId: number } | undefined {
   return (files ?? [])
     .map((file, fileId) => ({ file, fileId }))
-    .filter(({ file }) =>
+    .filter(({ file }) => file.included && file.length > 0 &&
       VIDEO_EXTENSIONS.some((extension) => file.name.toLowerCase().endsWith(extension))
     )
     .sort((left, right) => right.file.length - left.file.length)[0];
@@ -85,8 +85,7 @@ function videoPieceSpan(
   const files = torrent?.details.files;
   if (!pieces?.length || !torrent || !files?.length) return null;
 
-  const totalBytes =
-    torrentStats?.total_bytes || files.reduce((sum, file) => sum + file.length, 0);
+  const totalBytes = files.reduce((sum, file) => sum + file.length, 0);
   const pieceLength = inferPieceLength(totalBytes, pieces.length);
   const fileLength = torrent.video.length;
   if (pieceLength <= 0 || fileLength <= 0) return null;

@@ -367,6 +367,7 @@ pub async fn subsplease_show(
         .as_object_mut()
         .ok_or_else(|| "SubsPlease did not return show details.".to_string())?;
     normalize_releases(object)?;
+    object.insert("archive_title".into(), title.clone().into());
     object.insert("title".into(), title.into());
     object.insert("synopsis".into(), synopsis.into());
     object.insert("image_url".into(), image_url.into());

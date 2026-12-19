@@ -340,14 +340,34 @@ export interface SubsPleaseIndexResponse {
   shows: SubsPleaseIndexShow[];
 }
 
+export type TorrentProviderId = 'subsplease' | 'nyaa';
+
+export interface TorrentProviderPreference {
+  id: TorrentProviderId;
+  enabled: boolean;
+}
+
+export interface NyaaRelease {
+  title: string;
+  infoHash: string;
+  publishedAt: string;
+  seeders: number;
+  trusted: boolean;
+  remake: boolean;
+}
+
 export interface SubsPleaseDownload {
   res: string;
   torrent: string;
   magnet: string;
   xdcc?: string;
+  releaseTitle?: string;
+  seeders?: number;
+  batch?: boolean;
 }
 
 export interface SubsPleaseRelease {
+  provider?: TorrentProviderId;
   time: string;
   release_date: string;
   show: string;
@@ -356,6 +376,8 @@ export interface SubsPleaseRelease {
 }
 
 export interface SubsPleaseShowResponse {
+  providerWarnings?: string[];
+  archive_title?: string;
   title: string;
   synopsis: string;
   image_url: string;

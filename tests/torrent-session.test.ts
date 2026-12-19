@@ -38,6 +38,22 @@ function harness(add: TorrentBackend['addMagnet'], release: TorrentBackend['rele
   return { session, events, released };
 }
 
+test('switches episode selections in the same cached pack and skips larger excluded files', async () => {
+  const { session, released } = harness(async (magnet, requested) => {
+    assert.equal(magnet, 'pack');
+    return response(5, ['01', '02', '11'].map((number) => ({
+      ...file('Episode ' + number + '.mkv', Number(number) * 100), included: number === requested
+    })));
+  });
+  await session.start('pack', '02');
+  assert.equal(session.current?.fileId, 1);
+  await session.start('pack', '01');
+  assert.equal(session.current?.fileId, 0);
+  assert.deepEqual(released, [5]);
+  await assert.rejects(session.start('pack', '03'), /supported video/);
+  assert.equal(session.current, null);
+});
+
 test('starting a torrent selects its video and replaces the previous session', async () => {
   let next = 1;
   const { session, events, released } = harness(async () => response(next++, [file('a.ass'), file('a.mkv', 50)]));

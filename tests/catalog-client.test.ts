@@ -24,6 +24,31 @@ const seasonResponse: AniListSeasonResponse = {
   shows: [{ id: 1, title: { romaji: 'Preview' }, season: 'SUMMER', seasonYear: 2026 }]
 };
 
+test('Nyaa queries share the release cache and invalid or mismatched identities never enter it', async () => {
+  const calls: string[] = [];
+  let now = 0;
+  const client = createCatalogClient(async <T>(name: string, _args?: unknown): Promise<T> => {
+    calls.push(name);
+    if (name === 'catalog_media') return { id: 8, title: { romaji: 'Other' } } as T;
+    assert.equal(name, 'nyaa_search');
+    return [] as T;
+  }, { cacheScope: 'preview', now: () => now });
+  await assert.rejects(client.loadNyaa('x'), /Invalid Nyaa/);
+  await assert.rejects(client.loadMedia(0), /Invalid AniList/);
+  assert.deepEqual(calls, []);
+  const request = client.loadNyaa(' Preview ');
+  assert.equal(request, client.loadNyaa('preview'));
+  await request;
+  now += 299_999;
+  await client.loadNyaa('PREVIEW');
+  assert.deepEqual(calls, ['nyaa_search']);
+  now += 2;
+  await client.loadNyaa('preview');
+  await assert.rejects(client.loadMedia(7), /Invalid series details/);
+  await assert.rejects(client.loadMedia(7), /Invalid series details/);
+  assert.deepEqual(calls, ['nyaa_search', 'nyaa_search', 'catalog_media', 'catalog_media']);
+});
+
 test('catalog client shares inflight searches and evicts rejected requests', async () => {
   let calls = 0;
   let fail = false;

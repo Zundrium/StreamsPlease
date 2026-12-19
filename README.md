@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Pick a show, press play, watch it with friends.</b><br>
-  A Windows desktop player that streams anime releases from the SubsPlease catalog over BitTorrent.
+  A Windows desktop player that streams anime releases from SubsPlease and Nyaa.si over BitTorrent.
 </p>
 
 <p align="center">
@@ -32,18 +32,20 @@
 
 ---
 
-StreamsPlease is built around [SubsPlease](https://subsplease.org/). It shows the current season, tells you when the next episode airs, and starts playing an episode while it downloads. There is no file to download first and no separate torrent client or video player to set up.
+StreamsPlease searches [SubsPlease](https://subsplease.org/) and [Nyaa.si](https://nyaa.si/) for anime releases. It shows the current season, tells you when the next episode airs, and starts playing an episode while it downloads. There is no file to download first and no separate torrent client or video player to set up.
 
 Everything runs on your own machine. A Rust torrent engine fetches the pieces you are about to watch, and mpv plays them inside the app with the original subtitles and audio tracks.
 
 ## Features
 
-### Based on SubsPlease
+### Find a series and choose your sources
 
 - **The season at a glance.** Browse any season as a poster grid, filtered to what SubsPlease actually releases, with weekly air times.
 - **The full archive.** Every SubsPlease show and its older episodes stay reachable, also when the metadata providers are down.
 - **Rich show pages.** Artwork, synopsis, genres, and scores come from AniList, MyAnimeList, Jikan, or Kitsu, in the order you choose. If one fails, the next one or a saved result takes over.
-- **Search across seasons.** Each result shows whether it is available on SubsPlease.
+- **Search across seasons.** Search checks the enabled torrent providers alongside the metadata catalog. The results and episode rows show where releases were found.
+- **Set episode priority.** Under **Account settings → Preferences → Torrent providers**, turn each source on or off and change its position. Both start enabled. SubsPlease gets first choice by default and Nyaa.si fills gaps, including series missing from the archive.
+- **Play season packs.** Select an episode to stream its matching file. Ambiguous selections produce an error so you can choose a different source.
 
 ### A real player, not a browser tab
 
@@ -62,7 +64,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 ### Discovery
 
 - **Airing.** Go through the season one trailer at a time and mark each show: love it, looks okay, or not for me.
-- **Recommendations.** Suggestions based on the shows you loved, limited to titles SubsPlease has.
+- **Recommendations.** Suggestions based on the shows you loved. Discovery uses confirmed archive matches when SubsPlease is enabled and catalog suggestions when it is off.
 
 ### Fair seeding, small footprint
 
@@ -88,7 +90,7 @@ StreamsPlease runs on Windows (x64).
 
 1. Download `StreamsPlease_<version>_x64-setup.exe` from the [latest release](https://github.com/Zundrium/StreamsPlease/releases/latest).
 2. Run the installer and start StreamsPlease.
-3. Open the **SubsPlease** tab, select a show, and play an episode.
+3. Open **Search**, look up a series you are authorized to watch, and select an episode.
 
 The app checks for a signed update at startup and asks before it downloads one.
 
@@ -121,7 +123,7 @@ StreamsPlease is a player. It hosts no media, ships with no media, and runs no s
 
 - Use it only for content you are authorized to access. You are responsible for following the laws that apply where you live.
 - BitTorrent uploads the pieces you receive to other peers. Your IP address is visible to those peers and, in a room, to the other participants.
-- StreamsPlease is an independent project. It is not affiliated with or endorsed by SubsPlease, AniList, MyAnimeList, Jikan, Kitsu, YouTube, or any rights holder. Their names, data, and artwork belong to their owners.
+- StreamsPlease is an independent project. It is not affiliated with or endorsed by SubsPlease, Nyaa.si, AniList, MyAnimeList, Jikan, Kitsu, YouTube, or any rights holder. Their names, data, and artwork belong to their owners.
 - The software comes without warranty, as stated in the license.
 
 ## License

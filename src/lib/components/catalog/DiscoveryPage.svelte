@@ -34,6 +34,7 @@
     loadProviderMappings,
     metadataLabel,
     posterUrl,
+    preferredTitle,
     saveProviderMapping,
     seasonLabel,
     seasonOrdinal,
@@ -62,6 +63,7 @@
     mergeRecommendationDetails
   } from '$lib/discovery/recommendations';
   import { libraryEntryMatches } from '$lib/library';
+  import { catalogPage } from '$lib/torrent/providers';
   import { youtubeTrailerSearchPlaybackUrl } from '$lib/trailers';
   import {
     type AnimeSeason,
@@ -82,6 +84,7 @@
   const TEXT_REVEAL_DURATION_MS = 360;
 
   let {
+    archiveEnabled,
     loadSeason,
     loadRecommendations,
     loadIndex,
@@ -93,6 +96,7 @@
     onPlayTrailer,
     onCloseTrailer
   }: {
+    archiveEnabled: boolean;
     loadSeason: (season: AnimeSeason, year: number) => Promise<AniListSeasonResponse>;
     loadRecommendations: (ids: number[]) => Promise<CatalogSearchResponse>;
     loadIndex: () => Promise<SubsPleaseIndexResponse>;
@@ -165,8 +169,15 @@
     seasonOrdinal(selectedSeason, selectedYear) <
       seasonOrdinal(furthestSeason.season, furthestSeason.year)
   );
+  function catalogCandidate<T extends CatalogMedia>(anime: T) {
+    return { anime, provider: { page: catalogPage(anime.id), title: preferredTitle(anime) }, confidence: 1 };
+  }
+
+  const seasonMatches = $derived(archiveEnabled
+    ? seasonCatalog.seasonMatches
+    : (seasonCatalog.catalog?.shows ?? []).map(catalogCandidate));
   let allAiringCandidates = $derived.by((): DiscoveryCandidate[] =>
-    seasonCatalog.seasonMatches.flatMap((match) => {
+    seasonMatches.flatMap((match) => {
       const candidate = toAiringCandidate(match, selectedSeason, selectedYear);
       return candidate ? [candidate] : [];
     })
@@ -182,11 +193,11 @@
     );
   });
   let availableRecommendationMatches = $derived.by(() =>
-    matchAvailableRecommendations(
+    archiveEnabled ? matchAvailableRecommendations(
       recommendationDiscovery.catalog?.results ?? [],
       seasonCatalog.providerIndex?.shows ?? [],
       loadProviderMappings()
-    )
+    ) : (recommendationDiscovery.catalog?.results ?? []).map(catalogCandidate)
   );
   let recommendationMatches = $derived.by(() =>
     filterReviewedRecommendations(availableRecommendationMatches, libraryEntries)
@@ -485,7 +496,7 @@
     if (!candidate || !selectedDetails || !detailsReady || decisionPending) return;
 
     decisionPending = true;
-    saveProviderMapping(candidate.anime.id, candidate.show.page);
+    if (archiveEnabled) saveProviderMapping(candidate.anime.id, candidate.show.page);
     try {
       await Promise.all([
         onDecide(selectedDetails, candidate.show, candidate.day, verdict),
@@ -660,7 +671,7 @@
             <span class="mx-auto grid size-16 place-items-center rounded-full bg-(--text)/6 text-(--text)/35"><Sparkles class="size-8" /></span>
             <h2 class="mt-5 text-2xl font-semibold tracking-[-0.045em]">No playable recommendations yet</h2>
             <p class="mt-2 text-sm leading-6 text-(--text)/45">
-              {recommendationDiscovery.catalog?.results.length
+              {!archiveEnabled ? 'No recommendations were found for your current library.' : recommendationDiscovery.catalog?.results.length
                 ? 'Recommendations were found, but none could be confidently matched to the SubsPlease archive. Only confirmed matches are shown for playback.'
                 : 'No recommendations were found from this snapshot. Only titles with a confirmed SubsPlease archive match can appear here.'}
             </p>
@@ -668,7 +679,7 @@
           {:else}
             <span class="mx-auto grid size-16 place-items-center rounded-full bg-(--text)/6 text-(--text)/35"><Film class="size-8" /></span>
             <h2 class="mt-5 text-2xl font-semibold tracking-[-0.045em]">Nothing discoverable yet</h2>
-            <p class="mt-2 text-sm leading-6 text-(--text)/45">No new-series titles from {seasonLabel(selectedSeason)} {selectedYear} are available in the SubsPlease archive yet. Try a nearby season.</p>
+            <p class="mt-2 text-sm leading-6 text-(--text)/45">No new series are available for {seasonLabel(selectedSeason)} {selectedYear}. Try a nearby season.</p>
           {/if}
         </div>
       </section>
@@ -710,6 +721,11 @@
                   {#if details.year}<Badge class="bg-(--text)/6 text-(--text)/58">{details.year}</Badge>{/if}
                   {#if details.format}<Badge class="bg-(--text)/6 text-(--text)/58">{metadataLabel(details.format)}</Badge>{/if}
                   {#if details.status}<Badge class="bg-(--text)/6 text-(--text)/58">{metadataLabel(details.status)}</Badge>{/if}
+                  {#if !archiveEnabled}
+                    <Badge class="bg-(--text)/6 text-(--text)/58">
+                      {Object.keys(details.episode).length ? 'Nyaa.si' : 'Catalog only'}
+                    </Badge>
+                  {/if}
                   <Badge class="bg-(--text)/6 text-(--text)/58"><Clock3 class="size-3" /> {candidateTiming(presentedCandidate)}</Badge>
                   {#if activeProvenance}
                     <Badge

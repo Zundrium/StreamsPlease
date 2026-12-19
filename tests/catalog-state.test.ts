@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCatalogSearch } from '../src/lib/catalog/search.svelte.ts';
 import { createSeasonCatalog } from '../src/lib/catalog/season.svelte.ts';
-import type { AniListSearchResult, AniListSeasonResponse, SubsPleaseIndexResponse } from '../src/lib/types.ts';
+import type { AniListSearchResult, AniListSeasonResponse, NyaaRelease, SubsPleaseIndexResponse } from '../src/lib/types.ts';
 import type { CatalogSearchResponse } from '../src/lib/catalog/providers.ts';
 
 function deferred<T>() {
@@ -14,6 +14,37 @@ function deferred<T>() {
 
 const index: SubsPleaseIndexResponse = { shows: [{ title: 'Black Torch', page: 'black-torch' }] };
 const anime: AniListSearchResult = { id: 1, title: { romaji: 'Black Torch' } };
+
+test('catalog, archive and Nyaa requests run together without stale releases changing the next search', async () => {
+  const old = deferred<NyaaRelease[]>();
+  const started: string[] = [];
+  const search = createCatalogSearch(
+    async () => { started.push('catalog'); return { results: [anime] }; },
+    async () => { started.push('archive'); return index; },
+    async (query) => {
+      started.push('nyaa');
+      if (query === 'old') return old.promise;
+      if (query === 'outage') throw new Error('Nyaa unavailable');
+      return [{ title: 'Black Torch - 02 [1080p]', infoHash: 'a'.repeat(40),
+        publishedAt: '', remake: false, trusted: true, seeders: 10 }];
+    }
+  );
+  const pending = search.search('old');
+  await Promise.resolve();
+  assert.deepEqual(started, ['catalog', 'archive', 'nyaa']);
+  assert.equal(search.nyaaLoading, true);
+  await search.search('latest');
+  old.resolve([]);
+  await pending;
+  assert.equal(search.verifiedResults[0].nyaa, true);
+  await search.search('outage');
+  assert.equal(search.nyaaError, 'Nyaa unavailable');
+  assert.equal(search.verifiedResults[0].nyaa, false);
+  assert.equal(search.verifiedResults[0].match?.provider.page, 'black-torch');
+  search.clear();
+  assert.equal(search.nyaaError, '');
+  assert.deepEqual(search.verifiedResults, []);
+});
 
 function createSeason(loadSeason: (season: string, year: number) => Promise<AniListSeasonResponse>) {
   return createSeasonCatalog({
