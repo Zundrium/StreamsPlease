@@ -33,7 +33,7 @@
 
 <div class="fixed bottom-5 right-5 z-100 w-[min(24rem,calc(100vw-2.5rem))]" aria-live="polite">
   {#if status.phase === 'available'}
-    <div class="rounded-3xl border border-(--text)/10 bg-(--bg-elevated) p-5 shadow-2xl">
+    <div class="rounded-3xl bg-(--bg-elevated) p-5 shadow-2xl">
       <div class="flex items-start gap-3">
         <span class="grid size-9 shrink-0 place-items-center rounded-full bg-(--text) text-(--bg)"><Download class="size-4" /></span>
         <span class="min-w-0 flex-1">
@@ -53,7 +53,7 @@
       </div>
     </div>
   {:else if status.phase === 'downloading'}
-    <div class="rounded-3xl border border-(--text)/10 bg-(--bg-elevated) p-5 shadow-2xl" role="status">
+    <div class="rounded-3xl bg-(--bg-elevated) p-5 shadow-2xl" role="status">
       <div class="flex items-start gap-3">
         <span class="grid size-9 shrink-0 place-items-center rounded-full bg-(--text) text-(--bg)"><Download class="size-4" /></span>
         <span class="min-w-0 flex-1">

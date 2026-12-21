@@ -3,13 +3,15 @@
 
   type Props = Omit<HTMLImgAttributes, 'src' | 'alt' | 'class' | 'onload' | 'onerror'> & {
     src: string;
+    fallbackSrc?: string;
     alt?: string;
     class?: string;
     reveal?: boolean;
   };
 
   let {
-    src,
+    src: primarySrc,
+    fallbackSrc,
     alt = '',
     class: className = '',
     decoding = 'async',
@@ -19,6 +21,8 @@
 
   let loadedSrc = $state('');
   let failedSrc = $state('');
+  let failedPrimary = $state('');
+  let src = $derived(failedPrimary === primarySrc && fallbackSrc ? fallbackSrc : primarySrc);
   let loaded = $derived(Boolean(src) && loadedSrc === src);
   let ready = $derived(reveal && loaded);
   let failed = $derived(Boolean(src) && failedSrc === src);
@@ -42,6 +46,7 @@
   function handleError() {
     failedSrc = src;
     loadedSrc = '';
+    if (src === primarySrc) failedPrimary = primarySrc;
   }
 </script>
 

@@ -165,7 +165,7 @@
         <small class="max-w-40 truncate text-xs text-(--text)/55">
           {present ? 'In your room' : status?.watching ? 'Watching ' + status.watching.title : status ? 'Available' : status === null ? 'Unavailable' : ''}
         </small>
-        <span class="grid size-5 place-items-center rounded-full border {selected ? 'border-chart-1 bg-chart-1 text-white' : 'border-(--text)/25'}">
+        <span class="grid size-5 place-items-center rounded-full {selected ? 'bg-chart-1 text-white' : 'bg-(--text)/12'}">
           {#if selected}<Check class="size-3.5" />{/if}
         </span>
       </button>

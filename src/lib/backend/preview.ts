@@ -85,6 +85,35 @@ const schedule: SubsPleaseScheduleResponse['schedule'] = {
   ]
 };
 
+const previewCovers = new Map([
+  ['grand-blue-s3', 'bx199111-gBSuBG61ElcW.jpg'],
+  ['world-is-dancing', 'bx206521-ecJuDgjth84C.png'],
+  ['liar-game', 'bx197754-Q5KqcUhIdypp.png'],
+  ['kimi-ga-shinu-made-koi-wo-shitai', 'bx187260-WW5RBa5NINRP.jpg'],
+  ['sora-wa-akai-kawa-no-hotori', 'bx207809-cpS7CAyjN7iP.jpg'],
+  ['yoroi-shin-den-samurai-troopers', 'bx194318-V3STmm4wutVQ.jpg'],
+  ['youjo-senki-s2', 'bx135865-T7XIPMAbqcxN.png'],
+  ['clevatess-s2', 'bx198946-IGXmbqBEYRYD.jpg'],
+  ['lv999-no-murabito', 'bx197715-KLFLxU24U1uL.png'],
+  ['bungou-stray-dogs-wan-s2', 'bx201667-oqaW97DQ7HUj.jpg'],
+  ['bang-dream-yumemita', 'bx198376-sc5qcFv0RSH9.jpg'],
+  ['reiwa-no-dara-san', 'bx203880-lnruKftb27Nr.png'],
+  ['tensei-shitara-slime-datta-ken-s4', 'bx182205-q2AeO1owuQbO.jpg'],
+  ['nige-jouzu-no-wakagimi-s2', 'bx182616-DymJCBpkR4qs.jpg'],
+  ['hell-mode-s2', 'bx209983-sFOcKyqMufxb.jpg'],
+  ['black-torch', 'bx187538-fXVXKYUA3VV6.jpg'],
+  ['yomi-no-tsugai', 'bx195600-moI0UFArtOme.jpg'],
+  ['honzuki-no-gekokujou-s4', 'bx171110-7zOdInS6DQNL.jpg'],
+  ['mushoku-tensei-s3', 'bx178789-hNXjKFzUq7mk.jpg'],
+  ['one-piece', 'bx21-ELSYx3yMPcKM.jpg'],
+  ['digimon-beatbreak', 'bx188388-aXx9fsnvezBf.jpg']
+]);
+
+function previewCover(slug: string): string | undefined {
+  const file = previewCovers.get(slug);
+  return file ? `https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/${file}` : undefined;
+}
+
 const scheduleShows = Object.values(schedule).flat().filter(
   (show): show is SubsPleaseScheduleShow => Boolean(show)
 );
@@ -128,7 +157,7 @@ function previewSeason(season: AnimeSeason, year: number): AniListSeasonResponse
       title: { romaji: show.title, userPreferred: show.title },
       synonyms: [],
       description: 'Representative seasonal anime fixture available in the browser preview.',
-      coverImage: { large: show.image_url },
+      coverImage: { extraLarge: previewCover(show.page), large: show.image_url },
       genres: ['Anime'],
       season,
       seasonYear: year,
@@ -250,7 +279,7 @@ function previewShow(slug: string, anilistId?: number, includeMetadata = true): 
     subsplease_id: Math.abs(
       [...slug].reduce((total, character) => (total * 31 + character.charCodeAt(0)) | 0, 17)
     ),
-    image_url: scheduled?.image_url ?? '',
+    image_url: (metadata.metadata_id && previewCover(slug)) || scheduled?.image_url || '',
     synopsis:
       'Representative browser-preview episodes use the legal Sintel torrent fixture and do not contact external providers.',
     batch: {},

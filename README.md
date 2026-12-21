@@ -40,7 +40,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 
 ### Find a series and choose your sources
 
-- **The season at a glance.** Browse any season as a poster grid, filtered to what SubsPlease actually releases. A countdown above each airing show's poster gives the day and time of the next episode in your time zone.
+- **The season at a glance.** Browse any season as a poster grid, filtered to what SubsPlease actually releases. Arched covers and numbered badges mark the season's top 10. Open a series to see when the next episode airs in your time zone.
 - **The full archive.** Every SubsPlease show and its older episodes stay reachable, also when the metadata providers are down.
 - **Rich show pages.** Artwork, synopsis, genres, and scores come from AniList, MyAnimeList, Jikan, or Kitsu, in the order you choose. If one fails, the next one or a saved result takes over.
 - **Search across seasons.** Search checks the enabled torrent providers alongside the metadata catalog. The results and episode rows show where releases were found.
@@ -58,6 +58,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 ### A library that keeps track
 
 - **Airing, Watching, Backlog, Completed.** Your shows sort themselves by what is still releasing and what you have left.
+- **Next episode countdown.** Once you've watched every available episode of an airing show, its library card shows how long until the next episode if a schedule is available.
 - **Resume where you stopped.** The position in an unfinished episode is saved, and an episode counts as watched at 80%.
 - **Backups.** Export the library to a file and import it again.
 

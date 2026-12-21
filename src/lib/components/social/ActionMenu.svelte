@@ -18,7 +18,7 @@
     {@render children()}
   </ContextMenu.Trigger>
   <ContextMenu.Portal>
-    <ContextMenu.Content class="z-80 min-w-48 rounded-2xl border border-(--text)/8 bg-(--bg-elevated) p-1.5 text-(--text) shadow-2xl outline-none">
+    <ContextMenu.Content class="z-80 min-w-48 rounded-2xl bg-(--bg-elevated) p-1.5 text-(--text) shadow-2xl outline-none">
       <ContextMenu.Item
         {disabled}
         {onSelect}

@@ -44,6 +44,13 @@ test('preview identities are stable across search, seasons, and archive details'
   const other = await callPreviewBackend('subsplease_show', { slug: 'liar-game', timezone: 'UTC' }) as SubsPleaseShowResponse;
   assert.equal(search.items[0].id, season.items.find((show) => show.title.romaji === 'Black Torch')?.id);
   assert.equal(details.metadata_id, search.items[0].id);
+  const cover = search.items[0].coverImage;
+  assert.match(cover?.extraLarge ?? '', /^https:\/\/s4\.anilist\.co\/file\/anilistcdn\/media\/anime\/cover\/large\//);
+  assert.equal(cover?.extraLarge, details.image_url);
+  assert.equal(cover?.large, (await callPreviewBackend('subsplease_show', {
+    slug: 'black-torch', timezone: 'UTC', includeMetadata: false
+  })).image_url);
+  assert.notEqual(cover?.extraLarge, cover?.large);
   assert.notEqual(details.metadata_id, other.metadata_id);
   assert.ok(Object.values(details.episode).every((episode) => episode.downloads.every((download) => download.magnet === SINTEL_MAGNET)));
 });

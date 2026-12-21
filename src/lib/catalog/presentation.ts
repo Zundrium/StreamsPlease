@@ -27,13 +27,19 @@ export function preferredTitle(show: AniListMatchableMedia): string {
 }
 
 export function posterUrl(path: string): string {
-  if (!path) return '';
+  if (typeof path !== 'string' || !path.trim()) return '';
   try {
     const url = new URL(path, 'https://subsplease.org');
     return url.protocol === 'https:' ? url.href : '';
   } catch {
     return '';
   }
+}
+
+export function posterSources(...paths: (string | undefined)[]) {
+  const urls = paths.map((path) => posterUrl(path ?? '')).filter(Boolean);
+  const [imageUrl = '', fallbackImageUrl] = new Set(urls);
+  return { imageUrl, fallbackImageUrl };
 }
 
 const NAMED_ENTITIES: Record<string, string> = {

@@ -26,7 +26,7 @@
   {#if request}
     {@const prompt = request}
     {@const joining = prompt.type === 'invitation'}
-    <Card class="pointer-events-auto gap-3 border border-(--text)/10 p-4 shadow-2xl" aria-label={joining ? 'Room invitation' : 'Friend request'} role="region">
+    <Card class="pointer-events-auto gap-3 p-4 shadow-2xl" aria-label={joining ? 'Room invitation' : 'Friend request'} role="region">
       <div class="flex items-start gap-3" aria-live="polite">
         <FriendAvatar friend={prompt.from} />
         <div class="min-w-0 flex-1 text-sm">
@@ -62,7 +62,7 @@
       </div>
     </Card>
   {:else if social.notice && (!together.panel || social.notice.text !== room.error)}
-    <Card class="pointer-events-auto flex-row items-center gap-3 rounded-2xl border border-(--text)/10 p-3 pl-4 text-sm shadow-2xl" role={social.notice.error ? 'alert' : 'status'}>
+    <Card class="pointer-events-auto flex-row items-center gap-3 rounded-2xl p-3 pl-4 text-sm shadow-2xl" role={social.notice.error ? 'alert' : 'status'}>
       {#if social.notice.error}
         <AlertCircle class="size-4 shrink-0 text-chart-5" />
       {:else}
@@ -74,7 +74,7 @@
   {:else if together.waiting && !together.panel}
     <button
       type="button"
-      class="pointer-events-auto flex items-center gap-3 rounded-2xl border border-(--text)/10 bg-(--bg-elevated) px-4 py-3 text-left text-sm shadow-2xl hover:border-(--text)/25 focus-visible:outline-chart-1"
+      class="pointer-events-auto flex items-center gap-3 rounded-2xl bg-(--bg-elevated) px-4 py-3 text-left text-sm shadow-2xl hover:brightness-110 focus-visible:outline-chart-1"
       onclick={() => (together.panel = 'room')}
     >
       <Spinner class="size-4 shrink-0" />

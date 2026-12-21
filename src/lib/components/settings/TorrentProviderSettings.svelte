@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ChevronDown, ChevronUp, GripVertical, ListVideo } from '@lucide/svelte';
+  import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
   import { Button } from '$lib/components/ui/button';
   import { Switch } from '$lib/components/ui/switch';
   import { enabledTorrentProviders, TORRENT_PROVIDERS } from '$lib/settings';
@@ -22,15 +23,12 @@
   }
 </script>
 
-<section class="mt-10 grid gap-8 border-t border-(--text)/8 pt-10 md:grid-cols-[14rem_minmax(0,1fr)]" aria-labelledby="torrent-providers-title">
-  <div class="text-reveal">
-    <span class="mb-3 grid size-9 place-items-center rounded-full bg-(--text)/6 text-(--text)/55"><ListVideo class="size-4" /></span>
-    <h2 id="torrent-providers-title" class="font-semibold">Torrent providers</h2>
-    <p class="mt-2 text-sm leading-6 text-(--text)/45">Choose where to search for episodes. Drag or use the arrows to set which provider gets first choice for each episode.</p>
-  </div>
-
+<SettingsSection
+  id="torrent-providers-title" title="Torrent providers" icon={ListVideo}
+  description="Choose where to search for episodes. Drag or use the arrows to set which provider gets first choice for each episode."
+>
   <div>
-    <ol class="overflow-hidden rounded-3xl border border-(--text)/8 bg-(--bg-elevated)" aria-label="Torrent provider order">
+    <ol class="overflow-hidden rounded-3xl bg-(--bg-elevated)" aria-label="Torrent provider order">
       {#each providers as preference, index (preference.id)}
         {@const provider = TORRENT_PROVIDERS[preference.id]}
         <li
@@ -81,4 +79,4 @@
       {/if}
     </p>
   </div>
-</section>
+</SettingsSection>

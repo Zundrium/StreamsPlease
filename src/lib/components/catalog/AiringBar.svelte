@@ -26,12 +26,12 @@
 </script>
 
 {#if countdown}
-  <div class="mb-1.5 flex flex-col items-center gap-0.5 rounded-lg bg-chart-1/8 px-1.5 py-1.5 text-center text-[11px] leading-4 ring-1 ring-inset ring-chart-1/15">
-    <div class="flex flex-wrap items-baseline justify-center gap-x-1 font-medium lg:text-xs" role="timer">
+  <div class="@container flex flex-col items-center justify-center gap-0.5 rounded-t-xl bg-black px-1.5 py-2 text-center text-white">
+    <div class="text-[11px] font-medium leading-4 text-white/80 @min-[10rem]:text-xs @min-[11rem]:text-[13px]" role="timer">
       Next airing in
-      <span class="font-semibold tabular-nums text-blue-700 dark:text-blue-300">{countdown}</span>
+      <span class="font-semibold whitespace-nowrap tabular-nums text-white">{countdown}</span>
     </div>
-    <time class="flex items-center justify-center gap-1 text-(--text)/65" datetime={new Date(airingAt).toISOString()}>
+    <time class="flex items-center justify-center gap-1 text-[10px] leading-3.5 text-white/65 @min-[10rem]:text-[11px]" datetime={new Date(airingAt).toISOString()}>
       <CalendarClock class="size-3 shrink-0" aria-hidden="true" />
       {weekday.format(airingAt)} at {time.format(airingAt)}
     </time>

@@ -5,8 +5,8 @@
 3. Switch embedded audio and subtitles through the player or details panel.
 4. Use **External subtitle** to add a local subtitle file.
 5. Starting another episode releases the previous torrent. Fully downloaded episodes keep seeding until they reach the target ratio and are then deleted; partial downloads are paused and kept so they can resume quickly. When the cache exceeds 10 GB, the least recently watched episodes that are not playing are removed first. Seeding state and upload totals survive restarts. **Account settings → Seeding & cache** can cap the total upload rate (64 KiB/s minimum, unlimited by default); the header always shows the current total download and upload speed.
-6. The Library keeps **Airing** shows at the top. When the next episode has a known time, a countdown above the poster shows the local day and time. Once the series finishes airing, it moves to **Watching** if you have episodes left or **Completed** if you've watched them all.
-7. Each library show remembers where you stopped in an unwatched episode. Starting that episode again resumes from the saved position, and the Library and show pages label it with the time. The position is saved every 10 seconds and whenever playback pauses. It is cleared once the episode is marked watched, which happens automatically at 80%.
+6. The Library keeps **Airing** shows at the top. Select a poster for details or adjust the slider below it to change your progress. When you catch up, the episode count changes to a countdown if the next release time is known. Finished series move to **Watching** if you have episodes left or **Completed** if you've watched them all.
+7. Each library show remembers where you stopped in an unwatched episode. Hover over the play button to see the episode and saved position. Starting that episode again resumes from the saved position. The position is saved every 10 seconds and whenever playback pauses. It is cleared once the episode is marked watched, which happens automatically at 80%.
 
 ## Torrent providers
 

@@ -1814,7 +1814,7 @@
                 if (event.target === event.currentTarget) queueOpen = false;
               }}
             >
-              <Card class="w-full max-w-lg border-white/10 bg-(--bg-elevated) text-(--text) shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="queue-title">
+              <Card class="w-full max-w-lg bg-(--bg-elevated) text-(--text) shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="queue-title">
                 <div class="flex items-center justify-between border-b border-(--text)/8 px-5 py-4">
                   <div>
                     <span class="text-[10px] uppercase tracking-[0.16em] text-(--text)/35">1 episode</span>
@@ -1887,7 +1887,7 @@
           </div>
         {:else if trailerPlayback.status === 'buffering'}
           <div class="pointer-events-none absolute inset-0 z-30 grid place-items-center text-white">
-            <span class="grid size-14 place-items-center rounded-full border border-white/10 bg-black/45 shadow-xl backdrop-blur-xl">
+            <span class="grid size-14 place-items-center rounded-full bg-black/45 shadow-xl backdrop-blur-xl">
               <Spinner class="size-7 border-[3px] border-white/15 border-t-white" />
             </span>
           </div>

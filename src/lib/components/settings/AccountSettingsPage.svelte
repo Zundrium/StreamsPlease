@@ -1,5 +1,6 @@
 <script lang="ts">
   import { AlertCircle, Check, ChevronDown, ChevronUp, Database, Download, Languages, MonitorCog, Upload, UserRound } from '@lucide/svelte';
+  import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
   import ContextToolbar from '$lib/components/shared/ContextToolbar.svelte';
   import ProfileSettings from '$lib/components/social/ProfileSettings.svelte';
   import SeedingSettingsPanel from '$lib/components/settings/SeedingSettingsPanel.svelte';
@@ -158,7 +159,7 @@
   }
 </script>
 
-<main class="h-full min-h-0 overflow-y-auto bg-(--bg) text-(--text)" aria-labelledby="account-title">
+<main class="section-page h-full min-h-0 overflow-y-auto bg-(--bg) text-(--text)" aria-labelledby="account-title">
   <ContextToolbar class="justify-between">
     <div class="flex items-center gap-3">
       <span class="grid size-8 shrink-0 place-items-center rounded-full bg-(--text) text-(--bg)">
@@ -170,7 +171,7 @@
   </ContextToolbar>
 
   <Tabs bind:value={settingsTab} class="mx-auto max-w-4xl px-5 pb-24 pt-8 lg:px-10">
-    <TabsList aria-label="Settings sections" class="mb-10">
+    <TabsList aria-label="Settings sections" class="mb-5 self-center">
       <TabsTrigger value="preferences">Preferences</TabsTrigger>
       <TabsTrigger value="seeding">Seeding &amp; cache</TabsTrigger>
     </TabsList>
@@ -181,14 +182,11 @@
 
     <TabsContent value="preferences">
     <ProfileSettings />
-    <section class="grid gap-8 md:grid-cols-[14rem_minmax(0,1fr)]" aria-labelledby="quality-title">
-      <div class="text-reveal">
-        <span class="mb-3 grid size-9 place-items-center rounded-full bg-(--text)/6 text-(--text)/55"><MonitorCog class="size-4" /></span>
-        <h2 id="quality-title" class="font-semibold">Preferred quality</h2>
-        <p class="mt-2 text-sm leading-6 text-(--text)/42">This quality will be selected first when you start an episode.</p>
-      </div>
-
-      <div class="overflow-hidden rounded-3xl border border-(--text)/8 bg-(--bg-elevated)" role="radiogroup" aria-label="Preferred quality">
+    <SettingsSection
+      id="quality-title" title="Preferred quality" icon={MonitorCog}
+      description="This quality will be selected first when you start an episode."
+    >
+      <div class="overflow-hidden rounded-3xl bg-(--bg-elevated)" role="radiogroup" aria-label="Preferred quality">
         {#each qualities as quality, index (quality.value)}
           <button
             type="button"
@@ -197,7 +195,7 @@
             class="flex w-full items-center gap-4 px-5 py-4 text-left transition-colors hover:bg-(--text)/4 {index ? 'border-t border-(--text)/8' : ''}"
             onclick={() => onQualityChange(quality.value)}
           >
-            <span class="grid size-5 shrink-0 place-items-center rounded-full border {preferredQuality === quality.value ? 'border-chart-1 bg-chart-1 text-white' : 'border-(--text)/22 text-transparent'}">
+            <span class="grid size-5 shrink-0 place-items-center rounded-full {preferredQuality === quality.value ? 'bg-chart-1 text-white' : 'bg-(--text)/12 text-transparent'}">
               <Check class="size-3" />
             </span>
             <span class="flex min-w-0 flex-1 flex-col">
@@ -208,16 +206,13 @@
           </button>
         {/each}
       </div>
-    </section>
+    </SettingsSection>
 
-    <section class="mt-10 grid gap-8 border-t border-(--text)/8 pt-10 md:grid-cols-[14rem_minmax(0,1fr)]" aria-labelledby="subtitle-language-title">
-      <div class="text-reveal">
-        <span class="mb-3 grid size-9 place-items-center rounded-full bg-(--text)/6 text-(--text)/55"><Languages class="size-4" /></span>
-        <h2 id="subtitle-language-title" class="font-semibold">Preferred episode subtitle language</h2>
-        <p class="mt-2 text-sm leading-6 text-(--text)/42">Selected automatically for episode tracks when available. English is used when your preference is unavailable.</p>
-      </div>
-
-      <div class="overflow-hidden rounded-3xl border border-(--text)/8 bg-(--bg-elevated)" role="radiogroup" aria-label="Preferred episode subtitle language">
+    <SettingsSection
+      id="subtitle-language-title" title="Preferred episode subtitle language" icon={Languages}
+      description="Selected automatically for episode tracks when available. English is used when your preference is unavailable."
+    >
+      <div class="overflow-hidden rounded-3xl bg-(--bg-elevated)" role="radiogroup" aria-label="Preferred episode subtitle language">
         {#each subtitleLanguages as language, index (language.value)}
           <button
             type="button"
@@ -226,7 +221,7 @@
             class="flex w-full items-center gap-4 px-5 py-4 text-left transition-colors hover:bg-(--text)/4 {index ? 'border-t border-(--text)/8' : ''}"
             onclick={() => onSubtitleLanguageChange(language.value)}
           >
-            <span class="grid size-5 shrink-0 place-items-center rounded-full border {preferredSubtitleLanguage === language.value ? 'border-chart-1 bg-chart-1 text-white' : 'border-(--text)/22 text-transparent'}">
+            <span class="grid size-5 shrink-0 place-items-center rounded-full {preferredSubtitleLanguage === language.value ? 'bg-chart-1 text-white' : 'bg-(--text)/12 text-transparent'}">
               <Check class="size-3" />
             </span>
             <span class="flex min-w-0 flex-1 flex-col">
@@ -237,18 +232,15 @@
           </button>
         {/each}
       </div>
-    </section>
+    </SettingsSection>
 
     <TorrentProviderSettings providers={torrentProviders} onChange={onTorrentProvidersChange} />
 
-    <section class="mt-10 grid gap-8 border-t border-(--text)/8 pt-10 md:grid-cols-[14rem_minmax(0,1fr)]" aria-labelledby="myanimelist-client-id-title">
-      <div class="text-reveal">
-        <span class="mb-3 grid size-9 place-items-center rounded-full bg-(--text)/6 text-(--text)/55"><Database class="size-4" /></span>
-        <h2 id="myanimelist-client-id-title" class="font-semibold">Official MyAnimeList access</h2>
-        <p class="mt-2 text-sm leading-6 text-(--text)/42">Use your public MyAnimeList app Client ID for the official catalog API.</p>
-      </div>
-
-      <form class="rounded-3xl border border-(--text)/8 bg-(--bg-elevated) p-5" onsubmit={(event) => { event.preventDefault(); saveMyAnimeListClientId(); }}>
+    <SettingsSection
+      id="myanimelist-client-id-title" title="Official MyAnimeList access" icon={Database}
+      description="Use your public MyAnimeList app Client ID for the official catalog API."
+    >
+      <form class="rounded-3xl bg-(--bg-elevated) p-5" onsubmit={(event) => { event.preventDefault(); saveMyAnimeListClientId(); }}>
         <label for="myanimelist-client-id" class="text-sm font-medium">MyAnimeList Client ID</label>
         <div class="mt-3 flex flex-col gap-3 sm:flex-row">
           <Input
@@ -266,16 +258,13 @@
         <p id="myanimelist-client-id-help" class="mt-3 text-xs leading-5 text-(--text)/42">This is a public app identifier, not an OAuth secret. It stays only in this browser’s local settings and is sent only with official MyAnimeList requests.</p>
         <p id="myanimelist-client-id-status" class="mt-2 text-xs text-(--text)/55" aria-live="polite">{myAnimeListClientIdStatus}</p>
       </form>
-    </section>
+    </SettingsSection>
 
-    <section class="mt-10 grid gap-8 border-t border-(--text)/8 pt-10 md:grid-cols-[14rem_minmax(0,1fr)]" aria-labelledby="catalog-provider-order-title">
-      <div class="text-reveal">
-        <span class="mb-3 grid size-9 place-items-center rounded-full bg-(--text)/6 text-(--text)/55"><Database class="size-4" /></span>
-        <h2 id="catalog-provider-order-title" class="font-semibold">Catalog provider order</h2>
-        <p class="mt-2 text-sm leading-6 text-(--text)/42">Try providers in this order when new catalog data is needed. Saved results remain available first.</p>
-      </div>
-
-      <ol class="overflow-hidden rounded-3xl border border-(--text)/8 bg-(--bg-elevated)" aria-label="Catalog provider order">
+    <SettingsSection
+      id="catalog-provider-order-title" title="Catalog provider order" icon={Database}
+      description="Try providers in this order when new catalog data is needed. Saved results remain available first."
+    >
+      <ol class="overflow-hidden rounded-3xl bg-(--bg-elevated)" aria-label="Catalog provider order">
         {#each catalogProviderOrder as providerId, index (providerId)}
           {@const provider = CATALOG_PROVIDERS.find((item) => item.id === providerId)!}
           <li class="flex items-center gap-3 px-5 py-4 {index ? 'border-t border-(--text)/8' : ''}">
@@ -308,17 +297,14 @@
         {/each}
       </ol>
       <p class="sr-only" aria-live="polite">{catalogProviderStatus}</p>
-    </section>
+    </SettingsSection>
 
-    <section class="mt-10 grid gap-8 border-t border-(--text)/8 pt-10 md:grid-cols-[14rem_minmax(0,1fr)]" aria-labelledby="library-data-title">
-      <div class="text-reveal">
-        <span class="mb-3 grid size-9 place-items-center rounded-full bg-(--text)/6 text-(--text)/55"><Database class="size-4" /></span>
-        <h2 id="library-data-title" class="font-semibold">Library data</h2>
-        <p class="mt-2 text-sm leading-6 text-(--text)/42">Back up show IDs and your watched progress to a compact JSON file.</p>
-      </div>
-
+    <SettingsSection
+      id="library-data-title" title="Library data" icon={Database}
+      description="Back up show IDs and your watched progress to a compact JSON file."
+    >
       <div class="space-y-3">
-        <div class="overflow-hidden rounded-3xl border border-(--text)/8 bg-(--bg-elevated)">
+        <div class="overflow-hidden rounded-3xl bg-(--bg-elevated)">
           <div class="flex flex-col gap-4 px-5 py-5 sm:flex-row sm:items-center">
             <span class="grid size-10 shrink-0 place-items-center rounded-full bg-(--text)/5 text-(--text)/55"><Download class="size-4" /></span>
             <span class="min-w-0 flex-1">
@@ -362,7 +348,7 @@
           </Alert>
         {/if}
       </div>
-    </section>
+    </SettingsSection>
     </TabsContent>
   </Tabs>
 </main>

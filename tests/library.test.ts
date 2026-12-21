@@ -6,6 +6,7 @@ import {
   loadLibrary,
   mergeLibraryEntries,
   firstUnwatchedEpisode,
+  isCaughtUp,
   isSeriesComplete,
   librarySection,
   nextUnwatchedEpisode,
@@ -296,6 +297,25 @@ test('librarySection separates airing, watching, backlog, and completed shows', 
     'backlog'
   );
   assert.equal(librarySection(entry({ following: false })), undefined);
+});
+
+test('caught up requires watching every available episode of a followed airing series', () => {
+  const series = entry({ status: 'RELEASING', episodeCount: 12, watchedEpisodes: ['01', '02', '03'] });
+  assert.equal(isCaughtUp(series), true);
+  assert.equal(isCaughtUp({ ...series, watchedEpisodes: ['01', '02', 'special'] }), false);
+  assert.equal(isCaughtUp({ ...series, availableEpisodes: [] }), false);
+  assert.equal(isCaughtUp({ ...series, following: false, discoveryVerdict: 'maybe' }), false);
+  assert.equal(isCaughtUp({ ...series, status: 'FINISHED' }), false);
+  assert.equal(isCaughtUp({ ...series, episodeCount: 3 }), false);
+});
+
+test('a new release or reducing progress takes a series out of the caught-up state', () => {
+  const series = entry({ episodeCount: 12, watchedEpisodes: ['01', '02', '03'] });
+  const [released] = syncLibraryShow([series], details(series.slug, series.anilistId, ['01', '02', '03', '04']), scheduleShow(series.slug));
+  assert.equal(isCaughtUp(released), false);
+  const [caughtUp] = setEpisodeProgress([released], released, 4);
+  assert.equal(isCaughtUp(caughtUp), true);
+  assert.equal(isCaughtUp(setEpisodeProgress([caughtUp], caughtUp, 2)[0]), false);
 });
 
 test('saveLibrary reports success, failure, and retries after clearing caches on quota errors', () => {

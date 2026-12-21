@@ -518,8 +518,8 @@
   data-content-state={discoveryError || visibleDetailsError ? 'error' : discoveryLoading || (currentCandidate && !detailsReady) ? 'loading' : mediaRevealReady ? 'media-enabled' : 'text-ready'}
   aria-label="Discover anime"
 >
-  <ContextToolbar class="grid h-auto min-h-16 grid-cols-[minmax(0,1fr)_auto] gap-3 py-3 md:h-16 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-8 md:py-0">
-    <div class="col-start-1 row-start-2 flex min-w-0 w-full max-w-sm items-center gap-2 justify-self-start md:row-start-1">
+  <ContextToolbar class="grid h-auto min-h-16 grid-cols-[minmax(0,1fr)_auto] gap-3 py-3 md:h-16 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-4 md:py-0 lg:gap-8">
+    <div class="col-start-1 flex min-w-0 w-full max-w-sm items-center gap-2 justify-self-start md:row-start-1">
       {#if !discoveryError && (discoveryLoading || eligibleCandidates.length)}
         <AnimatedProgress
           value={reviewedCount}
@@ -547,7 +547,7 @@
     </div>
 
     {#if discoveryMode === 'airing'}
-      <div class="col-start-2 row-start-2 justify-self-end md:row-start-1 md:justify-self-center">
+      <div class="col-span-full row-start-1 justify-self-center md:col-span-1 md:col-start-2">
       <SeasonNavigator
         season={selectedSeason}
         year={selectedYear}
@@ -568,7 +568,7 @@
     <Tabs
       value={discoveryMode}
       onValueChange={selectDiscoveryMode}
-      class="col-span-2 col-start-1 row-start-1 gap-0 justify-self-end md:col-span-1 md:col-start-3"
+      class="col-start-2 gap-0 justify-self-end md:col-start-3 md:row-start-1"
     >
       <TabsList aria-label="Discovery mode" class="gap-0.5 p-0.5">
         <TabsTrigger value="airing" class="px-3 py-1.5">Airing</TabsTrigger>
@@ -720,7 +720,7 @@
                 <div class="mt-3 flex flex-wrap gap-2" aria-label="Show tags and details">
                   <WatchingBadge {series} />
                   {#each details.genres?.slice(0, 4) ?? [] as genre (genre)}
-                    <Badge class="bg-blue-500/12 text-blue-600 ring-1 ring-inset ring-blue-500/15 dark:text-blue-300">{genre}</Badge>
+                    <Badge class="bg-blue-500/12 text-blue-600 dark:text-blue-300">{genre}</Badge>
                   {/each}
                   {#if details.year}<Badge class="bg-(--text)/6 text-(--text)/58">{details.year}</Badge>{/if}
                   {#if details.format}<Badge class="bg-(--text)/6 text-(--text)/58">{metadataLabel(details.format)}</Badge>{/if}
@@ -752,7 +752,7 @@
 
         <div
           bind:this={trailerSurface}
-          class="mt-6 {trailerTheaterMode ? 'fixed inset-0 z-[100]' : 'relative aspect-video w-full overflow-hidden bg-black text-white ring-1 ring-white/10'}"
+          class="mt-6 {trailerTheaterMode ? 'fixed inset-0 z-[100]' : 'relative aspect-video w-full overflow-hidden bg-black text-white'}"
         >
           <section
             class="size-full overflow-hidden bg-black text-white"

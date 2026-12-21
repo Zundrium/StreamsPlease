@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { Search, X } from '@lucide/svelte';
+  import { ArrowLeft, Search, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import {
     InputGroup,
@@ -12,6 +12,7 @@
   import CatalogNotice from '$lib/components/catalog/CatalogNotice.svelte';
   import SeasonNavigator from '$lib/components/catalog/SeasonNavigator.svelte';
   import ContextToolbar from '$lib/components/shared/ContextToolbar.svelte';
+  import SectionHeader from '$lib/components/shared/SectionHeader.svelte';
   import ShowDetailsPage from '$lib/components/catalog/ShowDetailsPage.svelte';
   import {
     CONFIRMED_MATCH_CONFIDENCE,
@@ -20,6 +21,7 @@
     matchSubsPleaseShow,
     normalizeCatalogTitle,
     preferredTitle,
+    posterSources,
     posterUrl,
     saveProviderMapping
   } from '$lib/catalog';
@@ -27,12 +29,11 @@
     createSeasonCatalog,
     type SeasonCatalogMatch
   } from '$lib/catalog/season.svelte';
-  import { nextAiringTime } from '$lib/catalog/airing';
   import { scheduledProvider as scheduledProviderIn } from '$lib/catalog/media';
   import { catalogPage } from '$lib/torrent/providers';
   import { byRating, topRanked } from '$lib/catalog/ranking';
   import { hasSeriesPrequel } from '$lib/discovery/airing';
-  import { isSeriesComplete, libraryEntryMatches } from '$lib/library';
+  import { libraryEntryMatches } from '$lib/library';
   import type { CatalogDetailsActions } from '$lib/catalog/contracts';
   import CatalogStatusBadge from '$lib/components/catalog/CatalogStatusBadge.svelte';
   import {
@@ -194,17 +195,14 @@
     seasonCatalog.moveSeason(amount);
   }
 
-  function matchPosterUrl(show: SeasonCatalogMatch): string {
-    const path =
-      show.anime.coverImage?.extraLarge ??
-      show.anime.coverImage?.large ??
-      show.schedule?.image_url ??
-      '';
-    return posterUrl(path);
+  function matchPoster(show: SeasonCatalogMatch) {
+    const cover = show.anime.coverImage;
+    return posterSources(cover?.extraLarge, cover?.large, show.schedule?.image_url);
   }
 
-  function archivePosterUrl(show: SubsPleaseIndexShow): string {
-    return posterUrl(scheduledProvider(show.page)?.show.image_url ?? '');
+  function archivePoster(show: SubsPleaseIndexShow, savedImage?: string) {
+    const cover = seasonCatalog.seasonMatches.find((item) => item.provider.page === show.page)?.anime.coverImage;
+    return posterSources(cover?.extraLarge, cover?.large, savedImage, scheduledProvider(show.page)?.show.image_url);
   }
 
   function openAvailableShow(item: SeasonCatalogMatch): void {
@@ -218,7 +216,7 @@
     selectedShow = {
       title: preferredTitle(item.anime),
       page: item.provider.page,
-      image_url: matchPosterUrl(item),
+      image_url: matchPoster(item).imageUrl,
       time: item.schedule?.time ?? '',
       anilist_id: item.anime.id,
       subsplease_id: item.schedule?.subsplease_id
@@ -281,23 +279,14 @@
   {@const entry = libraryEntries.find((candidate) =>
     libraryEntryMatches(candidate, item.anime.id, item.provider.page)
   )}
-  {@const airingAt = entry && isSeriesComplete(entry) ? undefined : nextAiringTime({
-    status: item.anime.status,
-    airingAt: item.anime.nextAiringEpisode?.airingAt,
-    day: item.day,
-    time: item.schedule?.time
-  })}
   <AnimePosterCard
     title={preferredTitle(item.anime)}
     slug={item.provider.page}
     anilistId={item.anime.id}
-    imageUrl={matchPosterUrl(item)}
+    {...matchPoster(item)}
     verdict={entry?.discoveryVerdict}
     {rank}
     score={item.anime.averageScore}
-    bottomLeft={item.anime.episodes ? `${item.anime.episodes} eps` : 'Episodes TBA'}
-    {airingAt}
-    bottomRight={airingAt ? '' : 'Archive'}
     onOpen={() => openAvailableShow(item)}
   />
 {/snippet}
@@ -320,8 +309,8 @@
     libraryEntry={selectedLibraryEntry}
   />
 {:else}
-  <main class="h-full min-h-0 w-full overflow-y-auto bg-(--bg) text-(--text)">
-    <ContextToolbar class="grid h-auto min-h-16 grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-2 px-3 py-2 sm:grid-cols-[auto_minmax(0,1fr)_minmax(10rem,18rem)] sm:gap-x-4 sm:px-5 lg:px-10">
+  <main class="section-page h-full min-h-0 w-full overflow-y-auto bg-(--bg) text-(--text)">
+    <ContextToolbar class="grid h-auto min-h-16 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-2 px-3 py-2 sm:gap-x-4 sm:px-5 lg:px-10">
       <div class="col-start-1 row-start-1 flex items-center justify-self-start">
         {#if mode === 'archive'}
           <Button
@@ -329,7 +318,10 @@
             size="sm"
             class="px-2 text-xs sm:px-3 sm:text-sm"
             onclick={() => selectMode('season')}
-          >Back to season</Button>
+          >
+            <ArrowLeft class="size-4 sm:hidden" />
+            <span class="max-sm:sr-only">Back to season</span>
+          </Button>
         {/if}
       </div>
 
@@ -350,7 +342,7 @@
         {/if}
       </div>
 
-      <InputGroup class="col-span-2 row-start-2 min-w-0 w-full justify-self-end sm:col-span-1 sm:col-start-3 sm:row-start-1">
+      <InputGroup class="col-span-full row-start-2 min-w-0 w-full justify-self-end md:col-span-1 md:col-start-3 md:row-start-1 md:max-w-72">
         <InputGroupAddon><Search class="size-4" /></InputGroupAddon>
         <InputGroupInput
           bind:value={query}
@@ -372,7 +364,7 @@
       </InputGroup>
     </ContextToolbar>
 
-    <div class="px-5 pb-24 pt-6 sm:px-8 lg:px-10">
+    <div class="poster-layout pb-24 pt-6">
       {#if seasonCatalog.providerIndex?.cacheWarning}
         <CatalogNotice kind="warning" title="Saved archive" description={seasonCatalog.providerIndex.cacheWarning} class="mb-5" />
       {/if}
@@ -429,12 +421,12 @@
           {/if}
 
           {#if filteredArchiveShows.length}
+            <SectionHeader id="archive-heading" title="SubsPlease archive" class="mt-7" />
             <section
-              class="mt-7 grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6"
-              aria-label="SubsPlease archive titles"
+              class="poster-grid mt-5 xl:grid-cols-6"
+              aria-labelledby="archive-heading"
             >
               {#each filteredArchiveShows.slice(0, archiveLimit) as provider (provider.page)}
-                {@const scheduled = scheduledProvider(provider.page)}
                 {@const entry = libraryEntries.find((candidate) =>
                   libraryEntryMatches(candidate, undefined, provider.page)
                 )}
@@ -442,15 +434,9 @@
                   title={provider.title}
                   slug={provider.page}
                   anilistId={entry?.anilistId}
-                  imageUrl={archivePosterUrl(provider)}
+                  {...archivePoster(provider, entry?.imageUrl)}
                   verdict={entry?.discoveryVerdict}
-                  bottomLeft="Archive"
-                  airingAt={entry && isSeriesComplete(entry) ? undefined : nextAiringTime({
-                    status: entry?.status,
-                    airingAt: entry?.nextAiringAt,
-                    day: scheduled?.day,
-                    time: scheduled?.show.time
-                  })}
+                  score={entry?.averageScore}
                   onOpen={() => openArchiveShow(provider)}
                 />
               {/each}
@@ -542,28 +528,24 @@
 
           {#if showTopShows}
             <section class="mt-7" aria-labelledby="season-top-heading">
-              <h2 id="season-top-heading" class="text-2xl font-semibold tracking-[-0.045em]">
-                Top {topShows.length} this season
-                <span class="ml-1 text-base font-normal tracking-normal text-(--text)/42">excluding sequels</span>
-              </h2>
-              <ol class="mt-4 grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-5">
+              <SectionHeader id="season-top-heading" title="Top {topShows.length} this season" />
+              <ol class="poster-grid mt-5" aria-label="Top shows excluding sequels">
                 {#each topShows as item, index (item.anime.id)}
-                  <li class="row-span-2 grid min-w-0 grid-rows-subgrid">
+                  <li class="grid min-w-0 grid-cols-1">
                     {@render seasonCard(item, index + 1)}
                   </li>
                 {/each}
               </ol>
             </section>
-            {#if seasonListShows.length}
-              <h2 class="mt-8 text-lg font-semibold tracking-[-0.03em]">All season titles</h2>
-            {/if}
           {/if}
 
           {#if seasonListShows.length}
-            <section
-              class="{showTopShows ? 'mt-4' : 'mt-7'} grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6"
-              aria-label="Confirmed SubsPlease season matches"
-            >
+            <SectionHeader
+              id="season-list-heading"
+              title={query ? 'Season search results' : 'All season titles'}
+              class={showTopShows ? 'mt-10' : 'mt-7'}
+            />
+            <section class="poster-grid mt-5 xl:grid-cols-6" aria-labelledby="season-list-heading">
               {#each seasonListShows as item (item.anime.id)}
                 {@render seasonCard(item)}
               {/each}

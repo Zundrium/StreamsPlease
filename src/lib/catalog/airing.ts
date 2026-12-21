@@ -34,12 +34,15 @@ export function nextAiringTime(
   return next.getTime();
 }
 
+function formatUnit(count: number, unit: string): string {
+  return `${count} ${unit}${count === 1 ? '' : 's'}`;
+}
+
 export function airingCountdown(milliseconds: number): string {
   if (!Number.isFinite(milliseconds) || milliseconds <= 0) return '';
-  const seconds = Math.ceil(milliseconds / 1000);
-  const days = Math.floor(seconds / 86400);
-  const clock = [Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60]
-    .map((value) => String(value).padStart(2, '0'))
-    .join(':');
-  return days ? `${days}d ${clock}` : clock;
+  const seconds = Math.floor(milliseconds / 1000);
+  if (seconds >= 86_400) return formatUnit(Math.floor(seconds / 86_400), 'day');
+  if (seconds >= 3_600) return formatUnit(Math.floor(seconds / 3_600), 'hour');
+  if (seconds >= 60) return formatUnit(Math.floor(seconds / 60), 'minute');
+  return formatUnit(Math.max(1, seconds), 'second');
 }

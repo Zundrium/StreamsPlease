@@ -4,6 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { InputGroup, InputGroupAddon, InputGroupInput } from '$lib/components/ui/input-group';
   import ContextToolbar from '$lib/components/shared/ContextToolbar.svelte';
+  import SectionHeader from '$lib/components/shared/SectionHeader.svelte';
   import ShowDetailsPage from '$lib/components/catalog/ShowDetailsPage.svelte';
   import CatalogLoading from '$lib/components/catalog/CatalogLoading.svelte';
   import CatalogNotice from '$lib/components/catalog/CatalogNotice.svelte';
@@ -186,13 +187,13 @@
     </div>
   </main>
 {:else}
-  <main class="h-full min-h-0 w-full overflow-y-auto bg-(--bg) text-(--text)">
+  <main class="section-page h-full min-h-0 w-full overflow-y-auto bg-(--bg) text-(--text)">
     <ContextToolbar class="flex h-auto min-h-16 flex-wrap justify-between gap-3 py-3">
       <h1 class="text-sm font-semibold">Series search</h1>
       {@render searchForm('flex w-full gap-2 sm:max-w-lg')}
     </ContextToolbar>
 
-    <div class="px-5 pb-24 pt-8 sm:px-8 lg:px-10">
+    <div class="poster-layout pb-24 pt-8">
       {#if navigationError}
         <CatalogNotice kind="error" title="Show unavailable" description={navigationError} class="mb-6" />
       {/if}
@@ -221,7 +222,8 @@
       {#if search.animeLoading}
         <CatalogLoading label="Searching catalogs" />
       {:else if search.verifiedResults.length}
-        <section class="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6" aria-label={`Search results for ${search.query}`}>
+        <SectionHeader id="search-results-heading" title="Search results" />
+        <section class="poster-grid mt-5 xl:grid-cols-6" aria-label={`Search results for ${search.query}`}>
           {#each search.verifiedResults as result (result.anime.id)}
             <SearchResultCard anime={result.anime} match={result.match}
               {providers} nyaa={result.nyaa} verified={!search.providerError && !search.nyaaError} {checking}
@@ -231,14 +233,13 @@
       {:else if search.query && checking && !search.archiveResults.length}
         <CatalogLoading label="Checking torrent providers" />
       {:else if search.query && search.archiveResults.length}
-        <section aria-label="SubsPlease archive search results">
-          <h2 class="text-base font-medium">SubsPlease archive</h2>
-          <p class="mt-2 text-sm text-(--text)/45">{search.archiveResults.length} archive titles · Catalog identity is not verified.</p>
-          <div class="mt-6 grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
+        <section aria-labelledby="archive-results-heading">
+          <SectionHeader id="archive-results-heading" title="SubsPlease archive" count="{search.archiveResults.length} {search.archiveResults.length === 1 ? 'title' : 'titles'}" />
+          <div class="poster-grid mt-5 xl:grid-cols-6">
             {#each search.archiveResults as provider (provider.page)}
               {@const saved = libraryEntries.find((entry) => entry.slug === provider.page)}
-              <AnimePosterCard title={provider.title} slug={provider.page} anilistId={saved?.anilistId} imageUrl={saved?.imageUrl ?? ''}
-                bottomLeft="SubsPlease archive" notice="Identity unverified" onOpen={() => openProvider(provider)} />
+              <AnimePosterCard title={provider.title} slug={provider.page} anilistId={saved?.anilistId} imageUrl={posterUrl(saved?.imageUrl ?? '')}
+                notice="Identity unverified" onOpen={() => openProvider(provider)} />
             {/each}
           </div>
         </section>

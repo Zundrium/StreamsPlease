@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { Check, Copy, LogIn, MonitorPlay, Radio, UserRoundMinus, UserRoundPlus, Users } from '@lucide/svelte';
+  import SectionHeader from '$lib/components/shared/SectionHeader.svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { Label } from '$lib/components/ui/label';
@@ -100,14 +101,14 @@
     {/if}
   </div>
 
-  <div class="flex items-center justify-between gap-2">
-    <h3 class="text-sm font-medium">Your friends</h3>
+  <SectionHeader id="friends-list-title" title="Your friends" heading="h3" class="-mx-5">
     {#if social.friends.length}
-      <Button variant="ghost" size="sm" class="gap-1.5" aria-expanded={adding} onclick={() => (adding = !adding)}>
-        <UserRoundPlus class="size-3.5" />{adding ? 'Cancel' : 'Add friend'}
+      <Button variant="ghost" size="sm" class="gap-1.5 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+        aria-label={adding ? 'Cancel' : 'Add friend'} aria-expanded={adding} onclick={() => (adding = !adding)}>
+        <UserRoundPlus class="size-3.5" /><span class="hidden sm:inline">{adding ? 'Cancel' : 'Add friend'}</span>
       </Button>
     {/if}
-  </div>
+  </SectionHeader>
   {#if showForm}
     <form class="flex flex-col gap-2" onsubmit={add}>
       <Label for="friend-code">Add by friend code</Label>

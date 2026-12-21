@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { preferredDownload, scheduledProvider, trailerLinks } from '../src/lib/catalog/media.ts';
-import { decodeEntities, metadataLabel, posterUrl, scoreHue, seasonLabel, seasonOrdinal } from '../src/lib/catalog/presentation.ts';
+import { decodeEntities, metadataLabel, posterSources, posterUrl, scoreHue, seasonLabel, seasonOrdinal } from '../src/lib/catalog/presentation.ts';
 import { validCatalogRequest, validSearchQuery } from '../src/lib/catalog/providers.ts';
 import { matchSubsPleaseSeason } from '../src/lib/catalog/matching.ts';
 
@@ -11,6 +11,19 @@ test('posterUrl resolves provider paths and only passes https URLs', () => {
   assert.equal(posterUrl('https://s4.anilist.co/a.jpg'), 'https://s4.anilist.co/a.jpg');
   assert.equal(posterUrl('http://example.com/a.jpg'), '');
   assert.equal(posterUrl(''), '');
+});
+
+test('poster sources prefer the largest usable cover and keep a distinct fallback', () => {
+  const full = 'https://s4.anilist.co/cover/large/series.jpg';
+  const small = 'https://s4.anilist.co/cover/medium/series.jpg';
+  const schedule = 'https://subsplease.org/series.jpg';
+  assert.deepEqual(posterSources(full, small, '/series.jpg'), { imageUrl: full, fallbackImageUrl: small });
+  assert.deepEqual(posterSources(full, full, '/series.jpg'), { imageUrl: full, fallbackImageUrl: schedule });
+  assert.deepEqual(posterSources(undefined, 'http://example.org/a.jpg', '/series.jpg', schedule), {
+    imageUrl: schedule, fallbackImageUrl: undefined
+  });
+  assert.deepEqual(posterSources('  ', small), { imageUrl: small, fallbackImageUrl: undefined });
+  assert.deepEqual(posterSources(), { imageUrl: '', fallbackImageUrl: undefined });
 });
 
 test('scoreHue runs from red at 20 to green at 90 and clamps outside', () => {

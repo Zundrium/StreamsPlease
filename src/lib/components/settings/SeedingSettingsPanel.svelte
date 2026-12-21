@@ -1,5 +1,6 @@
 <script lang="ts">
   import { AlertCircle, ArrowUpFromLine, Check, Gauge, HardDrive, Share2, Trash2, Users } from '@lucide/svelte';
+  import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
   import { Alert, AlertDescription, AlertTitle } from '$lib/components/ui/alert';
   import { Badge } from '$lib/components/ui/badge';
   import { Button } from '$lib/components/ui/button';
@@ -127,14 +128,11 @@
   }
 </script>
 
-<section class="grid gap-8 md:grid-cols-[14rem_minmax(0,1fr)]" aria-labelledby="cache-title">
-  <div class="text-reveal">
-    <span class="mb-3 grid size-9 place-items-center rounded-full bg-(--text)/6 text-(--text)/55"><HardDrive class="size-4" /></span>
-    <h2 id="cache-title" class="font-semibold">Episode cache</h2>
-    <p class="mt-2 text-sm leading-6 text-(--text)/42">Downloaded episodes stay on this device while they seed. When the cache is full, the least recently watched episodes are removed first.</p>
-  </div>
-
-  <div class="rounded-3xl border border-(--text)/8 bg-(--bg-elevated) p-5">
+<SettingsSection
+  id="cache-title" title="Episode cache" icon={HardDrive}
+  description="Downloaded episodes stay on this device while they seed. When the cache is full, the least recently watched episodes are removed first."
+>
+  <div class="rounded-3xl bg-(--bg-elevated) p-5">
     {#if overview}
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <p class="text-sm"><strong class="text-2xl font-semibold tabular-nums">{formatBytes(overview.cacheUsedBytes)}</strong> <span class="text-(--text)/42">of {formatBytes(overview.cacheLimitBytes)}</span></p>
@@ -161,16 +159,13 @@
       <div class="flex items-center gap-3 text-sm text-(--text)/45"><Spinner class="size-4" /> Loading cache details…</div>
     {/if}
   </div>
-</section>
+</SettingsSection>
 
-<section class="mt-10 grid gap-8 border-t border-(--text)/8 pt-10 md:grid-cols-[14rem_minmax(0,1fr)]" aria-labelledby="seeding-ratio-title">
-  <div class="text-reveal">
-    <span class="mb-3 grid size-9 place-items-center rounded-full bg-(--text)/6 text-(--text)/55"><Share2 class="size-4" /></span>
-    <h2 id="seeding-ratio-title" class="font-semibold">Seeding ratio</h2>
-    <p class="mt-2 text-sm leading-6 text-(--text)/42">Each fully downloaded episode keeps sharing until it has uploaded this multiple of its size, then it is removed.</p>
-  </div>
-
-  <div class="overflow-hidden rounded-3xl border border-(--text)/8 bg-(--bg-elevated)" role="radiogroup" aria-label="Seeding ratio">
+<SettingsSection
+  id="seeding-ratio-title" title="Seeding ratio" icon={Share2}
+  description="Each fully downloaded episode keeps sharing until it has uploaded this multiple of its size, then it is removed."
+>
+  <div class="overflow-hidden rounded-3xl bg-(--bg-elevated)" role="radiogroup" aria-label="Seeding ratio">
     {#each SEEDING_RATIO_OPTIONS as ratio, index (ratio)}
       {@const selected = overview?.targetRatio === ratio}
       <button
@@ -181,7 +176,7 @@
         class="flex w-full items-center gap-4 px-5 py-4 text-left transition-colors hover:bg-(--text)/4 disabled:cursor-default {index ? 'border-t border-(--text)/8' : ''}"
         onclick={() => void chooseRatio(ratio)}
       >
-        <span class="grid size-5 shrink-0 place-items-center rounded-full border {selected ? 'border-chart-1 bg-chart-1 text-white' : 'border-(--text)/22 text-transparent'}">
+        <span class="grid size-5 shrink-0 place-items-center rounded-full {selected ? 'bg-chart-1 text-white' : 'bg-(--text)/12 text-transparent'}">
           <Check class="size-3" />
         </span>
         <span class="flex min-w-0 flex-1 flex-col">
@@ -193,16 +188,13 @@
     {/each}
   </div>
   <p class="sr-only" aria-live="polite">{ratioStatus}</p>
-</section>
+</SettingsSection>
 
-<section class="mt-10 grid gap-8 border-t border-(--text)/8 pt-10 md:grid-cols-[14rem_minmax(0,1fr)]" aria-labelledby="upload-limit-title">
-  <div class="text-reveal">
-    <span class="mb-3 grid size-9 place-items-center rounded-full bg-(--text)/6 text-(--text)/55"><Gauge class="size-4" /></span>
-    <h2 id="upload-limit-title" class="font-semibold">Upload limit</h2>
-    <p class="mt-2 text-sm leading-6 text-(--text)/42">The most StreamsPlease sends to peers per second, across all episodes. Downloads are not limited.</p>
-  </div>
-
-  <div class="rounded-3xl border border-(--text)/8 bg-(--bg-elevated) p-5">
+<SettingsSection
+  id="upload-limit-title" title="Upload limit" icon={Gauge}
+  description="The most StreamsPlease sends to peers per second, across all episodes. Downloads are not limited."
+>
+  <div class="rounded-3xl bg-(--bg-elevated) p-5">
     <div class="flex flex-wrap items-baseline justify-between gap-2">
       <p class="text-sm"><strong class="text-2xl font-semibold tabular-nums">{overview ? formatUploadLimit(overview.uploadLimitBps) : '—'}</strong></p>
       {#if overview}<span class="text-xs text-(--text)/42 tabular-nums">Uploading at {formatUploadSpeed(overview.uploadSpeedMbps)}</span>{/if}
@@ -215,7 +207,7 @@
           role="radio"
           aria-checked={selected}
           disabled={!overview || savingLimit}
-          class="h-9 rounded-full border px-4 text-sm tabular-nums transition-colors disabled:cursor-default {selected ? 'border-chart-1 bg-chart-1 text-white' : 'border-(--text)/12 hover:bg-(--text)/5 disabled:opacity-60'}"
+          class="h-9 rounded-full px-4 text-sm tabular-nums transition-colors disabled:cursor-default {selected ? 'bg-chart-1 text-white' : 'bg-(--text)/5 hover:bg-(--text)/10 disabled:opacity-60'}"
           onclick={() => void chooseUploadLimit(limit)}
         >{formatUploadLimit(limit)}</button>
       {/each}
@@ -246,15 +238,12 @@
     </form>
   </div>
   <p class="sr-only" aria-live="polite">{limitStatus}</p>
-</section>
+</SettingsSection>
 
-<section class="mt-10 grid gap-8 border-t border-(--text)/8 pt-10 md:grid-cols-[14rem_minmax(0,1fr)]" aria-labelledby="seeding-episodes-title">
-  <div class="text-reveal">
-    <span class="mb-3 grid size-9 place-items-center rounded-full bg-(--text)/6 text-(--text)/55"><ArrowUpFromLine class="size-4" /></span>
-    <h2 id="seeding-episodes-title" class="font-semibold">Cached episodes</h2>
-    <p class="mt-2 text-sm leading-6 text-(--text)/42">Live sharing statistics for every episode on this device. Totals carry over between app launches.</p>
-  </div>
-
+<SettingsSection
+  id="seeding-episodes-title" title="Cached episodes" icon={ArrowUpFromLine}
+  description="Live sharing statistics for every episode on this device. Totals carry over between app launches."
+>
   <div class="min-w-0 space-y-3">
     {#if loadError}
       <Alert variant="destructive">
@@ -273,16 +262,16 @@
 
     {#if !overview}
       {#if !loadError}
-        <div class="flex items-center gap-3 rounded-3xl border border-(--text)/8 bg-(--bg-elevated) px-5 py-6 text-sm text-(--text)/45"><Spinner class="size-4" /> Loading episodes…</div>
+        <div class="flex items-center gap-3 rounded-3xl bg-(--bg-elevated) px-5 py-6 text-sm text-(--text)/45"><Spinner class="size-4" /> Loading episodes…</div>
       {/if}
     {:else if overview.episodes.length === 0}
-      <div class="rounded-3xl border border-dashed border-(--text)/12 px-5 py-10 text-center">
+      <div class="rounded-3xl bg-(--bg-elevated) px-5 py-10 text-center">
         <HardDrive class="mx-auto size-6 text-(--text)/30" />
         <p class="mt-3 text-sm font-medium">No cached episodes</p>
         <p class="mt-1 text-xs text-(--text)/42">Episodes you watch appear here while they seed.</p>
       </div>
     {:else}
-      <ul class="overflow-hidden rounded-3xl border border-(--text)/8 bg-(--bg-elevated)" aria-label="Cached episodes">
+      <ul class="overflow-hidden rounded-3xl bg-(--bg-elevated)" aria-label="Cached episodes">
         {#each overview.episodes as episode, index (episode.infoHash)}
           {@const ratioPercent = percentOf(episode.ratio, overview.targetRatio)}
           <li class="px-5 py-4 {index ? 'border-t border-(--text)/8' : ''}">
@@ -337,4 +326,4 @@
       </ul>
     {/if}
   </div>
-</section>
+</SettingsSection>

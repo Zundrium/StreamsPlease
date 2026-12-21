@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
-  import { BookOpen, Check, Play, Search, X } from '@lucide/svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
+  import { BookOpen, Check, Play, RotateCcw, Search, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import {
     InputGroup,
@@ -11,20 +11,23 @@
   import { Spinner } from '$lib/components/ui/spinner';
   import AnimatedProgress from '$lib/components/shared/AnimatedProgress.svelte';
   import AnimePosterCard from '$lib/components/catalog/AnimePosterCard.svelte';
+  import { timeUntilAiring } from '$lib/components/catalog/AiringBar.svelte';
   import ContextToolbar from '$lib/components/shared/ContextToolbar.svelte';
+  import SectionHeader from '$lib/components/shared/SectionHeader.svelte';
   import ShowDetailsPage from '$lib/components/catalog/ShowDetailsPage.svelte';
   import {
     CONFIRMED_MATCH_CONFIDENCE,
     loadProviderMappings,
     matchSubsPleaseShow,
-    posterUrl,
+    posterSources,
     preferredTitle,
     saveProviderMapping
   } from '$lib/catalog';
-  import { nextAiringTime } from '$lib/catalog/airing';
+  import { airingCountdown, nextAiringTime } from '$lib/catalog/airing';
   import { playbackSource, preferredDownload, scheduledProvider } from '$lib/catalog/media';
   import { catalogPage } from '$lib/torrent/providers';
   import {
+    isCaughtUp,
     libraryEntryMatches,
     librarySection,
     nextUnwatchedEpisode,
@@ -212,7 +215,6 @@
   }
 
   function posterAiringTime(entry: LibraryEntry): number | undefined {
-    if (librarySection(entry) !== 'airing') return;
     const scheduled = scheduledProvider(entry.slug, schedule);
     return nextAiringTime({
       status: entry.status,
@@ -239,6 +241,21 @@
     const scheduled = scheduledProvider(entry.slug, schedule);
     selectedDay = scheduled?.day;
     selectedShow = scheduleShow(entry, scheduled?.show.time);
+  }
+
+  function progressId(entry: LibraryEntry) {
+    return `library-progress-${entry.anilistId ?? entry.slug}`;
+  }
+
+  async function commitProgress(entry: LibraryEntry, watched: number) {
+    const id = progressId(entry);
+    const thumb = document.getElementById(id)?.querySelector('[role="slider"]:focus-visible');
+    onSetProgress(entry.slug, watched);
+    if (!thumb) return;
+    await tick();
+    if (!thumb.isConnected && !disposed) {
+      document.getElementById(id)?.querySelector<HTMLElement>('[role="slider"]')?.focus();
+    }
   }
 
   function goBack() {
@@ -330,7 +347,6 @@
 {#snippet posterCard(entry: LibraryEntry)}
   {@const watched = watchedCount(entry)}
   {@const aired = entry.availableEpisodes.length}
-  {@const waiting = Math.max(0, aired - watched)}
   {@const nextEpisode = nextUnwatchedEpisode(entry)}
   {@const resumeAt = nextEpisode ? resumePosition(entry, nextEpisode) : 0}
   {@const playError = quickPlayError?.slug === entry.slug ? quickPlayError.message : ''}
@@ -338,84 +354,78 @@
     title={entry.title}
     slug={entry.slug}
     anilistId={entry.anilistId}
-    imageUrl={posterUrl(entry.imageUrl)}
+    {...posterSources(entry.imageUrl, scheduledProvider(entry.slug, schedule)?.show.image_url)}
     verdict={entry.discoveryVerdict}
-    airingAt={posterAiringTime(entry)}
-    notice={waiting > 0 ? `${waiting} new` : ''}
-    score={entry.averageScore}
     onOpen={() => openEntry(entry)}
   >
-    {#snippet bottomLeftContent()}
-      {#if nextEpisode}
-        <button
-          type="button"
-          class="pointer-events-auto inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold shadow-[0_8px_20px_-8px_rgba(0,0,0,0.9)] ring-1 ring-black/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 disabled:cursor-wait disabled:opacity-65 {playError ? 'bg-red-500 text-white hover:bg-red-600' : 'bg-white text-black hover:bg-white/80'}"
-          disabled={Boolean(quickPlaySlug)}
-          aria-label={playError
-            ? `Retry episode ${nextEpisode} of ${entry.title}`
-            : resumeAt
-              ? `Resume episode ${nextEpisode} of ${entry.title} at ${formatPlaybackTime(resumeAt)}`
-              : `Play episode ${nextEpisode} of ${entry.title}`}
-          title={playError ||
-            (resumeAt
-              ? `Resume episode ${nextEpisode} at ${formatPlaybackTime(resumeAt)}`
-              : `Play next unwatched episode: ${nextEpisode}`)}
-          onclick={() => void playNextEpisode(entry)}
-        >
-          {#if quickPlaySlug === entry.slug}
-            <Spinner class="size-3.5 border-black/20 border-t-black" />
+    {#snippet footer()}
+      {#if aired}
+        {@const caughtUp = isCaughtUp(entry)}
+        {@const airingAt = caughtUp ? posterAiringTime(entry) : undefined}
+        {@const countdown = airingCountdown(timeUntilAiring(airingAt))}
+        <div id={progressId(entry)} class="relative z-10 mt-2 flex items-center gap-[4cqw] rounded-full bg-(--text)/8 pr-[clamp(0.5rem,5cqw,0.875rem)] text-[clamp(0.6875rem,5.8cqw,0.875rem)] font-medium whitespace-nowrap tabular-nums @max-[11rem]:gap-1">
+          {#if nextEpisode}
+            {@const label = playError
+              ? `Retry episode ${nextEpisode} of ${entry.title}`
+              : resumeAt
+                ? `Resume episode ${nextEpisode} of ${entry.title} at ${formatPlaybackTime(resumeAt)}`
+                : `Play episode ${nextEpisode} of ${entry.title}`}
+            <Button
+              size="icon"
+              variant={playError ? 'destructive' : 'default'}
+              class="size-[clamp(1.625rem,14cqw,2.25rem)] rounded-full transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-chart-1
+                {playError ? '' : 'enabled:hover:bg-chart-1 enabled:hover:text-white focus-visible:bg-chart-1 focus-visible:text-white'}"
+              disabled={Boolean(quickPlaySlug)}
+              aria-label={label}
+              title={playError || label}
+              onclick={() => void playNextEpisode(entry)}
+            >
+              {#if quickPlaySlug === entry.slug}
+                <Spinner class="size-1/2 border-current/20 border-t-current" />
+              {:else if playError}
+                <RotateCcw class="size-1/2" />
+              {:else}
+                <Play class="size-[45%] translate-x-[6%]" fill="currentColor" />
+              {/if}
+            </Button>
+            {#if playError}
+              <span class="sr-only" role="alert">{entry.title}: {playError}</span>
+            {/if}
           {:else}
-            <Play class="size-3.5" fill="currentColor" />
+            <span class="grid size-[clamp(1.625rem,14cqw,2.25rem)] shrink-0 place-items-center rounded-full bg-emerald-600 text-white" aria-hidden="true">
+              <Check class="size-1/2" strokeWidth={2.5} />
+            </span>
           {/if}
-          <span class="truncate">
-            {#if playError}Retry E{nextEpisode}{:else if resumeAt}E{nextEpisode} · {formatPlaybackTime(resumeAt)}{:else}Play E{nextEpisode}{/if}
-          </span>
-        </button>
-        {#if playError}
-          <span class="sr-only" role="alert">{entry.title}: {playError}</span>
-        {/if}
-      {:else}
-        <span class="block truncate">{aired ? 'Up to date' : 'Episodes TBA'}</span>
-      {/if}
-    {/snippet}
-
-    {#snippet posterOverlay()}
-      <div class="bg-black/58 px-3 pb-3 pt-2.5 text-white shadow-[0_-10px_28px_-18px_rgba(0,0,0,0.95)] backdrop-blur-md">
-        <div class="mb-1.5 flex items-center justify-between gap-2 text-[9px] font-medium tabular-nums text-white/72">
-          <span>{watched} / {aired} watched</span>
-          {#if waiting === 0}
-            <span class="flex items-center gap-1 text-white/88"><Check class="size-2.5" /> Up to date</span>
+          <Slider
+            type="single"
+            value={watched}
+            max={aired}
+            step={1}
+            aria-label={`Progress for ${entry.title}: ${watched} of ${aired} watched`}
+            class="h-7 min-w-0 flex-1 cursor-pointer [&_[data-slot=slider-track]]:h-1 [&_[data-slot=slider-range]]:bg-chart-1 [&_[data-slot=slider-thumb]]:size-2.5 [&_[data-slot=slider-thumb]]:bg-(--text)"
+            onValueCommit={(value) => void commitProgress(entry, Number(value))}
+          />
+          {#if airingAt && countdown}
+            <time class="tracking-tight text-(--text)/80" role="timer" datetime={new Date(airingAt).toISOString()} title={new Date(airingAt).toLocaleString()}>Next in {countdown}</time>
+          {:else if caughtUp}
+            <span class="text-(--text)/70">Up to date</span>
           {:else}
-            <span>{waiting} left</span>
+            <span class="text-(--text)/70" title={`${aired - watched} left`}>{watched} / {aired}</span>
           {/if}
         </div>
-        <Slider
-          type="single"
-          value={watched}
-          max={Math.max(aired, 1)}
-          step={1}
-          disabled={aired === 0}
-          aria-label={`Progress for ${entry.title}: ${watched} of ${aired} watched`}
-          class="cursor-pointer data-disabled:cursor-default [&_[data-slot=slider-track]]:h-1 [&_[data-slot=slider-track]]:bg-white/22 [&_[data-slot=slider-range]]:bg-chart-1 [&_[data-slot=slider-thumb]]:size-3 [&_[data-slot=slider-thumb]]:border-white/45 [&_[data-slot=slider-thumb]]:bg-white [&_[data-slot=slider-thumb]]:shadow-md"
-          onValueCommit={(value) => onSetProgress(entry.slug, Number(value))}
-        />
-      </div>
+      {:else}
+        <span class="mt-2 grid min-h-7 place-items-center text-xs text-(--text)/65">Episodes TBA</span>
+      {/if}
     {/snippet}
   </AnimePosterCard>
 {/snippet}
 
-{#snippet showSection(id: string, title: string, description: string, shows: LibraryEntry[])}
+{#snippet showSection(id: string, title: string, shows: LibraryEntry[])}
   {#if shows.length}
-    <section class="not-first:mt-16 not-first:border-t not-first:border-(--text)/8 not-first:pt-10" aria-labelledby="{id}-shows-title">
-      <div class="flex items-end justify-between gap-6">
-        <div>
-          <h2 id="{id}-shows-title" class="text-2xl font-semibold tracking-[-0.04em]">{title}</h2>
-          <p class="mt-1.5 text-sm text-(--text)/45">{description}</p>
-        </div>
-        <span class="shrink-0 text-xs font-medium tabular-nums text-(--text)/35">{shows.length} {shows.length === 1 ? 'show' : 'shows'}</span>
-      </div>
+    <section class="not-first:mt-10" aria-labelledby="{id}-shows-title">
+      <SectionHeader id="{id}-shows-title" {title} count="{shows.length} {shows.length === 1 ? 'show' : 'shows'}" />
 
-      <div class="mt-7 grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
+      <div class="poster-layout poster-grid mt-5 xl:grid-cols-6">
         {#each shows as entry (entry.anilistId ?? entry.slug)}
           {@render posterCard(entry)}
         {/each}
@@ -446,8 +456,8 @@
     {/key}
   {:else}
     <section class="h-full min-h-0 overflow-y-auto" aria-label="My library">
-      <ContextToolbar class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-4 sm:gap-8">
-        <div class="col-start-1 row-start-1 min-w-0 w-full max-w-sm justify-self-start">
+      <ContextToolbar class="grid grid-cols-2 gap-4 sm:gap-8">
+        <div class="min-w-0 w-full max-w-sm">
           {#if totalAired}
             <AnimatedProgress
               value={totalWatched}
@@ -462,9 +472,7 @@
           {/if}
         </div>
 
-        <span class="col-start-2 row-start-1" aria-hidden="true"></span>
-
-        <InputGroup class="col-start-3 row-start-1 min-w-0 w-full max-w-md justify-self-end">
+        <InputGroup class="min-w-0 w-full max-w-md justify-self-end">
           <InputGroupAddon><Search class="size-4" /></InputGroupAddon>
           <InputGroupInput bind:value={query} placeholder="Search library and backlog" aria-label="Search library and backlog shows" />
           {#if query}
@@ -477,9 +485,9 @@
         </InputGroup>
       </ContextToolbar>
 
-      <div class="px-5 pb-24 pt-8 sm:px-8 lg:px-10">
+      <div class="pb-24">
         {#if query && filteredLibraryShows.length === 0 && filteredBacklogShows.length === 0}
-          <div class="grid min-h-[45vh] place-items-center text-center">
+          <div class="poster-layout grid min-h-[45vh] place-items-center text-center">
             <div class="max-w-sm">
               <Search class="mx-auto size-8 text-(--text)/25" />
               <h2 class="mt-4 text-lg font-medium">No shows found</h2>
@@ -488,7 +496,7 @@
           </div>
         {:else}
           {#if !query && !libraryShows.length}
-            <div class="grid min-h-[28vh] place-items-center text-center">
+            <div class="poster-layout grid min-h-[28vh] place-items-center pt-8 text-center">
               <div class="max-w-md">
                 <span class="mx-auto grid size-16 place-items-center rounded-full bg-(--text)/6"><BookOpen class="size-7 text-(--text)/45" /></span>
                 <h2 class="mt-5 text-2xl font-semibold tracking-[-0.04em]">Your library is still empty</h2>
@@ -504,10 +512,10 @@
             </div>
           {/if}
 
-          {@render showSection('airing', 'Airing', 'Library shows that are still releasing episodes.', filteredAiringShows)}
-          {@render showSection('watching', 'Watching', 'Library shows that have finished airing, with episodes you have not watched yet.', filteredWatchingShows)}
-          {@render showSection('backlog', 'Backlog', 'Shows you loved or thought looked okay in Discovery, but have not added to your library.', filteredBacklogShows)}
-          {@render showSection('completed', 'Completed', 'Library shows that have finished airing, with every episode watched.', filteredCompletedShows)}
+          {@render showSection('airing', 'Airing', filteredAiringShows)}
+          {@render showSection('watching', 'Watching', filteredWatchingShows)}
+          {@render showSection('backlog', 'Backlog', filteredBacklogShows)}
+          {@render showSection('completed', 'Completed', filteredCompletedShows)}
         {/if}
       </div>
     </section>

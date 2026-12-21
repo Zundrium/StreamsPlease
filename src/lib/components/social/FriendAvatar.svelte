@@ -13,6 +13,6 @@
 <span class="relative grid size-9 shrink-0 place-items-center rounded-full text-sm font-semibold {colors[hue]}" aria-hidden="true">
   {Array.from(friend.name)[0]?.toLocaleUpperCase()}
   {#if online !== undefined}
-    <span class="absolute bottom-0 right-0 size-2.5 rounded-full ring-2 ring-(--bg-elevated) {online ? 'bg-chart-2' : 'bg-neutral-500'}"></span>
+    <span class="absolute bottom-0 right-0 size-2.5 rounded-full {online ? 'bg-chart-2' : 'bg-neutral-500'}"></span>
   {/if}
 </span>

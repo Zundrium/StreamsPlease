@@ -603,6 +603,12 @@ export function librarySection(entry: LibraryEntry): LibrarySection | undefined 
   return nextUnwatchedEpisode(entry) ? 'watching' : 'completed';
 }
 
+export function isCaughtUp(entry: LibraryEntry): boolean {
+  return entry.availableEpisodes.length > 0 &&
+    librarySection(entry) === 'airing' &&
+    watchedCount(entry) === entry.availableEpisodes.length;
+}
+
 export function resumePosition(entry: LibraryEntry | undefined, episode: string): number {
   const point = entry ? activeResumePoint(entry.resumePoint, entry.watchedEpisodes) : undefined;
   return point?.episode === episode ? point.position : 0;

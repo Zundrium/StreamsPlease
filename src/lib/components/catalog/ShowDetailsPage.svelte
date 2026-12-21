@@ -39,6 +39,7 @@
   import WatchingBadge from '$lib/components/social/WatchingBadge.svelte';
   import RevealImage from '$lib/components/shared/RevealImage.svelte';
   import ContextToolbar from '$lib/components/shared/ContextToolbar.svelte';
+  import SectionHeader from '$lib/components/shared/SectionHeader.svelte';
   import AiringBar, { timeUntilAiring } from '$lib/components/catalog/AiringBar.svelte';
   import TasteIndicator from '$lib/components/catalog/TasteIndicator.svelte';
   import CatalogNotice from '$lib/components/catalog/CatalogNotice.svelte';
@@ -438,7 +439,7 @@
 </script>
 
 <section
-  class="h-full min-h-0 overflow-y-auto bg-(--bg) text-(--text)"
+  class="section-page h-full min-h-0 overflow-y-auto bg-(--bg) text-(--text)"
   data-content-state={detailsReady ? mediaRevealReady ? 'media-enabled' : 'text-ready' : detailsError ? 'error' : 'loading'}
   aria-label={`${show.title} details`}
 >
@@ -486,9 +487,9 @@
 
     <div class="mx-auto flex min-h-[42rem] max-w-7xl items-end px-6 pb-40 pt-36 lg:min-h-[52rem] lg:px-12 lg:pb-64">
       <div class="grid w-full items-end gap-7 md:grid-cols-[11rem_minmax(0,1fr)] lg:grid-cols-[13rem_minmax(0,1fr)]">
-        <div class="hidden md:block">
+        <div class="hidden overflow-hidden rounded-xl shadow-2xl shadow-black/35 md:block">
           {#if airingAt}<AiringBar {airingAt} />{/if}
-          <SeriesMenu {series} class="media-placeholder relative block aspect-[3/4] overflow-hidden rounded-lg border border-white/15 shadow-2xl shadow-black/35">
+          <SeriesMenu {series} class="media-placeholder relative block aspect-[3/4]">
             {#if details.image_url}
               <RevealImage class="size-full object-cover" src={posterUrl(details.image_url)} alt="" loading="eager" fetchpriority="high" reveal={mediaRevealReady} />
             {:else}
@@ -504,7 +505,7 @@
                 <Button
                   variant="ghost"
                   size="sm"
-                  class="h-8 gap-1.5 rounded-full border-white/12 bg-black/18 px-3 text-xs text-white/68 backdrop-blur hover:bg-white/10 hover:text-white"
+                  class="h-8 gap-1.5 rounded-full bg-black/18 px-3 text-xs text-white/68 backdrop-blur hover:bg-white/10 hover:text-white"
                   disabled={relationNavigationId !== null}
                   aria-label={`Open prequel ${preferredTitle(media)}`}
                   title={preferredTitle(media)}
@@ -522,7 +523,7 @@
                 <Button
                   variant="ghost"
                   size="sm"
-                  class="h-8 gap-1.5 rounded-full border-white/12 bg-black/18 px-3 text-xs text-white/68 backdrop-blur hover:bg-white/10 hover:text-white"
+                  class="h-8 gap-1.5 rounded-full bg-black/18 px-3 text-xs text-white/68 backdrop-blur hover:bg-white/10 hover:text-white"
                   disabled={relationNavigationId !== null}
                   aria-label={`Open sequel ${preferredTitle(media)}`}
                   title={preferredTitle(media)}
@@ -547,7 +548,7 @@
           <div class:text-reveal={Boolean(details)} class="mt-5 flex flex-wrap gap-2" aria-label="Show tags and details">
             <WatchingBadge {series} />
             {#each details?.genres?.slice(0, 4) ?? [] as genre (genre)}
-              <Badge class="bg-blue-500/22 text-blue-100 ring-1 ring-inset ring-blue-300/20 backdrop-blur">{genre}</Badge>
+              <Badge class="bg-blue-500/22 text-blue-100 backdrop-blur">{genre}</Badge>
             {/each}
             {#if libraryEntry}
               <Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur"><BookMarked class="size-3" /> In your library</Badge>
@@ -638,16 +639,13 @@
   </section>
 
   <article class="relative z-10 mx-auto -mt-36 max-w-7xl px-5 pb-24 lg:-mt-48 lg:px-12">
-    <section class="grid gap-10 border-b border-(--text)/8 pb-16 pt-8 md:grid-cols-[minmax(0,1.8fr)_minmax(13rem,0.7fr)] lg:gap-16 lg:pb-20 lg:pt-10" aria-labelledby="story-title">
+    <section class="grid gap-x-10 gap-y-6 pt-8 md:grid-cols-[minmax(0,1.8fr)_minmax(13rem,0.7fr)] lg:gap-x-16 lg:pt-10" aria-labelledby="story-title">
+      <SectionHeader id="story-title" title="What is this show about?" class="col-span-full" />
       <div class="text-reveal">
-        <p class="mb-3 text-[10px] font-medium uppercase tracking-[0.2em] text-(--text)/35">The story</p>
-        <h2 id="story-title" class="text-2xl font-semibold tracking-[-0.045em]">What is this show about?</h2>
-        {#if detailsLoading}
-          <div class="mt-6 flex items-center gap-3 text-sm text-(--text)/45"><Spinner /> Loading show information…</div>
-        {:else if details?.synopsis}
-          <p class="text-reveal mt-6 max-w-3xl text-base leading-8 text-(--text)/62 lg:text-lg lg:leading-9">{decodeEntities(details.synopsis)}</p>
+        {#if details.synopsis}
+          <p class="text-reveal max-w-3xl text-base leading-8 text-(--text)/62 lg:text-lg lg:leading-9">{decodeEntities(details.synopsis)}</p>
         {:else}
-          <p class="mt-6 text-base leading-8 text-(--text)/45">No description has been found for this show yet.</p>
+          <p class="text-base leading-8 text-(--text)/45">No description has been found for this show yet.</p>
         {/if}
         {#if prominentTags.length}
           <div class="mt-8" aria-label="Show themes">
@@ -679,39 +677,28 @@
         description={details.providerWarnings.join(' ')} class="mt-8"
         actionLabel="Retry" onAction={() => (detailsRetry += 1)} />
     {/if}
-    {#if !sources.length}
-    <section class="pt-16" aria-label="Episodes">
-      <CatalogNotice
-        centered
-        title="No playable episodes found"
-        description={nextAiringLabel() || 'Check your torrent providers in settings or try again later.'}
-      />
-    </section>
-    {:else}
-    <section class="pt-16" aria-labelledby="episodes-title">
-      <div class="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
-        <div class="text-reveal">
-          <p class="mb-2 text-[10px] font-medium uppercase tracking-[0.2em] text-(--text)/35">Ready to watch?</p>
-          <h2 id="episodes-title" class="text-3xl font-semibold tracking-[-0.05em]">Episodes</h2>
-          <p class="mt-3 text-sm text-(--text)/45">
-            {Object.keys(details?.episode ?? {}).length} available{details?.episode_count ? ` of ${details.episode_count}` : ''} · watched episodes are tracked automatically{nextAiringLabel() ? ` · ${nextAiringLabel()}` : ''}
+    <section class="mt-10" aria-labelledby="episodes-title">
+      <SectionHeader id="episodes-title" title="Episodes" />
+      {#if !sources.length}
+        <CatalogNotice
+          centered
+          title="No playable episodes found"
+          description={nextAiringLabel() || 'Check your torrent providers in settings or try again later.'}
+        />
+      {:else}
+        <div class="mt-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <p class="text-sm text-(--text)/60">
+            {Object.keys(details.episode ?? {}).length} available{details.episode_count ? ` of ${details.episode_count}` : ''}{nextAiringLabel() ? ` · ${nextAiringLabel()}` : ''}
           </p>
+          <InputGroup class="w-full md:w-64">
+            <InputGroupAddon><Search class="size-4" /></InputGroupAddon>
+            <InputGroupInput bind:value={episodeQuery} oninput={() => (episodeLimit = 18)} placeholder="Search episodes…" aria-label="Search episodes" />
+            {#if episodeQuery}
+              <InputGroupAddon align="inline-end"><Button variant="ghost" size="icon" class="size-7" aria-label="Clear search" onclick={() => (episodeQuery = '')}><X class="size-3.5" /></Button></InputGroupAddon>
+            {/if}
+          </InputGroup>
         </div>
-        <InputGroup class="w-full md:w-64">
-          <InputGroupAddon><Search class="size-4" /></InputGroupAddon>
-          <InputGroupInput bind:value={episodeQuery} oninput={() => (episodeLimit = 18)} placeholder="Search episodes…" aria-label="Search episodes" />
-          {#if episodeQuery}
-            <InputGroupAddon align="inline-end"><Button variant="ghost" size="icon" class="size-7" aria-label="Clear search" onclick={() => (episodeQuery = '')}><X class="size-3.5" /></Button></InputGroupAddon>
-          {/if}
-        </InputGroup>
-      </div>
-
-      {#if detailsLoading}
-        <div class="mt-8 flex items-center gap-3 py-12 text-sm text-(--text)/45"><Spinner /> Loading episodes…</div>
-      {:else if detailsError}
-        <Alert variant="destructive" class="mt-8"><Tv2 class="size-4" /><AlertTitle>Show unavailable</AlertTitle><AlertDescription>{detailsError}</AlertDescription></Alert>
-      {:else if details}
-        <div class="mt-8 overflow-hidden rounded-3xl border border-(--text)/8 bg-(--bg-elevated)">
+        <div class="mt-8 overflow-hidden rounded-3xl bg-(--bg-elevated)">
           <table class="w-full border-collapse text-left">
             <thead class="bg-(--text)/[0.035] text-[10px] font-semibold uppercase tracking-[0.14em] text-(--text)/36">
               <tr>
@@ -800,7 +787,6 @@
         {/if}
       {/if}
     </section>
-    {/if}
   </article>
   {/if}
 </section>

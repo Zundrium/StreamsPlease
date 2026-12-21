@@ -1,5 +1,6 @@
 <script lang="ts">
   import { UserRound } from '@lucide/svelte';
+  import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { Label } from '$lib/components/ui/label';
@@ -19,13 +20,11 @@
   }
 </script>
 
-<section class="mb-10 grid gap-8 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-2 [&_button:focus-visible]:outline-chart-1 border-b border-(--text)/8 pb-10 md:grid-cols-[14rem_minmax(0,1fr)]" aria-labelledby="friends-profile">
-  <div class="text-reveal">
-    <span class="mb-3 grid size-9 place-items-center rounded-full bg-(--text)/6 text-(--text)/55"><UserRound class="size-4" /></span>
-    <h2 id="friends-profile" class="font-semibold">Friends &amp; profile</h2>
-    <p class="mt-2 text-sm leading-6 text-(--text)/50">Your identity stays on this device. Changing your name keeps your friends.</p>
-  </div>
-  <div class="overflow-hidden rounded-3xl border border-(--text)/8 bg-(--bg-elevated)">
+<SettingsSection
+  id="friends-profile" title="Friends &amp; profile" icon={UserRound}
+  description="Your identity stays on this device. Changing your name keeps your friends."
+>
+  <div class="overflow-hidden rounded-3xl bg-(--bg-elevated) [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-2 [&_button:focus-visible]:outline-chart-1">
     <form class="flex flex-col gap-2 p-5" onsubmit={save}>
       <Label for="social-name">Username</Label>
       <div class="flex items-center gap-2">
@@ -49,4 +48,4 @@
       <Switch checked={social.shareActivity} aria-label="Share what I’m watching" onCheckedChange={(share) => social.setSharing(share)} />
     </label>
   </div>
-</section>
+</SettingsSection>

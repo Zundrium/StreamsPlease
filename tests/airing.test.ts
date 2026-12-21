@@ -34,11 +34,18 @@ test('incomplete or malformed timing data cannot produce a countdown', () => {
   }
 });
 
+test('the countdown shows only the largest full unit with the correct plural', () => {
+  assert.equal(airingCountdown(183_845_000), '2 days');
+  assert.equal(airingCountdown(86_400_000), '1 day');
+  assert.equal(airingCountdown(86_399_999), '23 hours');
+  assert.equal(airingCountdown(3_600_000), '1 hour');
+  assert.equal(airingCountdown(3_599_999), '59 minutes');
+  assert.equal(airingCountdown(60_000), '1 minute');
+  assert.equal(airingCountdown(59_999), '59 seconds');
+});
+
 test('the countdown keeps the final second visible and disappears at airtime', () => {
-  assert.equal(airingCountdown(183_845_000), '2d 03:04:05');
-  assert.equal(airingCountdown(86_400_000), '1d 00:00:00');
-  assert.equal(airingCountdown(86_399_000), '23:59:59');
-  assert.equal(airingCountdown(1), '00:00:01');
+  assert.equal(airingCountdown(1), '1 second');
   assert.equal(airingCountdown(0), '');
   assert.equal(airingCountdown(-1), '');
   assert.equal(airingCountdown(NaN), '');

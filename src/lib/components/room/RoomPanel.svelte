@@ -95,7 +95,7 @@
     if (event.target === event.currentTarget) onClose();
   }}
 >
-  <Card class="max-h-full w-full max-w-lg gap-0 overflow-y-auto border border-(--text)/8 p-0 bg-(--bg-elevated) text-(--text) shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="room-title">
+  <Card class="max-h-full w-full max-w-lg gap-0 overflow-y-auto p-0 bg-(--bg-elevated) text-(--text) shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="room-title">
     <div class="flex items-center justify-between border-b border-(--text)/8 px-5 py-4">
       <div>
         <span class="text-[10px] uppercase tracking-[0.16em] text-(--text)/35">{eyebrow}</span>

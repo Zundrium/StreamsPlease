@@ -50,7 +50,7 @@
     title={online ? 'Watch together · Online for invites' : 'Watch together and friends'} onclick={onOpenRoom}>
     <span class="relative">
       <Users class="size-5" />
-      {#if online}<span class="absolute -bottom-0.5 -right-0.5 size-2 rounded-full bg-chart-2 ring-2 ring-(--bg-elevated)"></span>{/if}
+      {#if online}<span class="absolute -bottom-0.5 -right-0.5 size-2 rounded-full bg-chart-2"></span>{/if}
     </span>
     {#if roomParticipants}
       <span class="text-sm tabular-nums">{roomParticipants}</span>

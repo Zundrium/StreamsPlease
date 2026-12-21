@@ -238,6 +238,23 @@ select {
 	&:where([data-orientation='vertical']) { @slot; }
 }
 
+@utility poster-layout {
+	@apply px-6 sm:px-9 lg:px-12 xl:px-14 2xl:px-16;
+}
+
+@utility section-page {
+	container-type: inline-size;
+
+	& [data-slot='section-header'] {
+		margin-inline: calc(50% - 50cqw);
+	}
+}
+
+@utility poster-grid {
+	@apply grid grid-cols-1 gap-y-8 min-[24rem]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-5;
+	column-gap: clamp(1.25rem, 2vw, 2rem);
+}
+
 @utility no-scrollbar {
 	-ms-overflow-style: none;
 	scrollbar-width: none;

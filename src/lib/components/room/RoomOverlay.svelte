@@ -10,7 +10,7 @@
 </script>
 
 <aside
-  class="absolute right-5 z-30 max-h-[50%] cursor-auto overflow-y-auto rounded-2xl border border-white/8 bg-black/55 p-1.5 text-white shadow-lg backdrop-blur-md {hasVideo ? 'top-16' : 'top-5'} {expanded ? 'w-52' : ''}"
+  class="absolute right-5 z-30 max-h-[50%] cursor-auto overflow-y-auto rounded-2xl bg-black/55 p-1.5 text-white shadow-lg backdrop-blur-md {hasVideo ? 'top-16' : 'top-5'} {expanded ? 'w-52' : ''}"
   aria-label="Room status"
 >
   <div class="flex items-center justify-between gap-1">

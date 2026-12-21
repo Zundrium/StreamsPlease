@@ -31,7 +31,7 @@
   aria-labelledby="next-episode-title"
   aria-live="polite"
 >
-  <Card class="gap-0 overflow-hidden border border-white/12 bg-black/82 p-0 text-white shadow-2xl backdrop-blur-xl">
+  <Card class="gap-0 overflow-hidden bg-black/82 p-0 text-white shadow-2xl backdrop-blur-xl">
     <div class="grid grid-cols-[5.75rem_minmax(0,1fr)]">
       <div class="relative min-h-32 bg-white/6">
         {#if imageUrl}

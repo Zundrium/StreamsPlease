@@ -59,8 +59,9 @@
 		{#each thumbItems as thumb (thumb.index)}
 			<SliderPrimitive.Thumb
 				index={thumb.index}
+				aria-label={restProps['aria-label']}
 				data-slot="slider-thumb"
-				class="block size-5 shrink-0 rounded-full border border-(--text)/8 bg-(--bg-elevated) shadow-sm outline-none transition-[box-shadow,transform] active:scale-110 focus-visible:ring-2 focus-visible:ring-(--text)/24 disabled:pointer-events-none disabled:opacity-50"
+				class="block size-5 shrink-0 rounded-full bg-(--bg-elevated) shadow-sm outline-none transition-[box-shadow,transform] active:scale-110 focus-visible:ring-2 focus-visible:ring-(--text)/24 disabled:pointer-events-none disabled:opacity-50"
 			/>
 		{/each}
 	{/snippet}
