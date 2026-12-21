@@ -4,7 +4,6 @@
     ArrowRight,
     BookMarked,
     BookmarkPlus,
-    CalendarDays,
     CheckCircle2,
     CircleHelp,
     Clock3,
@@ -40,14 +39,16 @@
   import WatchingBadge from '$lib/components/social/WatchingBadge.svelte';
   import RevealImage from '$lib/components/shared/RevealImage.svelte';
   import ContextToolbar from '$lib/components/shared/ContextToolbar.svelte';
+  import AiringBar, { timeUntilAiring } from '$lib/components/catalog/AiringBar.svelte';
   import TasteIndicator from '$lib/components/catalog/TasteIndicator.svelte';
   import CatalogNotice from '$lib/components/catalog/CatalogNotice.svelte';
   import { isTauri } from '$lib/backend';
   import { decodeEntities, errorMessage, metadataLabel, posterUrl, preferredTitle } from '$lib/catalog';
+  import { nextAiringTime } from '$lib/catalog/airing';
   import { playbackSource, preferredDownload, trailerLinks } from '$lib/catalog/media';
   import { TORRENT_PROVIDERS } from '$lib/settings';
   import { buildEpisodeSupplements, episodeNumberKey } from '$lib/episodeMetadata';
-  import { firstUnwatchedEpisode, resumePosition } from '$lib/library';
+  import { firstUnwatchedEpisode, isSeriesComplete, resumePosition } from '$lib/library';
   import { formatPlaybackTime } from '$lib/player/playback-state';
   import {
     youtubeTrailerSearchPageUrl,
@@ -70,15 +71,6 @@
   import { localTimezone } from '$lib/time';
 
   const TEXT_REVEAL_DURATION_MS = 360;
-  const DAY_LABELS: Record<DayName, string> = {
-    Monday: 'Monday',
-    Tuesday: 'Tuesday',
-    Wednesday: 'Wednesday',
-    Thursday: 'Thursday',
-    Friday: 'Friday',
-    Saturday: 'Saturday',
-    Sunday: 'Sunday'
-  };
 
   let {
     show,
@@ -156,6 +148,17 @@
     detailsReady && mediaRevealShowPage === show.page
   );
   let episodeSupplements = $derived(buildEpisodeSupplements(details));
+  const airingAt = $derived.by(() => {
+    if (!details || (libraryEntry && isSeriesComplete(libraryEntry))) return;
+    if (details.episode_count && Object.keys(details.episode).length >= details.episode_count) return;
+    return nextAiringTime({
+      status: details.status ?? libraryEntry?.status,
+      airingAt: details.next_airing_episode?.airingAt ?? (details.status ? undefined : libraryEntry?.nextAiringAt),
+      day,
+      time: show.time
+    });
+  });
+  const upcoming = $derived(timeUntilAiring(airingAt) > 0);
   const sources = $derived([...new Set(Object.values(details?.episode ?? {})
     .map((release) => TORRENT_PROVIDERS[release.provider ?? 'subsplease'].label))]);
   let prominentTags = $derived.by(() =>
@@ -351,7 +354,7 @@
 
   function nextAiringLabel(): string {
     const airing = details?.next_airing_episode;
-    if (!airing?.airingAt) return '';
+    if (!upcoming || !airing || airing.airingAt * 1000 !== airingAt) return '';
     return `Episode ${airing.episode} airs ${airingDate(airing.airingAt)}`;
   }
 
@@ -483,14 +486,17 @@
 
     <div class="mx-auto flex min-h-[42rem] max-w-7xl items-end px-6 pb-40 pt-36 lg:min-h-[52rem] lg:px-12 lg:pb-64">
       <div class="grid w-full items-end gap-7 md:grid-cols-[11rem_minmax(0,1fr)] lg:grid-cols-[13rem_minmax(0,1fr)]">
-        <SeriesMenu {series} class="media-placeholder relative hidden aspect-[3/4] overflow-hidden rounded-lg border border-white/15 shadow-2xl shadow-black/35 md:block">
-          {#if details.image_url}
-            <RevealImage class="size-full object-cover" src={posterUrl(details.image_url)} alt="" loading="eager" fetchpriority="high" reveal={mediaRevealReady} />
-          {:else}
-            <span class="grid size-full place-items-center"><Film class="size-10 text-(--text)/25" /></span>
-          {/if}
-          <TasteIndicator verdict={discoveryVerdict} class="absolute bottom-3 right-3" />
-        </SeriesMenu>
+        <div class="hidden md:block">
+          {#if airingAt}<AiringBar {airingAt} />{/if}
+          <SeriesMenu {series} class="media-placeholder relative block aspect-[3/4] overflow-hidden rounded-lg border border-white/15 shadow-2xl shadow-black/35">
+            {#if details.image_url}
+              <RevealImage class="size-full object-cover" src={posterUrl(details.image_url)} alt="" loading="eager" fetchpriority="high" reveal={mediaRevealReady} />
+            {:else}
+              <span class="grid size-full place-items-center"><Film class="size-10 text-(--text)/25" /></span>
+            {/if}
+            <TasteIndicator verdict={discoveryVerdict} class="absolute bottom-3 right-3" />
+          </SeriesMenu>
+        </div>
         <div class="pb-2 drop-shadow-sm">
           {#if prequelRelations.length || sequelRelations.length}
             <div class="text-reveal mb-3 flex flex-wrap items-center gap-2" aria-label="Series order">
@@ -543,9 +549,7 @@
             {#each details?.genres?.slice(0, 4) ?? [] as genre (genre)}
               <Badge class="bg-blue-500/22 text-blue-100 ring-1 ring-inset ring-blue-300/20 backdrop-blur">{genre}</Badge>
             {/each}
-            {#if day}
-              <Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur"><CalendarDays class="size-3" /> {DAY_LABELS[day]} · {show.time}</Badge>
-            {:else if libraryEntry}
+            {#if libraryEntry}
               <Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur"><BookMarked class="size-3" /> In your library</Badge>
             {/if}
             {#each sources as source}
@@ -657,7 +661,6 @@
         {/if}
       </div>
       <dl class="text-reveal grid content-start grid-cols-2 gap-x-5 gap-y-6 border-t border-(--text)/8 pt-7 text-sm md:grid-cols-1 md:border-l md:border-t-0 md:pl-8 md:pt-1">
-        {#if day}<div><dt class="text-(--text)/35">Airs</dt><dd class="mt-1 font-medium">{DAY_LABELS[day]} at {show.time}</dd></div>{/if}
         <div><dt class="text-(--text)/35">Available</dt><dd class="mt-1 font-medium">{Object.keys(details?.episode ?? {}).length}{details?.episode_count ? ` of ${details.episode_count}` : ''} episodes</dd></div>
         {#if libraryEntry}<div><dt class="text-(--text)/35">Watched</dt><dd class="mt-1 font-medium">{libraryEntry.watchedEpisodes.length} {libraryEntry.watchedEpisodes.length === 1 ? 'episode' : 'episodes'}</dd></div>{/if}
         {#if seasonLabel()}<div><dt class="text-(--text)/35">Season</dt><dd class="mt-1 font-medium">{seasonLabel()}</dd></div>{/if}

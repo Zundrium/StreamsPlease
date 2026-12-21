@@ -27,11 +27,12 @@
     createSeasonCatalog,
     type SeasonCatalogMatch
   } from '$lib/catalog/season.svelte';
+  import { nextAiringTime } from '$lib/catalog/airing';
   import { scheduledProvider as scheduledProviderIn } from '$lib/catalog/media';
   import { catalogPage } from '$lib/torrent/providers';
   import { byRating, topRanked } from '$lib/catalog/ranking';
   import { hasSeriesPrequel } from '$lib/discovery/airing';
-  import { libraryEntryMatches } from '$lib/library';
+  import { isSeriesComplete, libraryEntryMatches } from '$lib/library';
   import type { CatalogDetailsActions } from '$lib/catalog/contracts';
   import CatalogStatusBadge from '$lib/components/catalog/CatalogStatusBadge.svelte';
   import {
@@ -280,6 +281,12 @@
   {@const entry = libraryEntries.find((candidate) =>
     libraryEntryMatches(candidate, item.anime.id, item.provider.page)
   )}
+  {@const airingAt = entry && isSeriesComplete(entry) ? undefined : nextAiringTime({
+    status: item.anime.status,
+    airingAt: item.anime.nextAiringEpisode?.airingAt,
+    day: item.day,
+    time: item.schedule?.time
+  })}
   <AnimePosterCard
     title={preferredTitle(item.anime)}
     slug={item.provider.page}
@@ -289,9 +296,8 @@
     {rank}
     score={item.anime.averageScore}
     bottomLeft={item.anime.episodes ? `${item.anime.episodes} eps` : 'Episodes TBA'}
-    airingDay={item.day}
-    airingTime={item.schedule?.time}
-    bottomRight="Archive"
+    {airingAt}
+    bottomRight={airingAt ? '' : 'Archive'}
     onOpen={() => openAvailableShow(item)}
   />
 {/snippet}
@@ -439,8 +445,12 @@
                   imageUrl={archivePosterUrl(provider)}
                   verdict={entry?.discoveryVerdict}
                   bottomLeft="Archive"
-                  airingDay={scheduled?.day}
-                  airingTime={scheduled?.show.time}
+                  airingAt={entry && isSeriesComplete(entry) ? undefined : nextAiringTime({
+                    status: entry?.status,
+                    airingAt: entry?.nextAiringAt,
+                    day: scheduled?.day,
+                    time: scheduled?.show.time
+                  })}
                   onOpen={() => openArchiveShow(provider)}
                 />
               {/each}
@@ -538,7 +548,7 @@
               </h2>
               <ol class="mt-4 grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-5">
                 {#each topShows as item, index (item.anime.id)}
-                  <li class="min-w-0">
+                  <li class="row-span-2 grid min-w-0 grid-rows-subgrid">
                     {@render seasonCard(item, index + 1)}
                   </li>
                 {/each}

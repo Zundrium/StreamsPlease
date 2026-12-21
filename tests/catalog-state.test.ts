@@ -126,6 +126,27 @@ test('season changes clear old candidates immediately and reject late responses'
   assert.equal(catalog.catalog, null);
 });
 
+test('finished season matches keep provider artwork without advertising a weekly airing', async () => {
+  let status = 'RELEASING';
+  const catalog = createSeasonCatalog({
+    loadSeason: async (season, year) => ({
+      season, year, shows: [{ ...anime, season, seasonYear: year, status }]
+    }),
+    loadIndex: async () => index,
+    loadSchedule: async () => ({
+      tz: 'UTC', schedule: { Friday: [{ ...index.shows[0], time: '17:00', image_url: 'poster.jpg' }] }
+    }),
+    timezone: 'UTC'
+  });
+  await catalog.load();
+  assert.equal(catalog.seasonMatches[0].day, 'Friday');
+  status = 'FINISHED';
+  await catalog.refreshSeason();
+  assert.equal(catalog.seasonMatches[0].day, undefined);
+  assert.equal(catalog.seasonMatches[0].schedule?.image_url, 'poster.jpg');
+  catalog.dispose();
+});
+
 test('provider schedule failure is independent of catalog and can be retried', async () => {
   let fail = true;
   const catalog = createSeasonCatalog({

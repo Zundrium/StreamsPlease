@@ -5,9 +5,10 @@
   import WatchingBadge from '$lib/components/social/WatchingBadge.svelte';
   import { Badge } from '$lib/components/ui/badge';
   import RevealImage from '$lib/components/shared/RevealImage.svelte';
+  import AiringBar from '$lib/components/catalog/AiringBar.svelte';
   import TasteIndicator from '$lib/components/catalog/TasteIndicator.svelte';
   import { scoreHue } from '$lib/catalog/presentation';
-  import type { DayName, DiscoveryVerdict } from '$lib/types';
+  import type { DiscoveryVerdict } from '$lib/types';
 
   let {
     title,
@@ -17,8 +18,7 @@
     verdict,
     bottomLeft = '',
     bottomRight = '',
-    airingDay,
-    airingTime = '',
+    airingAt,
     notice = '',
     rank,
     score,
@@ -34,8 +34,7 @@
     verdict?: DiscoveryVerdict;
     bottomLeft?: string;
     bottomRight?: string;
-    airingDay?: DayName;
-    airingTime?: string;
+    airingAt?: number;
     notice?: string;
     rank?: number;
     score?: number;
@@ -55,14 +54,13 @@
   const plainMetal = { fill: '#6f7888, #414a59 55%, #232a36', tint: '140 150 170' };
 
   let rankMetal = $derived(rank ? rankMetals[rank - 1] ?? plainMetal : plainMetal);
-  let bottomRightLabel = $derived(
-    airingTime
-      ? airingDay ? `Next on ${airingDay.slice(0, 3)} ${airingTime}` : `Next at ${airingTime}`
-      : bottomRight
-  );
 </script>
 
-<SeriesMenu {series}>
+<div class="row-span-2 grid min-w-0 grid-rows-subgrid gap-y-0">
+  {#if airingAt}
+    <AiringBar {airingAt} />
+  {/if}
+<SeriesMenu {series} class="row-start-2 only:row-span-2 only:self-end">
 <article class="group relative min-w-0">
   {#if onOpen}
     <button
@@ -135,9 +133,9 @@
           <span class="block truncate">{bottomLeft}</span>
         {/if}
       </span>
-      {#if bottomRightLabel}
+      {#if bottomRight}
         <Badge class="ml-auto max-w-full bg-black/65 px-2.5 py-1 text-[10px] text-white backdrop-blur-md">
-          {bottomRightLabel}
+          {bottomRight}
         </Badge>
       {/if}
     </span>
@@ -163,6 +161,7 @@
   {/if}
 </article>
 </SeriesMenu>
+</div>
 
 <style>
   .card-open-button:focus-visible ~ .poster-frame {

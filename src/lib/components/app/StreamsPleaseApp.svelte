@@ -1539,6 +1539,7 @@
     <LibraryPage
       entries={libraryEntries}
       loadIndex={releases.loadIndex}
+      loadSchedule={releases.loadSchedule}
       loadShow={releases.loadShow}
       refreshLibraryShow={releases.refreshLibraryShow}
       onPlay={requestEpisode}

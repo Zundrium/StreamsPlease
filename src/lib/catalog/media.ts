@@ -70,7 +70,9 @@ export function scheduledProvider(
   schedule: SubsPleaseScheduleResponse | null | undefined
 ): { show: SubsPleaseScheduleShow; day: DayName } | undefined {
   for (const day of DAY_ORDER) {
-    const show = schedule?.schedule[day]?.find((candidate) => candidate.page === slug);
+    const shows = schedule?.schedule?.[day];
+    if (!Array.isArray(shows)) continue;
+    const show = shows.find((candidate) => candidate?.page === slug);
     if (show) return { show, day };
   }
   return undefined;

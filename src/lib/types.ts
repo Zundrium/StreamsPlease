@@ -461,6 +461,8 @@ export interface LibraryEntry {
   checkedAt?: string;
   day?: DayName;
   airingTime?: string;
+  status?: string;
+  nextAiringAt?: number;
   episodeCount?: number;
   availableEpisodes: string[];
   watchedEpisodes: string[];

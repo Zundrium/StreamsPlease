@@ -5,7 +5,7 @@
 3. Switch embedded audio and subtitles through the player or details panel.
 4. Use **External subtitle** to add a local subtitle file.
 5. Starting another episode releases the previous torrent. Fully downloaded episodes keep seeding until they reach the target ratio and are then deleted; partial downloads are paused and kept so they can resume quickly. When the cache exceeds 10 GB, the least recently watched episodes that are not playing are removed first. Seeding state and upload totals survive restarts. **Account settings → Seeding & cache** can cap the total upload rate (64 KiB/s minimum, unlimited by default); the header always shows the current total download and upload speed.
-6. The Library keeps airing shows at the top. Shows whose AniList episode count has been fully released move to **Completed** at the bottom, below **Checked**.
+6. The Library keeps **Airing** shows at the top. When the next episode has a known time, a countdown above the poster shows the local day and time. Once the series finishes airing, it moves to **Watching** if you have episodes left or **Completed** if you've watched them all.
 7. Each library show remembers where you stopped in an unwatched episode. Starting that episode again resumes from the saved position, and the Library and show pages label it with the time. The position is saved every 10 seconds and whenever playback pauses. It is cleared once the episode is marked watched, which happens automatically at 80%.
 
 ## Torrent providers
@@ -49,7 +49,7 @@ according to provider priority. Discovery uses confirmed matches when SubsPlease
 With SubsPlease off, Discovery checks each presented catalog title against the remaining enabled source. Reviewed shows are excluded. Seeds stay fixed while you review
 the queue; refresh or re-enter the mode to use your latest loves. Recommendation metadata is retained
 without requiring AniList details enrichment. Autoplay sits beside the series title, and source/cache
-age appears beside its date. Episode lists run newest-first; library timing uses a compact next-airing badge.
+age appears beside its date. Episode lists run newest-first.
 
 Select a trailer from Discovery, Library, or SubsPlease details to open it in StreamsPlease's native player. The desktop app asks yt-dlp for the first YouTube result matching `<series title> trailer English subtitles`; AniList's trailer remains the browser-preview fallback. Discovery trailers start inside the page's trailer frame and can be expanded with the theater or full-screen controls. Closing a trailer restores the active episode at its previous position and leaves it paused.
 

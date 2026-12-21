@@ -94,7 +94,7 @@ export function createSeasonCatalog({
         provider: match.provider,
         confidence: match.confidence,
         schedule: scheduled?.show,
-        day: scheduled?.day
+        day: anime.status && anime.status !== 'RELEASING' ? undefined : scheduled?.day
       };
     })
   );

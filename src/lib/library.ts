@@ -1,3 +1,4 @@
+import { airingTimestamp } from '$lib/catalog/airing';
 import {
   DAY_ORDER,
   type DayName,
@@ -181,6 +182,8 @@ function normalizeLibraryEntry(value: unknown, now: string): LibraryEntry | unde
     checkedAt: optionalDate(value.checkedAt),
     day: dayName(value.day),
     airingTime: optionalString(value.airingTime),
+    status: optionalString(value.status),
+    nextAiringAt: airingTimestamp(value.nextAiringAt),
     episodeCount: optionalNumber(value.episodeCount),
     availableEpisodes: sortEpisodeNumbers(unique(stringArray(value.availableEpisodes))),
     watchedEpisodes,
@@ -494,6 +497,7 @@ export function entryFromShow(
   previous?: LibraryEntry,
   now = new Date().toISOString()
 ): LibraryEntry {
+  const status = optionalString(details.status);
   return {
     anilistId: details.metadata_id ?? scheduleShow.anilist_id ?? previous?.anilistId,
     slug: details.slug || scheduleShow.page,
@@ -523,6 +527,10 @@ export function entryFromShow(
     checkedAt: previous?.checkedAt,
     day: day ?? previous?.day,
     airingTime: scheduleShow.time || previous?.airingTime,
+    status: status ?? previous?.status,
+    nextAiringAt: status === undefined
+      ? previous?.nextAiringAt
+      : status === 'RELEASING' ? airingTimestamp(details.next_airing_episode?.airingAt) : undefined,
     episodeCount: details.episode_count ?? previous?.episodeCount,
     availableEpisodes: sortEpisodeNumbers(
       unique([
@@ -573,7 +581,8 @@ export function nextUnwatchedEpisode(entry: LibraryEntry): string | undefined {
 }
 
 export function isSeriesComplete(entry: LibraryEntry): boolean {
-  return Boolean(entry.episodeCount && entry.availableEpisodes.length >= entry.episodeCount);
+  return entry.status === 'FINISHED' || entry.status === 'CANCELLED' ||
+    Boolean(entry.episodeCount && entry.availableEpisodes.length >= entry.episodeCount);
 }
 
 export type LibrarySection = 'airing' | 'watching' | 'backlog' | 'completed';
@@ -585,6 +594,12 @@ export function librarySection(entry: LibraryEntry): LibrarySection | undefined 
       : undefined;
   }
   if (!isSeriesComplete(entry)) return 'airing';
+  if (
+    !entry.watchedEpisodes.length ||
+    (entry.status === 'FINISHED' && entry.episodeCount && entry.watchedEpisodes.length < entry.episodeCount)
+  ) {
+    return 'watching';
+  }
   return nextUnwatchedEpisode(entry) ? 'watching' : 'completed';
 }
 

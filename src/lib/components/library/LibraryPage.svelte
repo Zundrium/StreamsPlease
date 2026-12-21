@@ -21,7 +21,8 @@
     preferredTitle,
     saveProviderMapping
   } from '$lib/catalog';
-  import { playbackSource, preferredDownload } from '$lib/catalog/media';
+  import { nextAiringTime } from '$lib/catalog/airing';
+  import { playbackSource, preferredDownload, scheduledProvider } from '$lib/catalog/media';
   import { catalogPage } from '$lib/torrent/providers';
   import {
     libraryEntryMatches,
@@ -41,6 +42,7 @@
     SubsPleaseDownload,
     SubsPleaseIndexResponse,
     SubsPleaseRelease,
+    SubsPleaseScheduleResponse,
     SubsPleaseScheduleShow,
     SubsPleaseShowResponse,
     TrailerPlaybackRequest
@@ -52,6 +54,7 @@
   let {
     entries,
     loadIndex,
+    loadSchedule,
     loadShow,
     refreshLibraryShow,
     onPlay,
@@ -68,6 +71,7 @@
   }: {
     entries: LibraryEntry[];
     loadIndex: () => Promise<SubsPleaseIndexResponse>;
+    loadSchedule: (timezone: string) => Promise<SubsPleaseScheduleResponse>;
     refreshLibraryShow: (entry: LibraryEntry, timezone: string) => Promise<SubsPleaseShowResponse | undefined>;
     loadShow: (
       slug: string,
@@ -102,6 +106,7 @@
   } = $props();
 
   let selectedShow = $state<SubsPleaseScheduleShow | null>(null);
+  let schedule = $state<SubsPleaseScheduleResponse | null>(null);
   let selectedDay = $state<DayName | undefined>();
   let detailHistory = $state<Array<{ show: SubsPleaseScheduleShow; day?: DayName }>>([]);
   let refreshing = $state(false);
@@ -111,6 +116,7 @@
   let relationGeneration = 0;
   let disposed = false;
   let libraryShows = $derived(entries.filter((entry) => entry.following));
+  const needsSchedule = $derived(libraryShows.some((entry) => librarySection(entry) === 'airing'));
   let backlogShows = $derived.by(() =>
     entries
       .filter((entry) => librarySection(entry) === 'backlog')
@@ -153,6 +159,18 @@
     relationGeneration += 1;
   });
 
+  $effect(() => {
+    if (!needsSchedule) return;
+    let cancelled = false;
+    void loadSchedule(localTimezone()).then((result) => {
+      if (!cancelled) schedule = result;
+    }).catch(() => undefined);
+    return () => {
+      cancelled = true;
+      schedule = null;
+    };
+  });
+
   onMount(() => {
     const posterShows = [...libraryShows, ...backlogShows];
     if (!posterShows.length) return;
@@ -193,12 +211,23 @@
     );
   }
 
-  function scheduleShow(entry: LibraryEntry): SubsPleaseScheduleShow {
+  function posterAiringTime(entry: LibraryEntry): number | undefined {
+    if (librarySection(entry) !== 'airing') return;
+    const scheduled = scheduledProvider(entry.slug, schedule);
+    return nextAiringTime({
+      status: entry.status,
+      airingAt: entry.nextAiringAt,
+      day: scheduled?.day,
+      time: scheduled?.show.time
+    });
+  }
+
+  function scheduleShow(entry: LibraryEntry, time = entry.airingTime): SubsPleaseScheduleShow {
     return {
       title: entry.title,
       page: entry.slug,
       image_url: entry.imageUrl,
-      time: entry.airingTime ?? '',
+      time: time ?? '',
       anilist_id: entry.anilistId,
       subsplease_id: entry.subspleaseId
     };
@@ -207,8 +236,9 @@
   function openEntry(entry: LibraryEntry) {
     relationGeneration += 1;
     detailHistory = [];
-    selectedDay = entry.day;
-    selectedShow = scheduleShow(entry);
+    const scheduled = scheduledProvider(entry.slug, schedule);
+    selectedDay = scheduled?.day;
+    selectedShow = scheduleShow(entry, scheduled?.show.time);
   }
 
   function goBack() {
@@ -231,8 +261,9 @@
     const libraryMatch = entries.find((entry) => entry.anilistId === media.id);
 
     if (libraryMatch) {
-      nextShow = scheduleShow(libraryMatch);
-      nextDay = libraryMatch.day;
+      const scheduled = scheduledProvider(libraryMatch.slug, schedule);
+      nextShow = scheduleShow(libraryMatch, scheduled?.show.time);
+      nextDay = scheduled?.day;
     } else {
       const providerIndex = await loadIndex().catch(() => ({ shows: [] }));
       if (disposed || generation !== relationGeneration) return;
@@ -309,8 +340,7 @@
     anilistId={entry.anilistId}
     imageUrl={posterUrl(entry.imageUrl)}
     verdict={entry.discoveryVerdict}
-    airingDay={entry.day}
-    airingTime={entry.airingTime}
+    airingAt={posterAiringTime(entry)}
     notice={waiting > 0 ? `${waiting} new` : ''}
     score={entry.averageScore}
     onOpen={() => openEntry(entry)}

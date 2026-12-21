@@ -53,6 +53,7 @@ test('preferredDownload and scheduledProvider pick the expected entries', () => 
   assert.equal(scheduledProvider('show', schedule)?.day, 'Friday');
   assert.equal(scheduledProvider('none', schedule), undefined);
   assert.equal(scheduledProvider('show', null), undefined);
+  assert.equal(scheduledProvider('show', { schedule: { Monday: {}, Tuesday: [null] } } as never), undefined);
 });
 
 test('search query validation counts UTF-8 bytes and rejects controls like the backend', () => {

@@ -246,12 +246,39 @@ test('watchedCount and nextUnwatchedEpisode handle mixed episode formats', () =>
   assert.equal(nextUnwatchedEpisode(entry({ availableEpisodes: ['1'], watchedEpisodes: ['1'] })), undefined);
 });
 
-test('isSeriesComplete requires a known episode count with every episode released', () => {
+test('isSeriesComplete falls back to the released episode count when status is unknown', () => {
   assert.equal(isSeriesComplete(entry({ episodeCount: 3 })), true);
   assert.equal(isSeriesComplete(entry({ episodeCount: 3, watchedEpisodes: ['01'] })), true);
   assert.equal(isSeriesComplete(entry({ episodeCount: 12 })), false);
   assert.equal(isSeriesComplete(entry()), false);
   assert.equal(isSeriesComplete(entry({ episodeCount: 0, availableEpisodes: [] })), false);
+});
+
+test('finished titles leave Airing even when a weekly time survives a provider refresh', () => {
+  const show = details('show-a', 1);
+  const schedule = scheduleShow('show-a', 1);
+  const next = { episode: 4, airingAt: 1_800_000_000 };
+  const seeded = toggleLibraryShow([], {
+    ...show, status: 'RELEASING', next_airing_episode: next
+  }, schedule, 'Friday', T0);
+  const [saved] = withStorage(new MemoryStorage(), () => {
+    saveLibrary(seeded);
+    return loadLibrary();
+  });
+  assert.equal(saved.status, 'RELEASING');
+  assert.equal(saved.nextAiringAt, next.airingAt);
+  const refreshed = syncLibraryShow([saved], show, schedule);
+  assert.equal(refreshed[0].nextAiringAt, next.airingAt);
+  assert.equal(librarySection(refreshed[0]), 'airing');
+
+  const [finished] = syncLibraryShow(refreshed, { ...show, status: 'FINISHED', next_airing_episode: next }, schedule);
+  assert.equal(finished.nextAiringAt, undefined);
+  assert.equal(finished.airingTime, '12:00');
+  assert.equal(librarySection(finished), 'watching');
+  assert.equal(librarySection({ ...finished, watchedEpisodes: finished.availableEpisodes }), 'completed');
+  assert.equal(librarySection({ ...finished, watchedEpisodes: finished.availableEpisodes, episodeCount: 12 }), 'watching');
+  assert.equal(librarySection({ ...finished, status: 'CANCELLED' }), 'watching');
+  assert.equal(librarySection({ ...saved, episodeCount: 3 }), 'watching');
 });
 
 test('librarySection separates airing, watching, backlog, and completed shows', () => {
