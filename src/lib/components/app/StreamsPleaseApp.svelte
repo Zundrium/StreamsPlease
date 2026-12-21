@@ -73,6 +73,10 @@
   } from '$lib/player/viewport';
   import { localNow } from '$lib/room/clock';
   import type { LocalPlayback, PlaybackPort } from '$lib/room/reconcile';
+  import { setTogether } from '$lib/social/context';
+  import { SocialSession } from '$lib/social/session.svelte';
+  import { WatchTogether } from '$lib/social/together.svelte';
+  import { createRoomChannel } from '$lib/room/transport';
   import { RoomSession } from '$lib/room/session.svelte';
   import { enabledTorrentProviders, loadSettings, saveSettings } from '$lib/settings';
   import { catalogPage, catalogPageId, createTorrentProviders } from '$lib/torrent/providers';
@@ -97,7 +101,8 @@
   import NextEpisodePrompt from '$lib/components/player/NextEpisodePrompt.svelte';
   import PlayerTransport from '$lib/components/player/PlayerTransport.svelte';
   import RoomPanel from '$lib/components/room/RoomPanel.svelte';
-  import RoomStatusPill from '$lib/components/room/RoomStatusPill.svelte';
+  import RoomOverlay from '$lib/components/room/RoomOverlay.svelte';
+  import SocialNotices from '$lib/components/social/SocialNotices.svelte';
   import RevealImage from '$lib/components/shared/RevealImage.svelte';
   import SearchPage from '$lib/components/catalog/SearchPage.svelte';
   import SubsPleasePage from '$lib/components/catalog/SubsPleasePage.svelte';
@@ -222,7 +227,6 @@
   let current = $state<CurrentTorrent | null>(null);
   let stats = $state<TorrentStats | null>(null);
   let queueOpen = $state(false);
-  let roomPanelOpen = $state(false);
   let documentHidden = $state(false);
   let tracks = $state<MpvTrack[]>([]);
   let seekTarget = $state<number | null>(null);
@@ -308,6 +312,20 @@
     }
   };
   const room = new RoomSession({ port: playbackPort });
+  const social = new SocialSession({ call: callBackend, channel: createRoomChannel });
+  const together = new WatchTogether({
+    room, social,
+    quality: () => preferredQuality,
+    loadShow: releases.loadShow,
+    playbackGeneration: () => episodeRequests.current,
+    follow: library.followShared,
+    showPlayer: () => changeActiveView('player'),
+    adopt: () => {
+      if (playingEpisode && current) room.adopt(playingEpisode, localPlayback, playback.speed);
+    }
+  });
+  setTogether(together);
+  let roomPanelOpen = $derived(together.panel !== null);
 
   const trailerController = new TrailerPlayerController<TrailerSessionContext>(
     {
@@ -464,7 +482,7 @@
     preferredSubtitleLanguage = settings.preferredSubtitleLanguage;
     if (isTauri()) void getCurrentWindow().show().catch(() => undefined);
     documentHidden = document.hidden;
-    void room.leave();
+    void room.leave().then(() => together.init());
     startAppUpdate();
     void callBackend('runtime_info')
       .then((nextRuntime) => (runtime = nextRuntime))
@@ -498,6 +516,7 @@
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       const target = event.target;
       const shortcut = resolvePlayerShortcut(
         {
@@ -526,6 +545,7 @@
       window.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       if (playerUiTimer !== null) clearTimeout(playerUiTimer);
+      together.dispose();
       room.dispose();
       mpv.dispose();
       trailerController.dispose();
@@ -589,7 +609,25 @@
   });
 
   $effect(() => {
-    if (room.closeReason) roomPanelOpen = true;
+    if (room.closeReason) {
+      untrack(() => together.reset());
+      together.panel = 'room';
+    }
+  });
+
+  $effect(() => {
+    room.roster;
+    room.roomState;
+    room.role;
+    room.invite;
+    social.friends;
+    untrack(() => together.syncRoom());
+  });
+
+  $effect(() => {
+    const active = activeView === 'player' && !documentHidden && !trailerPlayback &&
+      phase === 'ready' && !playback.paused && playingEpisode;
+    social.publish(social.name, active ? { title: active.title, episode: active.episode } : null);
   });
 
   $effect(() => {
@@ -680,7 +718,7 @@
   function runShortcut(shortcut: PlayerShortcut): void {
     const trailer = Boolean(trailerPlayback);
     const actions: Record<PlayerShortcut, () => unknown> = {
-      'close-room-panel': closeRoomPanel,
+      'close-room-panel': together.close,
       'close-queue': () => (queueOpen = false),
       'exit-fullscreen': () => toggleFullscreen(false),
       'close-trailer': closeTrailer,
@@ -1176,6 +1214,7 @@
       return;
     }
     lastResumeSave = { key, time, paused };
+    together.record(episode, time, duration);
     library.setResumePoint({ anilistId: episode.anilistId, slug: episode.slug }, episode.episode, time, duration);
   }
 
@@ -1196,13 +1235,13 @@
   async function requestEpisode(request: EpisodePlaybackRequest) {
     if (room.role === 'guest') {
       room.denyEpisode();
-      roomPanelOpen = true;
+      together.panel = 'room';
       return;
     }
     flushResumePoint();
-    const startAt = savedResumeTime(request);
+    const startAt = room.role === 'host' ? together.resume(request) ?? savedResumeTime(request) : savedResumeTime(request);
     if (room.role !== 'host') await startEpisode(request, startAt);
-    else if (!room.load(request, startAt)) roomPanelOpen = true;
+    else if (!room.load(request, startAt)) together.panel = 'room';
   }
 
   async function startEpisode(request: EpisodePlaybackRequest, startAt: number) {
@@ -1272,20 +1311,6 @@
 
   function consumeShowRequest() {
     requestedShowSlug = '';
-  }
-
-  async function hostRoom(name: string): Promise<void> {
-    if (!(await room.host(name))) return;
-    if (playingEpisode && current) room.adopt(playingEpisode, localPlayback, playback.speed);
-  }
-
-  async function joinRoom(invite: string, name: string): Promise<void> {
-    if (await room.join(invite, name)) await changeActiveView('player');
-  }
-
-  function closeRoomPanel(): void {
-    roomPanelOpen = false;
-    room.dismissNotice();
   }
 
   async function togglePlayback() {
@@ -1486,14 +1511,15 @@
   </div>
 {/snippet}
 
-<div class="grid h-screen min-h-0 grid-cols-[minmax(0,1fr)] overflow-hidden text-(--text) {immersiveMode ? 'grid-rows-[minmax(0,1fr)]' : 'grid-rows-[4rem_minmax(0,1fr)]'}">
+<div inert={roomPanelOpen} class="grid h-screen min-h-0 grid-cols-[minmax(0,1fr)] overflow-hidden text-(--text) {immersiveMode ? 'grid-rows-[minmax(0,1fr)]' : 'grid-rows-[4rem_minmax(0,1fr)]'}">
   {#if !immersiveMode}
   <AppNavigation
     {activeView}
     onNavigate={(view) => void changeActiveView(view)}
     roomActive={room.role !== 'solo'}
+    online={Boolean(social.code)}
     roomParticipants={room.roster.length}
-    onOpenRoom={() => (roomPanelOpen = true)}
+    onOpenRoom={() => (together.panel = room.role === 'solo' && social.code ? 'friends' : 'room')}
   />
   {/if}
 
@@ -1602,6 +1628,9 @@
           onpointerdown={revealPlayerUi}
           onpointerleave={concealPlayerUi}
         >
+          {#if room.role === 'host' || room.role === 'guest'}
+            <RoomOverlay hasVideo={Boolean(current)} />
+          {/if}
           {#if !current && phase === 'idle'}
             <div class="grid size-full place-items-center px-6 text-center text-white/42">
               <div>
@@ -1700,9 +1729,6 @@
               {/if}
 
               <div class="ml-auto flex shrink-0 items-center gap-2">
-                {#if room.role === 'host' || room.role === 'guest'}
-                  <RoomStatusPill count={room.roster.length} onOpen={() => (roomPanelOpen = true)} />
-                {/if}
                 <div class="flex h-7 items-center gap-2.5 rounded-full bg-white/10 px-3 text-[10px] font-medium text-white/62 backdrop-blur-sm" aria-label={phase === 'ready' ? `${torrentDownloaded ? 'Download complete' : `${livePeers} seeders, downloading at ${downloadSpeedLabel}`}, ${playingEpisode?.quality ? `${playingEpisode.quality}p` : 'automatic resolution'}, ${bitrateLabel}` : `${playingEpisode?.quality ? `${playingEpisode.quality}p` : 'automatic resolution'}, ${bitrateLabel}`}>
                   {#if phase === 'ready'}
                     {#if torrentDownloaded}
@@ -1903,7 +1929,9 @@
 </div>
 
 {#if roomPanelOpen}
-  <RoomPanel {room} onHost={hostRoom} onJoin={joinRoom} onClose={closeRoomPanel} />
+  <RoomPanel />
+{:else}
+  <SocialNotices />
 {/if}
 
 {#if updateStatus}

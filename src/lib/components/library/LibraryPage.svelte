@@ -305,6 +305,8 @@
   {@const playError = quickPlayError?.slug === entry.slug ? quickPlayError.message : ''}
   <AnimePosterCard
     title={entry.title}
+    slug={entry.slug}
+    anilistId={entry.anilistId}
     imageUrl={posterUrl(entry.imageUrl)}
     verdict={entry.discoveryVerdict}
     airingDay={entry.day}

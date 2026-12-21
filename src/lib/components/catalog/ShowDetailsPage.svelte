@@ -36,6 +36,8 @@
   import { Separator } from '$lib/components/ui/separator';
   import { Spinner } from '$lib/components/ui/spinner';
   import { Switch } from '$lib/components/ui/switch';
+  import SeriesMenu from '$lib/components/social/SeriesMenu.svelte';
+  import WatchingBadge from '$lib/components/social/WatchingBadge.svelte';
   import RevealImage from '$lib/components/shared/RevealImage.svelte';
   import ContextToolbar from '$lib/components/shared/ContextToolbar.svelte';
   import TasteIndicator from '$lib/components/catalog/TasteIndicator.svelte';
@@ -461,6 +463,7 @@
       </Alert>
     </div>
   {:else if detailsReady && details}
+  {@const series = { title: details.title, slug: details.slug || show.page, anilistId: details.metadata_id ?? show.anilist_id, imageUrl: details.image_url }}
   <section class="media-placeholder relative isolate min-h-[42rem] overflow-hidden lg:min-h-[52rem]" aria-label="Show introduction">
     {#if details.banner_image_url || details.image_url}
       <RevealImage
@@ -480,14 +483,14 @@
 
     <div class="mx-auto flex min-h-[42rem] max-w-7xl items-end px-6 pb-40 pt-36 lg:min-h-[52rem] lg:px-12 lg:pb-64">
       <div class="grid w-full items-end gap-7 md:grid-cols-[11rem_minmax(0,1fr)] lg:grid-cols-[13rem_minmax(0,1fr)]">
-        <div class="media-placeholder relative hidden aspect-[3/4] overflow-hidden rounded-lg border border-white/15 shadow-2xl shadow-black/35 md:block">
+        <SeriesMenu {series} class="media-placeholder relative hidden aspect-[3/4] overflow-hidden rounded-lg border border-white/15 shadow-2xl shadow-black/35 md:block">
           {#if details.image_url}
             <RevealImage class="size-full object-cover" src={posterUrl(details.image_url)} alt="" loading="eager" fetchpriority="high" reveal={mediaRevealReady} />
           {:else}
             <span class="grid size-full place-items-center"><Film class="size-10 text-(--text)/25" /></span>
           {/if}
           <TasteIndicator verdict={discoveryVerdict} class="absolute bottom-3 right-3" />
-        </div>
+        </SeriesMenu>
         <div class="pb-2 drop-shadow-sm">
           {#if prequelRelations.length || sequelRelations.length}
             <div class="text-reveal mb-3 flex flex-wrap items-center gap-2" aria-label="Series order">
@@ -536,6 +539,7 @@
             {decodeEntities(details.title)}
           </h1>
           <div class:text-reveal={Boolean(details)} class="mt-5 flex flex-wrap gap-2" aria-label="Show tags and details">
+            <WatchingBadge {series} />
             {#each details?.genres?.slice(0, 4) ?? [] as genre (genre)}
               <Badge class="bg-blue-500/22 text-blue-100 ring-1 ring-inset ring-blue-300/20 backdrop-blur">{genre}</Badge>
             {/each}

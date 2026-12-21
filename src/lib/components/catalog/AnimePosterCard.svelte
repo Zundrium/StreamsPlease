@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { Film } from '@lucide/svelte';
+  import SeriesMenu from '$lib/components/social/SeriesMenu.svelte';
+  import WatchingBadge from '$lib/components/social/WatchingBadge.svelte';
   import { Badge } from '$lib/components/ui/badge';
   import RevealImage from '$lib/components/shared/RevealImage.svelte';
   import TasteIndicator from '$lib/components/catalog/TasteIndicator.svelte';
@@ -9,6 +11,8 @@
 
   let {
     title,
+    slug,
+    anilistId,
     imageUrl = '',
     verdict,
     bottomLeft = '',
@@ -24,6 +28,8 @@
     footer
   }: {
     title: string;
+    slug: string;
+    anilistId?: number;
     imageUrl?: string;
     verdict?: DiscoveryVerdict;
     bottomLeft?: string;
@@ -38,6 +44,8 @@
     posterOverlay?: Snippet;
     footer?: Snippet;
   } = $props();
+
+  let series = $derived({ title, slug, anilistId, imageUrl });
 
   const rankMetals = [
     { fill: '#e9b730, #c98a06 55%, #7d5200', tint: '245 180 30' },
@@ -54,6 +62,7 @@
   );
 </script>
 
+<SeriesMenu {series}>
 <article class="group relative min-w-0">
   {#if onOpen}
     <button
@@ -72,13 +81,12 @@
         src={imageUrl}
         alt=""
         loading="lazy"
-        class="size-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
+        class="peer size-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
       />
-    {:else}
-      <span class="grid size-full place-items-center">
-        <Film class="size-8 text-(--text)/22" />
-      </span>
     {/if}
+    <span class="absolute inset-0 grid place-items-center peer-data-[image-state=ready]:hidden">
+      <Film class="size-8 text-(--text)/22" />
+    </span>
 
     <span class="absolute inset-x-0 bottom-0 {posterOverlay ? 'h-40' : 'h-24'} bg-gradient-to-t from-black/90 to-transparent"></span>
 
@@ -141,9 +149,12 @@
     {/if}
   </div>
 
-  <h2 class="pointer-events-none relative z-10 line-clamp-2 mt-3 h-10 text-sm font-medium leading-5 lg:h-12 lg:text-base lg:leading-6">
-    {title}
-  </h2>
+  <div class="mt-3 min-h-10 lg:min-h-12">
+    <h2 class="pointer-events-none relative z-10 line-clamp-2 text-sm font-medium leading-5 lg:text-base lg:leading-6">
+      {title}
+    </h2>
+    <WatchingBadge {series} />
+  </div>
 
   {#if footer}
     <div class="relative z-10 mt-2">
@@ -151,6 +162,7 @@
     </div>
   {/if}
 </article>
+</SeriesMenu>
 
 <style>
   .card-open-button:focus-visible ~ .poster-frame {

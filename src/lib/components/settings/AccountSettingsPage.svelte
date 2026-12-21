@@ -1,6 +1,7 @@
 <script lang="ts">
   import { AlertCircle, Check, ChevronDown, ChevronUp, Database, Download, Languages, MonitorCog, Upload, UserRound } from '@lucide/svelte';
   import ContextToolbar from '$lib/components/shared/ContextToolbar.svelte';
+  import ProfileSettings from '$lib/components/social/ProfileSettings.svelte';
   import SeedingSettingsPanel from '$lib/components/settings/SeedingSettingsPanel.svelte';
   import TorrentProviderSettings from '$lib/components/settings/TorrentProviderSettings.svelte';
   import { Tabs, TabsContent, TabsList, TabsTrigger } from '$lib/components/ui/tabs';
@@ -179,6 +180,7 @@
     </TabsContent>
 
     <TabsContent value="preferences">
+    <ProfileSettings />
     <section class="grid gap-8 md:grid-cols-[14rem_minmax(0,1fr)]" aria-labelledby="quality-title">
       <div class="text-reveal">
         <span class="mb-3 grid size-9 place-items-center rounded-full bg-(--text)/6 text-(--text)/55"><MonitorCog class="size-4" /></span>

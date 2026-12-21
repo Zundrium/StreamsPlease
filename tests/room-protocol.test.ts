@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { PREVIEW_PEOPLE, previewInvite } from '../src/lib/backend/preview-social.ts';
 import {
   MAX_ROOM_MAGNET_BYTES,
   cleanDisplayName,
@@ -46,7 +47,7 @@ test('room events are narrowed by type and reject unknown types and extra fields
     { type: 'peerLeft', id: 1, reason: 'lost' },
     { type: 'peerStatus', id: 1, status: { epoch: 1, phase: 'loading', progress: 0.5 } },
     { type: 'peerPing', id: 1, pingId: 3, sentAt: 10 },
-    { type: 'inviteChanged', invite: 'sproom1:abc@relay.example' },
+    { type: 'inviteChanged', invite: previewInvite(PREVIEW_PEOPLE.host) },
     { type: 'state', state: roomState() },
     { type: 'roster', participants: [participant] },
     { type: 'pong', pingId: 3, sentAt: 10, hostTime: 20 },
@@ -58,6 +59,7 @@ test('room events are narrowed by type and reject unknown types and extra fields
     assert.deepEqual(parseRoomEvent(event), event, event.type);
     assert.equal(parseRoomEvent({ ...event, extra: 1 }), null, `${event.type} with an extra field`);
   }
+  assert.equal(parseRoomEvent({ type: 'inviteChanged', invite: 'sproom2:abc@relay' }), null);
   assert.equal(parseRoomEvent({ type: 'chat', text: 'hi' }), null);
   assert.equal(parseRoomEvent({ id: 1, name: 'Alice' }), null);
   assert.equal(parseRoomEvent(null), null);

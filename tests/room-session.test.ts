@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { PREVIEW_PEOPLE, previewInvite } from '../src/lib/backend/preview-social.ts';
 import type { Participant, RoomEvent } from '../src/lib/room/protocol.ts';
 import { RoomSession } from '../src/lib/room/session.svelte.ts';
 import type { RoomSessionTransport } from '../src/lib/room/session.svelte.ts';
 import type { RoomHostResult, RoomJoinResult } from '../src/lib/types.ts';
 import { FakePlayer, FakeTime, FakeTransport, localPlayback, media, roomState, settle } from './room-fakes.ts';
 
-const INVITE = 'sproom1:abc@relay';
+const INVITE = previewInvite(PREVIEW_PEOPLE.host);
 const HOST: Participant = { id: 0, name: 'Host', host: true, phase: 'ready', progress: null, blocking: false };
 
 function deferred<T>() {

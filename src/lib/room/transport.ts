@@ -58,7 +58,7 @@ export class BackendRoomTransport implements RoomTransport {
   }
 }
 
-function createRoomChannel(): RoomChannel {
+export function createRoomChannel(): RoomChannel {
   return isTauri() ? new Channel<unknown>() : { onmessage: () => undefined };
 }
 

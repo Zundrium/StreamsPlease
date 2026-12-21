@@ -9,7 +9,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::torrent::{magnet_info_hash, validate_magnet};
 
-pub const ALPN: &[u8] = b"streamsplease/room/1";
+pub const ALPN: &[u8] = b"streamsplease/room/2";
 pub const MAX_FRAME_BYTES: usize = 16 * 1024;
 pub const MAX_PARTICIPANTS: usize = 8;
 pub const MAX_NAME_CHARS: usize = 24;
@@ -118,6 +118,8 @@ pub struct GuestStatus {
 pub struct Participant {
     pub id: u32,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub friend_code: Option<String>,
     pub host: bool,
     pub phase: ParticipantPhase,
     pub progress: Option<f64>,
@@ -171,7 +173,6 @@ pub enum Route {
     deny_unknown_fields
 )]
 pub enum GuestMessage {
-    Hello { name: String },
     Status { status: GuestStatus },
     Ping { ping_id: u64, sent_at: f64 },
     Bye {},
@@ -180,7 +181,7 @@ pub enum GuestMessage {
 impl GuestMessage {
     pub fn validate(&self) -> Result<(), String> {
         match self {
-            Self::Hello { .. } | Self::Bye {} => Ok(()),
+            Self::Bye {} => Ok(()),
             Self::Status { status } => validate_status(status),
             Self::Ping { ping_id, sent_at } => {
                 validate_count(*ping_id)?;
@@ -291,6 +292,8 @@ pub enum RoomEvent {
     PeerJoined {
         id: u32,
         name: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        friend_code: Option<String>,
     },
     PeerLeft {
         id: u32,
@@ -331,11 +334,16 @@ pub enum RoomEvent {
     },
 }
 
+fn unsafe_character(character: char) -> bool {
+    character.is_control()
+        || matches!(character, '\u{feff}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 pub fn clean_name(input: &str) -> String {
     let spaced: String = input
         .chars()
         .map(|character| {
-            if character.is_control() || character == '\u{feff}' {
+            if unsafe_character(character) {
                 ' '
             } else {
                 character
@@ -350,12 +358,12 @@ pub fn clean_name(input: &str) -> String {
     }
 }
 
-fn is_clean_name(name: &str) -> bool {
+pub(super) fn is_clean_name(name: &str) -> bool {
     clean_name(name) == name
 }
 
-fn is_text(value: &str, max_units: usize) -> bool {
-    value.encode_utf16().count() <= max_units && !value.chars().any(char::is_control)
+pub(super) fn is_text(value: &str, max_units: usize) -> bool {
+    value.encode_utf16().count() <= max_units && !value.chars().any(unsafe_character)
 }
 
 fn is_image_url(value: &str) -> bool {
@@ -453,11 +461,15 @@ pub fn validate_status(status: &GuestStatus) -> Result<(), String> {
 
 pub fn validate_participants(participants: &[Participant]) -> Result<(), String> {
     let mut ids = HashSet::new();
+    let mut devices = HashSet::new();
     let valid = participants.len() <= MAX_PARTICIPANTS
         && participants.iter().all(|participant| {
             ids.insert(participant.id)
                 && participant.host == (participant.id == 0)
                 && is_clean_name(&participant.name)
+                && participant.friend_code.as_ref().is_none_or(|code| {
+                    super::invite::parse_friend(code).is_ok_and(|addr| devices.insert(addr.id))
+                })
                 && validate_progress(participant.progress).is_ok()
         });
     if valid {
@@ -600,6 +612,7 @@ pub mod tests {
         Participant {
             id,
             name: name.into(),
+            friend_code: None,
             host: id == 0,
             phase: ParticipantPhase::Ready,
             progress: None,

@@ -25,6 +25,8 @@
   import SeasonNavigator from '$lib/components/catalog/SeasonNavigator.svelte';
   import ContextToolbar from '$lib/components/shared/ContextToolbar.svelte';
   import RevealFrame from '$lib/components/shared/RevealFrame.svelte';
+  import SeriesMenu from '$lib/components/social/SeriesMenu.svelte';
+  import WatchingBadge from '$lib/components/social/WatchingBadge.svelte';
   import RevealImage from '$lib/components/shared/RevealImage.svelte';
   import { isTauri } from '$lib/backend';
   import {
@@ -687,6 +689,7 @@
       <article class="flex flex-1 flex-col py-3 lg:py-5" aria-busy={candidateTransitioning}>
         <div class="grid">
           {#key presentedCandidateKey}
+            {@const series = { title: details.title, slug: details.slug || presentedCandidate.show.page, anilistId: presentedCandidate.anime.id, imageUrl: details.image_url }}
             {@const titleId = `discovery-title-${presentedCandidate.anime.id}`}
             <header
               class="col-start-1 row-start-1 flex items-start gap-4"
@@ -694,13 +697,13 @@
               in:receiveCandidate={{ key: 'candidate-header' }}
               out:sendCandidate={{ key: 'candidate-header' }}
             >
-              <div class="media-placeholder aspect-[3/4] w-14 shrink-0 overflow-hidden rounded-lg sm:w-16">
+              <SeriesMenu {series} compact class="media-placeholder aspect-[3/4] w-14 shrink-0 overflow-hidden rounded-lg sm:w-16">
                 {#if details.image_url}
                   <RevealImage class="size-full object-cover" src={posterUrl(details.image_url)} alt="" loading="eager" fetchpriority="high" reveal={mediaRevealReady} />
                 {:else}
                   <span class="grid size-full place-items-center"><Film class="size-5 text-(--text)/20" /></span>
                 {/if}
-              </div>
+              </SeriesMenu>
               <div class="min-w-0 flex-1 pt-0.5">
                 <div class="flex items-start gap-4">
                   <h2 id={titleId} class="min-w-0 flex-1 text-3xl font-semibold leading-[1.02] tracking-[-0.055em] lg:text-4xl">{decodeEntities(details.title)}</h2>
@@ -715,6 +718,7 @@
                   </label>
                 </div>
                 <div class="mt-3 flex flex-wrap gap-2" aria-label="Show tags and details">
+                  <WatchingBadge {series} />
                   {#each details.genres?.slice(0, 4) ?? [] as genre (genre)}
                     <Badge class="bg-blue-500/12 text-blue-600 ring-1 ring-inset ring-blue-500/15 dark:text-blue-300">{genre}</Badge>
                   {/each}

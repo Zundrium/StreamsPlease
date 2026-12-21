@@ -1,5 +1,8 @@
+import { PREVIEW_PEOPLE, previewInvite } from '$lib/backend/preview-social';
+import type { Friend } from '$lib/types';
 import { localNow } from '$lib/room/clock';
-import { INVITE_PREFIX, READY_SETTLE_MS, START_LEAD_MS, cleanDisplayName } from '$lib/room/protocol';
+import { friendCodeFromInvite } from '$lib/social/codes';
+import { READY_SETTLE_MS, START_LEAD_MS, cleanDisplayName } from '$lib/room/protocol';
 import type {
   GuestStatus,
   Participant,
@@ -13,8 +16,7 @@ import type {
 } from '$lib/room/protocol';
 import type { RoomHostResult, RoomJoinResult } from '$lib/types';
 
-const PREVIEW_INVITE = `${INVITE_PREFIX}preview-room@euc1-1.relay.n0.iroh.link`;
-const PREVIEW_HOST_NAME = 'Preview host';
+const PREVIEW_INVITE = previewInvite(PREVIEW_PEOPLE.self);
 const SELF_ID = 1;
 const LOADING_STEPS = [0.2, 0.6, 0.9];
 const PLAY_FOR_MS = 20_000;
@@ -25,6 +27,7 @@ const LOOP_AFTER_SECONDS = 600;
 type PreviewGuest = {
   id: number;
   name: string;
+  friendCode: string;
   route: RoomRoute;
   joinsAfterMs: number;
   loadStepMs: number;
@@ -32,8 +35,8 @@ type PreviewGuest = {
 };
 
 const PREVIEW_GUESTS: PreviewGuest[] = [
-  { id: 1, name: 'Alice', route: 'direct', joinsAfterMs: 600, loadStepMs: 400, seekStepMs: 400 },
-  { id: 2, name: 'Mika', route: 'relay', joinsAfterMs: 1_400, loadStepMs: 2_500, seekStepMs: 700 }
+  { id: 1, name: 'Alice', friendCode: PREVIEW_PEOPLE.alice.code, route: 'direct', joinsAfterMs: 600, loadStepMs: 400, seekStepMs: 400 },
+  { id: 2, name: 'Mika', friendCode: PREVIEW_PEOPLE.mika.code, route: 'relay', joinsAfterMs: 1_400, loadStepMs: 2_500, seekStepMs: 700 }
 ];
 
 type Role = 'solo' | 'host' | 'guest';
@@ -53,6 +56,9 @@ export class PreviewRoom {
   private guests = new Map<number, PreviewGuest>();
   private state: RoomState | null = null;
   private selfName = '';
+  private invited = false;
+  private nextGuest = 3;
+  private hostFriend = PREVIEW_PEOPLE.host;
   private selfStatus: GuestStatus | null = null;
 
   constructor(media: RoomMedia, now: () => number = localNow, setTimer: SetTimer = defaultSetTimer) {
@@ -63,14 +69,23 @@ export class PreviewRoom {
 
   host({ onEvent }: { name: string; onEvent: RoomChannel }): RoomHostResult {
     this.reset('host', onEvent);
-    for (const guest of PREVIEW_GUESTS) this.later(guest.joinsAfterMs, () => this.guestJoins(guest));
+    for (const guest of PREVIEW_GUESTS) this.later(guest.joinsAfterMs, () => { if (!this.invited) this.guestJoins(guest); });
     return { invite: PREVIEW_INVITE };
   }
 
+  inviteFriend(person: Friend): void {
+    if (this.role !== 'host') throw new Error('Only the host can invite friends.');
+    this.invited = true;
+    if ([...this.guests.values()].some((guest) => guest.friendCode === person.code)) return;
+    const guest = { ...PREVIEW_GUESTS[0], id: this.nextGuest++, name: person.name, friendCode: person.code };
+    this.later(550, () => this.guestJoins(guest));
+  }
+
   join({ invite, name, onEvent }: { invite: string; name: string; onEvent: RoomChannel }): RoomJoinResult {
-    if (!invite.trim().startsWith(INVITE_PREFIX)) throw new Error('This is not a StreamsPlease invite code.');
+    if (!friendCodeFromInvite(invite.trim())) throw new Error('This is not a StreamsPlease invite code.');
     this.reset('guest', onEvent);
     this.selfName = cleanDisplayName(name);
+    this.hostFriend = invite === previewInvite(PREVIEW_PEOPLE.alice) ? PREVIEW_PEOPLE.alice : PREVIEW_PEOPLE.host;
     this.state = {
       seq: 1,
       epoch: 1,
@@ -85,7 +100,7 @@ export class PreviewRoom {
     this.emit({ type: 'route', id: 0, route: 'direct' });
     this.emit({ type: 'state', state: this.state });
     this.emitRoster();
-    return { selfId: SELF_ID, hostName: PREVIEW_HOST_NAME };
+    return { selfId: SELF_ID, hostName: this.hostFriend.name };
   }
 
   send({ message }: { message: RoomOutbound }): void {
@@ -111,6 +126,7 @@ export class PreviewRoom {
   private reset(role: Role, channel: RoomChannel | null): void {
     for (const cancel of this.timers) cancel();
     this.timers.clear();
+    this.invited = false;
     this.role = role;
     this.channel = channel;
     this.guests = new Map();
@@ -143,7 +159,7 @@ export class PreviewRoom {
 
   private guestJoins(guest: PreviewGuest): void {
     this.guests.set(guest.id, guest);
-    this.emit({ type: 'peerJoined', id: guest.id, name: guest.name });
+    this.emit({ type: 'peerJoined', id: guest.id, name: guest.name, friendCode: guest.friendCode });
     this.emit({ type: 'route', id: guest.id, route: guest.route });
     if (this.state) this.guestLoads(guest, this.state, guest.loadStepMs);
   }
@@ -186,7 +202,8 @@ export class PreviewRoom {
   private emitRoster(): void {
     const host: Participant = {
       id: 0,
-      name: PREVIEW_HOST_NAME,
+      name: this.hostFriend.name,
+      friendCode: this.hostFriend.code,
       host: true,
       phase: 'ready',
       progress: null,
@@ -196,6 +213,7 @@ export class PreviewRoom {
     const self: Participant = {
       id: SELF_ID,
       name: this.selfName,
+      friendCode: PREVIEW_PEOPLE.self.code,
       host: false,
       phase,
       progress: this.selfStatus?.progress ?? null,

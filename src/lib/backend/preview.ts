@@ -1,5 +1,6 @@
 import { currentSeason } from '$lib/catalog/presentation';
 import { validCatalogRequest, type CatalogProvider, type CatalogRequest } from '$lib/catalog/providers';
+import { PreviewSocial } from '$lib/backend/preview-social';
 import { PreviewRoom } from '$lib/backend/preview-room';
 import { normalizeMyAnimeListClientId } from '$lib/settings';
 import type {
@@ -365,11 +366,13 @@ function previewSeedingOverview(): SeedingOverview {
   };
 }
 
+const previewSocial = new PreviewSocial();
 const previewRoom = new PreviewRoom({
   magnet: SINTEL_MAGNET,
   title: 'Grand Blue S3',
   episode: '03',
   slug: 'grand-blue-s3',
+  anilistId: previewId('grand-blue-s3'),
   imageUrl: '/wp-content/uploads/2026/07/158194.jpg',
   quality: '1080'
 });
@@ -495,12 +498,28 @@ const previewHandlers: PreviewHandlers = {
     ),
   export_library_file: () => false,
   import_library_file: () => null,
-  room_host: (args) => previewRoom.host(args),
-  room_join: (args) => previewRoom.join(args),
+  social_profile: ({ onEvent }) => previewSocial.init(onEvent),
+  social_update: () => undefined,
+  social_online: () => previewSocial.online(),
+  social_contact: ({ code, action }) => previewSocial.contact(code, action, (person) => previewRoom.inviteFriend(person)),
+  social_answer: ({ id, accepted }) => previewSocial.answer(id, accepted),
+  social_remove: ({ code }) => previewSocial.remove(code),
+  room_host: (args) => {
+    previewSocial.setActive(true);
+    return previewRoom.host(args);
+  },
+  room_join: (args) => {
+    const result = previewRoom.join(args);
+    previewSocial.setActive(true);
+    return result;
+  },
   room_send: (args) => previewRoom.send(args),
   room_remove: (args) => previewRoom.remove(args),
   room_lock: (args) => previewRoom.lock(args),
-  room_leave: () => previewRoom.leave()
+  room_leave: () => {
+    previewSocial.setActive(false);
+    previewRoom.leave();
+  }
 };
 
 export async function callPreviewBackend<K extends BackendCommand>(

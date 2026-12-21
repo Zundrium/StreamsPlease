@@ -4,6 +4,7 @@ import { errorMessage } from '$lib/errors';
 import { localNow } from '$lib/room/clock';
 import { GuestController } from '$lib/room/guest-controller';
 import { HostController } from '$lib/room/host-controller';
+import { friendCodeFromInvite } from '$lib/social/codes';
 import { roomMediaFrom } from '$lib/room/protocol';
 import type {
   Participant,
@@ -80,6 +81,10 @@ export class RoomSession {
     );
   }
 
+  get generation(): number {
+    return this.attempts.current;
+  }
+
   get waitingLabel(): string {
     const self = this.role === 'host' ? 0 : this.selfId;
     const [first, ...others] = this.roster.filter((participant) => participant.blocking);
@@ -99,8 +104,10 @@ export class RoomSession {
     try {
       const { invite } = await this.transport.host(name);
       if (!this.attempts.isCurrent(attempt)) return false;
+      const friendCode = friendCodeFromInvite(invite);
+      if (!friendCode) throw new Error('The host returned an invalid room code.');
       this.invite = invite;
-      this.hostController = new HostController({ ...this.controllerOptions(), name });
+      this.hostController = new HostController({ ...this.controllerOptions(), name, friendCode });
       this.enter('host');
       return this.role === 'host';
     } catch (reason) {
@@ -235,6 +242,7 @@ export class RoomSession {
   private fail(attempt: number, reason: unknown): false {
     if (this.attempts.isCurrent(attempt)) {
       this.exit();
+      void this.transport.leave().catch(() => undefined);
       this.error = errorMessage(reason);
     }
     return false;

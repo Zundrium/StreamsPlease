@@ -15,7 +15,17 @@ SvelteKit UI + Lily components (Tauri WebView)
 
 The stream server binds exclusively to `127.0.0.1`, selects a random available port on every launch, and exposes read-only routes only. Mutations are handled through protected Tauri commands.
 
-The room endpoint is the one listener that other machines can reach. It exists only while a room is open, serves only the room protocol, and carries small control messages: room state, roster, status, and clock pings. Media never crosses it. The sync logic is framework-free TypeScript in `src/lib/room/`; the Rust side in `src-tauri/src/room/` transports and validates messages and tracks membership.
+The room endpoint is the only listener reachable from another machine. It serves the room ALPN and carries control messages. Each participant gets the video independently through librqbit. Playback stays in the existing in-process libmpv renderer.
+
+## Friends and rooms
+
+- The app starts offline. Loading the friends profile opens no network endpoint. **Go online** hosts a private friends room. Hosting or joining a watch room replaces it. The app closes the endpoint when leaving, going offline, or shutting down.
+- Rust stores the device’s persistent iroh key and up to 128 accepted contacts in `friends-v1.bin` under the app’s local data directory, protected for the current Windows user. The WebView receives the public ID and contacts. Existing room display names carry over. New profiles use a generated name.
+- A `spfriend1:` code contains the public device ID and an allowlisted iroh relay address. A `sproom2:` code adds a random room ticket. Room protocol v2 distinguishes the guest handshake from friend requests, status checks, and invitations. The endpoint verifies the sending device against its authenticated iroh connection. Neither code contains an IP address.
+- A host sends a targeted ticket only after the invited friend accepts. The ticket is bound to the recipient’s device. An accepted friend can retrieve it again while the room allows joins. Removing the guest or the friend revokes the ticket. An independently shared room code remains valid for the life of the room, subject to the room lock and participant limit.
+- While Friends or the poster picker is open, the app checks availability directly with saved friends. Only confirmed friends can request activity. The opt-in payload contains a title and episode. Incoming prompts have bounded concurrency, rate limits and a 90-second timeout. There is no presence service or offline queue.
+- Shared bookmarks live in validated, per-profile local storage. A bookmark keys the series by AniList ID with a provider slug fallback, and the group by its sorted set of friend IDs. The library stores the usual show entry and personal progress. Library exports omit social data.
+- The host waits for both acceptance and the matching roster entry before starting a poster invitation. A room change, newer media selection or replacement playback invalidates a pending start. Room synchronization still uses the host controller, readiness gate and player reconciler.
 
 ## Source organization
 
@@ -31,8 +41,9 @@ The room endpoint is the one listener that other machines can reach. It exists o
 - `src/lib/torrent/seeding.ts`: seeding overview normalization and display helpers.
 - `src/lib/player/`: framework-free playback building blocks: `MpvClient` (the only place that talks to libmpv, with format-fixed property methods), `StreamLifecycle` (stream attempts, retries, and buffering watchdog), episode stream opening, seek coalescing, next-episode planning, keyboard shortcuts, and viewport math.
 - `src/lib/room/`: watch-together sync: protocol types and guards, host-clock estimate, readiness, the reconciler, host and guest controllers, the backend transport, and the reactive `RoomSession`.
-- `src/lib/components/room/`: room panel, roster, and status pill.
-- `src/lib/backend/preview-room.ts`: simulated room for the browser preview.
+- `src/lib/social/` contains the friend and activity guards, local bookmarks, social session and invitation coordination.
+- `src/lib/components/room/` and `src/lib/components/social/` contain the room panel, player overlay, friends list, poster menu, badges, picker, and popups.
+- `src/lib/backend/preview-room.ts` and `src/lib/backend/preview-social.ts` simulate the room and friends in browser preview. Open Friends and go online with `?social=request` or `?social=invite` for incoming prompts. Use `?social=empty`, `?social=decline` or `?social=offline` to exercise fallback states.
 - `src/lib/async/`: reusable generation tokens, serial queue, polling, and operation tracking primitives.
 - `src/lib/library-store.svelte.ts`: reactive library state with injectable persistence.
 - `src/lib/backend/commands.ts`: the typed Tauri command contract shared by `src/lib/backend.ts` (desktop invocation) and `src/lib/backend/preview.ts` (deterministic preview fixtures).
@@ -40,7 +51,7 @@ The room endpoint is the one listener that other machines can reach. It exists o
 - `src-tauri/src/catalog/http.rs`: shared provider HTTP layer with rate limiting, cooldowns, response caching, and bounded body reads.
 - `src-tauri/src/torrent.rs` and `src-tauri/src/torrent/episode.rs`: persistent librqbit session, loopback stream server, torrent commands and episode selection.
 - `src-tauri/src/seeding.rs`: seeding ledger, ratio policy, 10 GB cache eviction, and seeding commands.
-- `src-tauri/src/room/`: iroh endpoint, invite codes, admission, framing, message validation, rate limits, and room commands.
+- `src-tauri/src/room/` implements the iroh endpoint, protected device identity, friend and room commands, admission, framing, validation and rate limits.
 - `src-tauri/src/runtime.rs`: bundled libmpv/trailer runtime discovery.
 - `src-tauri/src/library_file.rs`: validated library backup import/export.
 - `src-tauri/src/lib.rs`: plugin setup and command registration.

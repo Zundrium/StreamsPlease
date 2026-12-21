@@ -55,25 +55,39 @@ Select a trailer from Discovery, Library, or SubsPlease details to open it in St
 
 ## Watch together
 
-The **Watch together** button sits in the header next to Account settings.
+Open **Watch together** next to Account settings in the header. On smaller windows, look for the two-person icon.
 
-1. The host enters a display name and selects **Host a room**, then copies the invite code and sends it to the guests.
-2. A guest enters a display name, pastes the code, and selects **Join**. Joining switches to the Player view.
-3. The host starts any episode. Every participant downloads it over BitTorrent with the host's magnet link and loads it paused. The room starts when everyone is ready.
-4. The host controls play, pause, seeking, speed, the next episode, and **Stop for everyone**. Guests keep their own volume, audio and subtitle tracks, theater, and full-screen controls; their playback controls are locked.
-5. The room pauses while a participant is loading or stalls, and shows who it is waiting for. The host can select **Play anyway**.
-6. A guest who leaves the Player view, opens a trailer, or hides the window is away and does not hold the room; returning resyncs. When the host does the same, the room pauses.
-7. The host can remove a guest and lock the room against new guests. A removed guest can rejoin unless the room is locked. **End room** or closing the app releases the guests, who keep the episode loaded and paused.
+### Add a friend
 
-Privacy:
+1. Open **Account settings → Preferences → Friends & profile** to change your generated username. The same name appears in rooms and on friend requests. Changing it keeps your identity and contacts.
+2. Both people open **Watch together → Friends → Go online**. This opens a private friends room for this session. The green dot in the header means you can receive invites while browsing or watching.
+3. Choose **Copy friend code** and share it with the other person. They paste it under **Add by friend code** and choose **Send request**. If the field is hidden, select **Add friend** first.
+4. Check the name and ID on the request, then accept or decline. Names can be identical. You can also right-click a participant in the room panel or player and choose **Add friend**.
 
-- The host chooses what plays. Guests download it over BitTorrent and seed it like any other episode.
-- The host and each guest can see each other's IP address. Guests connect only to the host, but all participants are in the same BitTorrent swarm.
-- Connections are end-to-end encrypted with a key pair that is random per room and never stored. The invite code contains no IP address and stops working when the room ends.
-- The first contact goes through a public [iroh](https://www.iroh.computer/) relay operated by number 0, which sees IP addresses and endpoint IDs but not content. The connection then becomes direct when the networks allow it.
-- Nothing is published to DNS, no router port is mapped, and no metrics are sent.
+Your contacts stay on this device. Both people need to be connected at the same time. Requests and invitations expire after 90 seconds. There is no offline inbox. Choose **Go offline** to close the friends room. Hosting or joining a watch room also makes you available until you leave, end the room, or close the app.
 
-The **Legal Sintel demo** button enters a Creative Commons/open movie torrent so you can test the flow without commercial content.
+### Choose an episode
+
+- Right-click a series poster and choose **Watch together**, or use the people button on the poster. Select one or more friends, choose an episode, then send the invite. Your friend sees the title, episode, and **Accept & join** or **Decline**. Playback starts once an invited friend joins and the room is ready.
+- The **Watching with** badge opens the saved group. Each group has a local bookmark, so watching ahead on your own leaves the group’s place intact. Select another combination of friends to save a different group for the same series. **Save badge** adds a personal reminder without sending an invite. **Remove badge** removes that group’s reminder and shared bookmark.
+- **Friends → Invite** invites a friend to the current room or opens a room with your current episode. If you have already accepted an invitation and left, go online and choose **Rejoin** while the host still has the room open and unlocked.
+- To invite someone without adding a friend, open **Room → Host a room** and copy the invite code. The guest pastes it under **Join with a code**. Everyone needs the same room protocol version. Older `sproom1:` codes are incompatible with this release.
+
+### During playback
+
+The small overlay shows a crown next to the host, your own name and everyone’s status. Collapse it with the arrow or select the participant count to open room controls. The host chooses the episode, play, pause, seek, speed, and **Stop for everyone**. Each guest controls their own volume, audio and subtitle tracks, theater mode, and full screen.
+
+The room waits for people who are loading or buffering. The host can select **Play anyway**. A guest who leaves Player, opens a trailer, or hides the window goes away and resyncs on return. The room pauses when the host does the same.
+
+Removing a guest revokes their personal rejoin code. A shared room code can still admit them, so use **Lock room** to prevent new joins. **End room** or closing the host app leaves guests with their episode loaded and paused.
+
+### Privacy
+
+- **Share what I’m watching** is off by default. Turn it on in **Friends & profile** to show friends your current series and episode while the player is visible and playing. The app keeps your library and viewing history private. Sending an episode invitation shares the chosen title and episode independently of this setting.
+- Friend codes start with `spfriend1:`. They identify your device across sessions. Other room participants receive your name and friend code so they can send a request. Knowing a friend code alone does not grant room access. A room invite starts with `sproom2:` and expires when the host ends that room.
+- Removing a friend deletes their local contact, associated groups and personal rejoin permission. It does not remove a guest already in the room. Use the room controls to remove a guest.
+- StreamsPlease protects the device key and friend list with your Windows account. Library exports exclude the device key, contacts and group bookmarks. There is no StreamsPlease account or central friends directory.
+- First contact uses a public [iroh](https://www.iroh.computer/) relay. Connections are encrypted and can become direct. The relay can see endpoint IDs and IP addresses. People you connect with can see your IP address. Each guest downloads and seeds the host’s chosen episode over BitTorrent. No video or local file paths travel through the room.
 
 ## Known limitations
 
@@ -84,7 +98,7 @@ The **Legal Sintel demo** button enters a Creative Commons/open movie torrent so
 - The bundled libmpv integration is currently tested most thoroughly on Windows x86-64; macOS and Linux builds need platform-specific libmpv libraries.
 - In this initial version, the UI manages one active episode at a time; the Rust engine can manage multiple torrents.
 - **Seeding & cache** manages each torrent as a unit. Removing a season pack clears all episodes cached under its info hash. The download directory and cache limit are fixed.
-- StreamsPlease does not open an inbound BitTorrent peer port, so seeding only reaches peers it connects to itself. The watch-together room endpoint is separate and exists only while a room is open.
-- Watch together has been checked with two instances on one machine. Its sync between two machines on different networks and its behavior behind a firewall have not been verified yet.
+- StreamsPlease does not open an inbound BitTorrent peer port, so seeding only reaches peers it connects to itself. The watch-together endpoint is separate and exists only while a friends room or watch room is open.
+- Watch together has been tested with up to three instances on one Windows PC. Playback drift across different networks and connections through separate firewalls still need testing on two machines.
 - A room needs a reachable public iroh relay for the first contact, holds at most 8 participants, has no chat and no guest control, and plays the host's file and quality for everyone. The host and all guests need the same room protocol version. Only Windows is checked.
 - Tracker reach and startup speed depend on available peers and network or firewall settings.

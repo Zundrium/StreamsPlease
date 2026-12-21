@@ -1,3 +1,4 @@
+import { friendCodeFromInvite, friendId } from '$lib/social/codes';
 import { isRecord } from '$lib/catalog/guards';
 import { PLAYBACK_SPEEDS } from '$lib/player/playback-state';
 
@@ -29,8 +30,7 @@ export const MAX_PARTICIPANTS = 8;
 export const MAX_NAME_LENGTH = 24;
 export const MAX_ROOM_MAGNET_BYTES = 8_192;
 export const MAX_POSITION_SECONDS = 86_400;
-export const MAX_INVITE_LENGTH = 256;
-export const INVITE_PREFIX = 'sproom1:';
+export { INVITE_PREFIX, MAX_INVITE_LENGTH } from '$lib/social/codes';
 export const DEFAULT_GUEST_NAME = 'Guest';
 
 export type RoomMedia = {
@@ -62,6 +62,7 @@ export type GuestStatus = { epoch: number; phase: ParticipantPhase; progress: nu
 export type Participant = {
   id: number;
   name: string;
+  friendCode?: string;
   host: boolean;
   phase: ParticipantPhase;
   progress: number | null;
@@ -76,7 +77,7 @@ export type RoomLinkStatus = 'connected' | 'reconnecting';
 export type RoomRoute = 'direct' | 'relay';
 
 export type RoomEvent =
-  | { type: 'peerJoined'; id: number; name: string }
+  | { type: 'peerJoined'; id: number; name: string; friendCode?: string }
   | { type: 'peerLeft'; id: number; reason: PeerLeftReason }
   | { type: 'peerStatus'; id: number; status: GuestStatus }
   | { type: 'peerPing'; id: number; pingId: number; sentAt: number }
@@ -103,8 +104,8 @@ export type RoomChannel = { onmessage: (event: unknown) => void };
 
 export type SetTimer = (callback: () => void, ms: number) => () => void;
 
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/;
-const CONTROL_CHARACTERS_GLOBAL = /[\u0000-\u001f\u007f-\u009f]+/g;
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\ufeff\u202a-\u202e\u2066-\u2069]/;
+const CONTROL_CHARACTERS_GLOBAL = /[\u0000-\u001f\u007f-\u009f\ufeff\u202a-\u202e\u2066-\u2069]+/g;
 const MAGNET_INFO_HASH = /[?&]xt=urn:btih:(?:[0-9a-fA-F]{40}|[a-zA-Z2-7]{32})(?:&|$)/;
 const SLUG = /^[a-z0-9-]*$/;
 
@@ -172,7 +173,7 @@ function isMember<T extends string>(value: unknown, members: readonly T[]): valu
 }
 
 function isName(value: unknown): value is string {
-  return isText(value, MAX_NAME_LENGTH * 2, 1) && [...value].length <= MAX_NAME_LENGTH && value === value.trim();
+  return isText(value, MAX_NAME_LENGTH * 2, 1) && [...value].length <= MAX_NAME_LENGTH && value === cleanDisplayName(value);
 }
 
 export function isRoomMagnet(value: unknown): value is string {
@@ -264,11 +265,12 @@ export function parseGuestStatus(value: unknown): GuestStatus | null {
 function parseParticipant(value: unknown): Participant | null {
   if (
     !isRecord(value) ||
-    !hasExactKeys(value, ['id', 'name', 'host', 'phase', 'progress', 'blocking'])
+    !hasExactKeys(value, ['id', 'name', 'host', 'phase', 'progress', 'blocking'], ['friendCode'])
   ) {
     return null;
   }
-  const { id, name, host, phase, progress, blocking } = value;
+  const { id, name, host, phase, progress, blocking, friendCode } = value;
+  if (friendCode !== undefined && (typeof friendCode !== 'string' || !friendId(friendCode))) return null;
   if (
     !isCount(id) ||
     !isName(name) ||
@@ -280,7 +282,7 @@ function parseParticipant(value: unknown): Participant | null {
   ) {
     return null;
   }
-  return { id, name, host, phase, progress, blocking };
+  return { id, name, host, phase, progress, blocking, ...(friendCode ? { friendCode } : {}) };
 }
 
 export function parseParticipants(value: unknown): Participant[] | null {
@@ -288,7 +290,8 @@ export function parseParticipants(value: unknown): Participant[] | null {
   const participants: Participant[] = [];
   for (const item of value) {
     const participant = parseParticipant(item);
-    if (!participant || participants.some((other) => other.id === participant.id)) return null;
+    if (!participant || participants.some((other) => other.id === participant.id ||
+      (participant.friendCode && friendId(other.friendCode) === friendId(participant.friendCode)))) return null;
     participants.push(participant);
   }
   return participants;
@@ -299,9 +302,10 @@ export function parseRoomEvent(value: unknown): RoomEvent | null {
   const exact = (...keys: string[]) => hasExactKeys(value, ['type', ...keys]);
   switch (value.type) {
     case 'peerJoined': {
-      const { id, name } = value;
-      return exact('id', 'name') && isCount(id) && id > 0 && isName(name)
-        ? { type: 'peerJoined', id, name }
+      const { id, name, friendCode } = value;
+      if (friendCode !== undefined && (typeof friendCode !== 'string' || !friendId(friendCode))) return null;
+      return hasExactKeys(value, ['type', 'id', 'name'], ['friendCode']) && isCount(id) && id > 0 && isName(name)
+        ? { type: 'peerJoined', id, name, ...(friendCode ? { friendCode } : {}) }
         : null;
     }
     case 'peerLeft': {
@@ -325,7 +329,7 @@ export function parseRoomEvent(value: unknown): RoomEvent | null {
     }
     case 'inviteChanged': {
       const { invite } = value;
-      return exact('invite') && isText(invite, MAX_INVITE_LENGTH, INVITE_PREFIX.length + 1) && invite.startsWith(INVITE_PREFIX)
+      return exact('invite') && typeof invite === 'string' && friendCodeFromInvite(invite)
         ? { type: 'inviteChanged', invite }
         : null;
     }

@@ -1,0 +1,22 @@
+<script lang="ts">
+  import { Users } from '@lucide/svelte';
+  import { getTogether } from '$lib/social/context';
+  import type { Series } from '$lib/social/watching';
+
+  let { series }: { series: Series } = $props();
+  const together = getTogether();
+  let names = $derived(together.badge(series));
+</script>
+
+{#if names}
+  <button
+    type="button"
+    class="relative z-10 inline-flex max-w-full items-center gap-1.5 rounded-full bg-chart-1/12 px-2 py-1 align-middle text-chart-1 transition hover:bg-chart-1/20 focus-visible:outline-2 focus-visible:outline-chart-1"
+    aria-haspopup="dialog"
+    title={'Watching with ' + names}
+    onclick={() => together.openPicker(series)}
+  >
+    <Users class="size-3.5 shrink-0" />
+    <span class="truncate text-[11px] font-medium leading-4">Watching with {names}</span>
+  </button>
+{/if}

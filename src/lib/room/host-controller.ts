@@ -31,10 +31,11 @@ export type HostControllerOptions = {
   now: () => number;
   setTimer: SetTimer;
   name: string;
+  friendCode?: string;
   onChange?: () => void;
 };
 
-type Guest = { name: string; status: GuestStatus | null; bypassed: boolean };
+type Guest = { name: string; friendCode?: string; status: GuestStatus | null; bypassed: boolean };
 type Intent = 'play' | 'pause';
 
 class Throttle {
@@ -220,7 +221,7 @@ export class HostController {
     if (this.disposed) return;
     switch (event.type) {
       case 'peerJoined':
-        this.guests.set(event.id, { name: event.name, status: null, bypassed: false });
+        this.guests.set(event.id, { name: event.name, friendCode: event.friendCode, status: null, bypassed: false });
         break;
       case 'peerLeft':
         this.guests.delete(event.id);
@@ -370,6 +371,7 @@ export class HostController {
       {
         id: 0,
         name: this.name,
+        ...(this.options.friendCode ? { friendCode: this.options.friendCode } : {}),
         host: true,
         phase: this.self.phase,
         progress: this.self.progress,
@@ -381,6 +383,7 @@ export class HostController {
       participants.push({
         id,
         name: guest.name,
+        ...(guest.friendCode ? { friendCode: guest.friendCode } : {}),
         host: false,
         phase: guest.status && current ? guest.status.phase : hasMedia ? 'loading' : 'idle',
         progress: guest.status && current ? guest.status.progress : null,

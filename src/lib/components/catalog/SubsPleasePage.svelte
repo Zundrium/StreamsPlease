@@ -282,6 +282,8 @@
   )}
   <AnimePosterCard
     title={preferredTitle(item.anime)}
+    slug={item.provider.page}
+    anilistId={item.anime.id}
     imageUrl={matchPosterUrl(item)}
     verdict={entry?.discoveryVerdict}
     {rank}
@@ -432,6 +434,8 @@
                 )}
                 <AnimePosterCard
                   title={provider.title}
+                  slug={provider.page}
+                  anilistId={entry?.anilistId}
                   imageUrl={archivePosterUrl(provider)}
                   verdict={entry?.discoveryVerdict}
                   bottomLeft="Archive"

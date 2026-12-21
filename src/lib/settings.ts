@@ -25,6 +25,7 @@ export interface AppSettings {
   torrentProviders: TorrentProviderPreference[];
   myAnimeListClientId?: string;
   roomDisplayName?: string;
+  shareActivity?: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -96,7 +97,8 @@ function normalizeSettings(value: unknown): AppSettings {
     catalogProviderOrder: normalizeCatalogProviderOrder(settings.catalogProviderOrder),
     torrentProviders: normalizeTorrentProviders(settings.torrentProviders),
     ...(myAnimeListClientId ? { myAnimeListClientId } : {}),
-    ...(roomDisplayName ? { roomDisplayName } : {})
+    ...(roomDisplayName ? { roomDisplayName } : {}),
+    ...(settings.shareActivity === true ? { shareActivity: true } : {})
   };
 }
 

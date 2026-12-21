@@ -237,7 +237,7 @@
           <div class="mt-6 grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
             {#each search.archiveResults as provider (provider.page)}
               {@const saved = libraryEntries.find((entry) => entry.slug === provider.page)}
-              <AnimePosterCard title={provider.title} imageUrl={saved?.imageUrl ?? ''}
+              <AnimePosterCard title={provider.title} slug={provider.page} anilistId={saved?.anilistId} imageUrl={saved?.imageUrl ?? ''}
                 bottomLeft="SubsPlease archive" notice="Identity unverified" onOpen={() => openProvider(provider)} />
             {/each}
           </div>

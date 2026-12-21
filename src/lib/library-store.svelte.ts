@@ -1,5 +1,6 @@
 import {
   applyDiscoveryVerdict,
+  followSharedSeries,
   loadLibrary,
   mergeLibraryEntries,
   saveLibrary,
@@ -41,6 +42,13 @@ export class LibraryStore {
 
   syncShow = (details: SubsPleaseShowResponse, show: SubsPleaseScheduleShow, day?: DayName): void => {
     this.commit(syncLibraryShow(this.entries, details, show, day));
+  };
+
+  followShared = (
+    series: Parameters<typeof followSharedSeries>[1],
+    details?: SubsPleaseShowResponse
+  ): void => {
+    this.commit(followSharedSeries(this.entries, series, details));
   };
 
   toggleShow = (details: SubsPleaseShowResponse, show: SubsPleaseScheduleShow, day?: DayName): void => {

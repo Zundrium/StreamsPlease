@@ -1,5 +1,6 @@
 <script lang="ts">
   import { UserMinus } from '@lucide/svelte';
+  import RoomPerson from '$lib/components/room/RoomPerson.svelte';
   import { Badge } from '$lib/components/ui/badge';
   import { Button } from '$lib/components/ui/button';
   import type { Participant, ParticipantPhase, RoomRoute } from '$lib/room/protocol';
@@ -32,18 +33,12 @@
     return `${PHASE_LABELS[participant.phase]}${progress}`;
   }
 
-  function roleLabel(participant: Participant): string {
-    return [participant.host ? 'Host' : '', participant.id === selfId ? 'You' : ''].filter(Boolean).join(' · ');
-  }
 </script>
 
 <ul class="flex flex-col gap-1.5" aria-label="Participants" aria-live="polite">
   {#each participants as participant (participant.id)}
     <li class="flex min-h-12 items-center gap-3 rounded-2xl bg-(--text)/6 py-1.5 pl-3 pr-1.5 text-sm">
-      <span class="min-w-0 flex-1 truncate">
-        {participant.name}
-        <small class="text-(--text)/45">{roleLabel(participant)}</small>
-      </span>
+      <RoomPerson person={participant} {selfId} />
       {#if routes[participant.id]}
         <small class="text-(--text)/45">{routes[participant.id] === 'direct' ? 'Direct' : 'Relayed'}</small>
       {/if}

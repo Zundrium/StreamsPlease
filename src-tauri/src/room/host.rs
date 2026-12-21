@@ -12,17 +12,20 @@ use tokio::sync::{mpsc, Semaphore};
 
 use super::{
     bind_endpoint,
-    invite::encode_invite,
+    invite::{encode_invite, friend_code, new_ticket, parse_friend},
     protocol::{
         clean_name, read_frame, write_frame, CloseReason, EventSink, GuestMessage, HostMessage,
         Participant, ParticipantPhase, PeerLeftReason, RoomEvent, RoomOutbound, RoomState, Route,
-        Timing, TokenBucket, ALPN, GUEST_RATE, MAX_PARTICIPANTS, OUTBOUND_QUEUE_FRAMES,
+        Timing, TokenBucket, GUEST_RATE, MAX_PARTICIPANTS, OUTBOUND_QUEUE_FRAMES,
     },
-    say_farewell, selected_route, write_outbound,
+    say_farewell, selected_route,
+    social::{Opening, Social, Watching},
+    write_outbound,
 };
 
 const MAX_PENDING_HANDSHAKES: usize = 16;
 
+#[derive(Clone)]
 pub struct HostSession {
     room: Arc<HostRoom>,
 }
@@ -39,6 +42,7 @@ struct PeerTable {
     invite: String,
     ended: bool,
     locked: bool,
+    tickets: HashMap<PublicKey, String>,
     state: RoomState,
     roster: Vec<Participant>,
     peers: HashMap<u32, Peer>,
@@ -61,12 +65,16 @@ struct Admission {
 }
 
 impl HostSession {
-    pub async fn start(name: &str, events: EventSink) -> Result<Self, String> {
+    pub async fn start(
+        name: &str,
+        events: EventSink,
+        social: Option<Arc<Social>>,
+    ) -> Result<Self, String> {
         let timing = Timing::default();
-        let endpoint = bind_endpoint(vec![ALPN.to_vec()]).await?;
+        let endpoint = bind_endpoint(social.as_deref()).await?;
         let online = tokio::time::timeout(timing.online, endpoint.online()).await;
         let invite = match online {
-            Ok(()) => encode_invite(&endpoint.addr()),
+            Ok(()) => encode_invite(&endpoint.addr(), &new_ticket()),
             Err(_) => Err(
                 "No relay answered within 10 seconds. Check the internet connection and try again."
                     .to_string(),
@@ -75,7 +83,7 @@ impl HostSession {
         match invite {
             Ok(invite) => {
                 let addrs = endpoint.watch_addr();
-                let session = Self::serve(endpoint, invite, name, events, timing);
+                let session = Self::serve(endpoint, invite, name, events, timing, social);
                 tokio::spawn(session.room.clone().follow_invite(addrs));
                 Ok(session)
             }
@@ -92,11 +100,13 @@ impl HostSession {
         name: &str,
         events: EventSink,
         timing: Timing,
+        social: Option<Arc<Social>>,
     ) -> Self {
         let host_name = clean_name(name);
         let host = Participant {
             id: 0,
             name: host_name.clone(),
+            friend_code: friend_code(&endpoint.addr()).ok(),
             host: true,
             phase: ParticipantPhase::Idle,
             progress: None,
@@ -109,7 +119,7 @@ impl HostSession {
             timing,
             table: Mutex::new(PeerTable::new(invite, host)),
         });
-        tokio::spawn(room.clone().accept_guests());
+        listen(room.endpoint.clone(), Some(room.clone()), social, timing);
         Self { room }
     }
 
@@ -117,8 +127,26 @@ impl HostSession {
         self.room.table().invite.clone()
     }
 
-    pub fn endpoint_id(&self) -> PublicKey {
-        self.room.endpoint.id()
+    pub fn endpoint(&self) -> &Endpoint {
+        &self.room.endpoint
+    }
+
+    pub fn can_invite(&self, id: PublicKey) -> Result<(), String> {
+        self.room.table().can_invite(id)
+    }
+
+    pub fn invite_friend(
+        &self,
+        id: PublicKey,
+        expected: Option<&Watching>,
+    ) -> Result<String, String> {
+        self.room
+            .table()
+            .issue_ticket(&self.room.endpoint.addr(), id, expected)
+    }
+
+    pub fn revoke(&self, id: PublicKey) {
+        self.room.table().tickets.remove(&id);
     }
 
     pub fn send(&self, message: RoomOutbound) -> Result<(), String> {
@@ -130,7 +158,22 @@ impl HostSession {
                 self.room
                     .broadcast(&mut table, HostMessage::State { state });
             }
-            RoomOutbound::Roster { participants } => {
+            RoomOutbound::Roster { mut participants } => {
+                for participant in &mut participants {
+                    if participant.host {
+                        participant.friend_code = friend_code(&self.room.endpoint.addr()).ok();
+                    } else if let Some(code) = &participant.friend_code {
+                        let device = parse_friend(code)?.id;
+                        if table
+                            .peers
+                            .get(&participant.id)
+                            .is_none_or(|peer| peer.endpoint_id != device)
+                        {
+                            participant.friend_code = None;
+                        }
+                    }
+                }
+                super::protocol::validate_participants(&participants)?;
                 table.roster = participants.clone();
                 self.room
                     .broadcast(&mut table, HostMessage::Roster { participants });
@@ -161,6 +204,7 @@ impl HostSession {
             .peers
             .remove(&id)
             .ok_or("That guest is no longer in the room.")?;
+        table.tickets.remove(&peer.endpoint_id);
         peer.dismiss(CloseReason::Removed);
         self.room.emit(
             &mut table,
@@ -212,11 +256,53 @@ impl Peer {
 }
 
 impl PeerTable {
+    fn issue_ticket(
+        &mut self,
+        address: &EndpointAddr,
+        peer: PublicKey,
+        expected: Option<&Watching>,
+    ) -> Result<String, String> {
+        self.can_invite(peer)?;
+        if let (Some(expected), Some(media)) = (expected, &self.state.media) {
+            if expected.title != media.title || expected.episode != media.episode {
+                return Err("The episode changed. Send a new invitation.".into());
+            }
+        }
+        let ticket = new_ticket();
+        let invite = encode_invite(address, &ticket)?;
+        self.tickets.insert(peer, ticket);
+        Ok(invite)
+    }
+
+    fn recognizes(&self, peer: PublicKey, ticket: &str) -> bool {
+        !self.ended
+            && !ticket.is_empty()
+            && (self.invite.rsplit('#').next() == Some(ticket)
+                || self.tickets.get(&peer).map(String::as_str) == Some(ticket))
+    }
+
+    fn can_invite(&self, id: PublicKey) -> Result<(), String> {
+        if self.ended {
+            return Err("The room has ended.".into());
+        }
+        if self.locked {
+            return Err("Unlock the room before inviting friends.".into());
+        }
+        if self.peers.values().any(|peer| peer.endpoint_id == id) {
+            return Err("This friend is already in the room.".into());
+        }
+        if self.peers.len() + 1 >= MAX_PARTICIPANTS {
+            return Err("The room is full.".into());
+        }
+        Ok(())
+    }
+
     fn new(invite: String, host: Participant) -> Self {
         Self {
             invite,
             ended: false,
             locked: false,
+            tickets: HashMap::new(),
             state: RoomState::default(),
             roster: vec![host],
             peers: HashMap::new(),
@@ -227,7 +313,8 @@ impl PeerTable {
     }
 
     fn changed_invite(&mut self, addr: &EndpointAddr) -> Option<String> {
-        let invite = encode_invite(addr).ok()?;
+        let (_, ticket) = self.invite.split_once('#')?;
+        let invite = encode_invite(addr, ticket).ok()?;
         if invite == self.invite {
             return None;
         }
@@ -263,20 +350,92 @@ async fn finish_room(endpoint: Endpoint, connections: Vec<Connection>, farewell:
     endpoint.close().await;
 }
 
-async fn receive_hello(
-    connection: &Connection,
-) -> Result<(SendStream, RecvStream, String), String> {
-    let (send, mut recv) = connection
-        .accept_bi()
-        .await
-        .map_err(|error| error.to_string())?;
-    match read_frame(&mut recv).await? {
-        GuestMessage::Hello { name } => Ok((send, recv, clean_name(&name))),
-        _ => Err("The first room message must be hello.".into()),
-    }
+pub fn listen_social(endpoint: Endpoint, social: Arc<Social>) {
+    listen(endpoint, None, Some(social), Timing::default());
+}
+
+fn listen(
+    endpoint: Endpoint,
+    host: Option<Arc<HostRoom>>,
+    social: Option<Arc<Social>>,
+    timing: Timing,
+) {
+    tokio::spawn(async move {
+        let handshakes = Arc::new(Semaphore::new(MAX_PENDING_HANDSHAKES));
+        while let Some(incoming) = endpoint.accept().await {
+            let Ok(permit) = handshakes.clone().try_acquire_owned() else {
+                incoming.refuse();
+                continue;
+            };
+            let room = host.clone();
+            let social = social.clone();
+            let addr = endpoint.addr();
+            tokio::spawn(async move {
+                let Ok(Ok(connection)) = tokio::time::timeout(timing.hello, incoming).await else {
+                    return;
+                };
+                let opening = tokio::time::timeout(timing.hello, async {
+                    let (send, mut recv) = connection.accept_bi().await.ok()?;
+                    let opening = read_frame::<_, Opening>(&mut recv).await.ok()?;
+                    Some((send, recv, opening))
+                })
+                .await;
+                match opening {
+                    Ok(Some((
+                        send,
+                        recv,
+                        Opening::Hello {
+                            name,
+                            ticket,
+                            friend_code,
+                        },
+                    ))) if room.is_some()
+                        && ticket.len() <= 64
+                        && name.len() <= 128
+                        && friend_code.as_ref().is_none_or(|code| {
+                            parse_friend(code).is_ok_and(|addr| addr.id == connection.remote_id())
+                        }) =>
+                    {
+                        drop(permit);
+                        if let Some(room) = room {
+                            room.serve_guest(
+                                connection,
+                                send,
+                                recv,
+                                clean_name(&name),
+                                ticket,
+                                friend_code,
+                            )
+                            .await;
+                        }
+                    }
+                    Ok(Some((send, recv, Opening::Social { from, request })))
+                        if social.is_some() =>
+                    {
+                        if let Some(social) = social {
+                            let rejoin = room
+                                .as_ref()
+                                .and_then(|host| host.rejoin(connection.remote_id()));
+                            social
+                                .receive(addr, connection, (send, recv), from, request, rejoin)
+                                .await;
+                        }
+                    }
+                    _ => connection.close(0u32.into(), b"hello"),
+                }
+            });
+        }
+    });
 }
 
 impl HostRoom {
+    fn rejoin(&self, peer: PublicKey) -> Option<String> {
+        let table = self.table();
+        let ticket = table.tickets.get(&peer)?;
+        table.can_invite(peer).ok()?;
+        encode_invite(&self.endpoint.addr(), ticket).ok()
+    }
+
     fn table(&self) -> MutexGuard<'_, PeerTable> {
         self.table
             .lock()
@@ -347,39 +506,16 @@ impl HostRoom {
         }
     }
 
-    async fn accept_guests(self: Arc<Self>) {
-        let handshakes = Arc::new(Semaphore::new(MAX_PENDING_HANDSHAKES));
-        while let Some(incoming) = self.endpoint.accept().await {
-            let Ok(permit) = handshakes.clone().try_acquire_owned() else {
-                incoming.refuse();
-                continue;
-            };
-            let room = self.clone();
-            tokio::spawn(async move {
-                let Ok(connection) = incoming.await else {
-                    return;
-                };
-                let hello =
-                    tokio::time::timeout(room.timing.hello, receive_hello(&connection)).await;
-                drop(permit);
-                match hello {
-                    Ok(Ok((send, recv, name))) => {
-                        room.serve_guest(connection, send, recv, name).await
-                    }
-                    _ => connection.close(0u32.into(), b"hello"),
-                }
-            });
-        }
-    }
-
     async fn serve_guest(
         &self,
         connection: Connection,
         mut send: SendStream,
         recv: RecvStream,
         name: String,
+        ticket: String,
+        friend_code: Option<String>,
     ) {
-        match self.admit(&connection, name) {
+        match self.admit(&connection, name, &ticket, friend_code) {
             Ok(admission) => {
                 tokio::spawn(write_outbound(
                     connection.clone(),
@@ -403,12 +539,18 @@ impl HostRoom {
         }
     }
 
-    fn admit(&self, connection: &Connection, name: String) -> Result<Admission, CloseReason> {
+    fn admit(
+        &self,
+        connection: &Connection,
+        name: String,
+        ticket: &str,
+        friend_code: Option<String>,
+    ) -> Result<Admission, CloseReason> {
         let mut table = self.table();
-        if table.ended {
+        let endpoint_id = connection.remote_id();
+        if !table.recognizes(endpoint_id, ticket) {
             return Err(CloseReason::Ended);
         }
-        let endpoint_id = connection.remote_id();
         let now = Instant::now();
         let memory = self.timing.reconnect * 2;
         table
@@ -453,7 +595,14 @@ impl HostRoom {
         if let Some(previous) = table.peers.insert(id, peer) {
             previous.connection.close(0u32.into(), b"replaced");
         }
-        self.emit(&mut table, RoomEvent::PeerJoined { id, name });
+        self.emit(
+            &mut table,
+            RoomEvent::PeerJoined {
+                id,
+                name,
+                friend_code,
+            },
+        );
         Ok(Admission {
             id,
             link,
@@ -474,7 +623,6 @@ impl HostRoom {
                 break PeerLeftReason::Lost;
             }
             let event = match message {
-                GuestMessage::Hello { .. } => break PeerLeftReason::Lost,
                 GuestMessage::Bye {} => break PeerLeftReason::Left,
                 GuestMessage::Status { status } => RoomEvent::PeerStatus { id, status },
                 GuestMessage::Ping { ping_id, sent_at } => RoomEvent::PeerPing {
@@ -523,17 +671,56 @@ mod tests {
     use super::{super::protocol::tests::participant, *};
 
     #[test]
+    fn targeted_tickets_are_bound_to_one_device_and_one_open_room() {
+        let relay = default_relay_map().urls::<Vec<RelayUrl>>()[0].clone();
+        let addr = EndpointAddr::new(SecretKey::generate().public()).with_relay_url(relay);
+        let first = SecretKey::generate().public();
+        let second = SecretKey::generate().public();
+        let shared = new_ticket();
+        let mut table = PeerTable::new(
+            encode_invite(&addr, &shared).unwrap(),
+            participant(0, "Host"),
+        );
+        let invite = table.issue_ticket(&addr, first, None).unwrap();
+        let ticket = super::super::invite::parse_invite(&invite).unwrap().ticket;
+        assert_ne!(ticket, shared);
+        assert!(table.recognizes(first, &ticket));
+        assert!(!table.recognizes(second, &ticket));
+        assert!(table.recognizes(second, &shared));
+        assert!(!table.recognizes(first, ""));
+        table.locked = true;
+        assert!(table.issue_ticket(&addr, second, None).is_err());
+        table.locked = false;
+        table.state = super::super::protocol::tests::state();
+        let changed = Watching {
+            title: "Another series".into(),
+            episode: "12".into(),
+        };
+        assert!(table.issue_ticket(&addr, second, Some(&changed)).is_err());
+        assert!(!table.tickets.contains_key(&second));
+        table.tickets.remove(&first);
+        assert!(!table.recognizes(first, &ticket));
+        table.end();
+        assert!(!table.recognizes(first, &shared));
+        assert!(table.issue_ticket(&addr, first, None).is_err());
+    }
+
+    #[test]
     fn invite_changes_only_when_the_relay_does() {
         let id = SecretKey::generate().public();
         let relays = default_relay_map().urls::<Vec<RelayUrl>>();
         let first = EndpointAddr::new(id).with_relay_url(relays[0].clone());
         let second = EndpointAddr::new(id).with_relay_url(relays[1].clone());
-        let mut table = PeerTable::new(encode_invite(&first).unwrap(), participant(0, "Host"));
+        let ticket = new_ticket();
+        let mut table = PeerTable::new(
+            encode_invite(&first, &ticket).unwrap(),
+            participant(0, "Host"),
+        );
 
         assert_eq!(table.changed_invite(&first), None);
         assert_eq!(table.changed_invite(&EndpointAddr::new(id)), None);
         let invite = table.changed_invite(&second).expect("a new invite");
-        assert_eq!(invite, encode_invite(&second).unwrap());
+        assert_eq!(invite, encode_invite(&second, &ticket).unwrap());
         assert_eq!(table.invite, invite);
         assert_eq!(table.changed_invite(&second), None);
     }

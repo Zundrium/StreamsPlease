@@ -4,6 +4,11 @@ import type { RoomChannel, RoomOutbound } from '$lib/room/protocol';
 import type {
   AddTorrentResponse,
   CatalogMedia,
+  FriendProfile,
+  FriendStatus,
+  SocialAction,
+  SocialAnswer,
+  Watching,
   NyaaRelease,
   RoomHostResult,
   RoomJoinResult,
@@ -49,6 +54,12 @@ export type BackendCommands = {
     { slug: string; timezone: string; anilistId?: number; includeMetadata?: boolean },
     SubsPleaseShowResponse
   >;
+  social_profile: Command<{ name: string; onEvent: RoomChannel }, FriendProfile>;
+  social_update: Command<{ name: string; watching: Watching | null }, void>;
+  social_online: Command<NoArgs, string>;
+  social_contact: Command<{ code: string; action: SocialAction }, FriendStatus | null>;
+  social_answer: Command<{ id: string; accepted: boolean }, SocialAnswer>;
+  social_remove: Command<{ code: string }, void>;
   room_host: Command<{ name: string; onEvent: RoomChannel }, RoomHostResult>;
   room_join: Command<{ invite: string; name: string; onEvent: RoomChannel }, RoomJoinResult>;
   room_send: Command<{ message: RoomOutbound }, void>;

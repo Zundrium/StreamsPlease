@@ -14,12 +14,16 @@ use tokio::{sync::mpsc, task::JoinHandle};
 
 use super::{
     bind_endpoint,
+    host::listen_social,
+    invite::{friend_code, parse_friend, RoomInvite},
     protocol::{
         clean_name, read_frame, write_frame, CloseReason, EventSink, GuestMessage, HostMessage,
         LinkStatus, Participant, RoomEvent, RoomOutbound, RoomState, Timing, TokenBucket, ALPN,
         HOST_RATE, OUTBOUND_QUEUE_FRAMES,
     },
-    selected_route, write_outbound,
+    selected_route,
+    social::{Opening, Social},
+    write_outbound,
 };
 
 const RETRY_PAUSE: Duration = Duration::from_millis(500);
@@ -45,6 +49,7 @@ struct GuestLink {
 struct Follower {
     endpoint: Endpoint,
     addr: EndpointAddr,
+    ticket: String,
     name: String,
     timing: Timing,
     link: Arc<GuestLink>,
@@ -85,21 +90,33 @@ impl OpenError {
 
 impl GuestSession {
     pub async fn join(
-        addr: EndpointAddr,
+        invite: RoomInvite,
         name: &str,
         events: EventSink,
+        social: Option<Arc<Social>>,
     ) -> Result<(Self, Joined), String> {
-        let endpoint = bind_endpoint(Vec::new()).await?;
-        let joined = Self::connect(endpoint.clone(), addr, name, events, Timing::default()).await;
+        let endpoint = bind_endpoint(social.as_deref()).await?;
+        let timing = Timing::default();
+        if social.is_some()
+            && tokio::time::timeout(timing.online, endpoint.online())
+                .await
+                .is_err()
+        {
+            endpoint.close().await;
+            return Err("No relay answered. Check your internet connection and try again.".into());
+        }
+        let joined = Self::connect(endpoint.clone(), invite, name, events, timing).await;
         if joined.is_err() {
             endpoint.close().await;
+        } else if let Some(social) = social {
+            listen_social(endpoint, social);
         }
         joined
     }
 
     pub async fn connect(
         endpoint: Endpoint,
-        addr: EndpointAddr,
+        invite: RoomInvite,
         name: &str,
         events: EventSink,
         timing: Timing,
@@ -111,7 +128,8 @@ impl GuestSession {
         });
         let follower = Follower {
             endpoint: endpoint.clone(),
-            addr,
+            addr: invite.addr,
+            ticket: invite.ticket,
             name: clean_name(name),
             timing,
             link: link.clone(),
@@ -128,6 +146,10 @@ impl GuestSession {
             farewell: timing.farewell,
         };
         Ok((session, joined))
+    }
+
+    pub fn endpoint(&self) -> &Endpoint {
+        &self.endpoint
     }
 
     pub fn send(&self, message: RoomOutbound) -> Result<(), String> {
@@ -190,6 +212,18 @@ impl GuestLink {
 }
 
 impl Follower {
+    fn valid_roster(&self, roster: &[Participant], self_id: u32) -> bool {
+        roster.iter().all(|person| {
+            let Some(code) = &person.friend_code else {
+                return true;
+            };
+            parse_friend(code).is_ok_and(|addr| {
+                (person.host == (addr.id == self.addr.id))
+                    && ((person.id == self_id) == (addr.id == self.endpoint.id()))
+            })
+        })
+    }
+
     async fn open(&self) -> Result<Opened, OpenError> {
         tokio::time::timeout(self.timing.connect, self.handshake())
             .await
@@ -207,8 +241,10 @@ impl Follower {
             .open_bi()
             .await
             .map_err(|_| OpenError::Unreachable)?;
-        let hello = GuestMessage::Hello {
+        let hello = Opening::Hello {
             name: self.name.clone(),
+            ticket: self.ticket.clone(),
+            friend_code: friend_code(&self.endpoint.addr()).ok(),
         };
         write_frame(&mut send, &hello).await.map_err(unreachable)?;
         let reply: HostMessage = read_frame(&mut recv).await.map_err(unreachable)?;
@@ -221,7 +257,7 @@ impl Follower {
                 host_name,
                 state,
                 roster,
-            } => Ok(Opened {
+            } if self.valid_roster(&roster, self_id) => Ok(Opened {
                 connection,
                 send,
                 recv,
@@ -294,6 +330,7 @@ impl Follower {
             mut recv,
             state,
             roster,
+            self_id,
             ..
         } = opened;
         let (outbound, queue) = mpsc::channel(OUTBOUND_QUEUE_FRAMES);
@@ -328,7 +365,12 @@ impl Follower {
                 HostMessage::Welcome { .. } => break Some(CloseReason::Failed),
                 HostMessage::Closed { reason } => break Some(reason),
                 HostMessage::State { state } => RoomEvent::State { state },
-                HostMessage::Roster { participants } => RoomEvent::Roster { participants },
+                HostMessage::Roster { participants } => {
+                    if !self.valid_roster(&participants, self_id) {
+                        break Some(CloseReason::Failed);
+                    }
+                    RoomEvent::Roster { participants }
+                }
                 HostMessage::Pong {
                     ping_id,
                     sent_at,

@@ -671,6 +671,32 @@ export function syncLibraryShow(
   return deepEqual(previous, next) ? entries : replaceAt(entries, index, next);
 }
 
+export function followSharedSeries(
+  entries: LibraryEntry[],
+  series: Pick<LibraryEntry, 'slug' | 'anilistId' | 'title' | 'imageUrl'> & { episode?: string },
+  details?: SubsPleaseShowResponse,
+  now = new Date().toISOString()
+): LibraryEntry[] {
+  const { anilistId, slug, title, imageUrl } = series;
+  if (!subspleaseSlug(slug) || (anilistId !== undefined && !optionalId(anilistId))) return entries;
+  const index = findLibraryEntryIndex(entries, anilistId, slug);
+  const existing = entries[index];
+  if (existing) {
+    if (existing.following || (anilistId && existing.anilistId && existing.anilistId !== anilistId)) return entries;
+    return replaceAt(entries, index, { ...existing, following: true, libraryDismissed: false, updatedAt: now });
+  }
+  if (entries.length >= MAX_LIBRARY_ENTRIES) return entries;
+  if (details) {
+    if (anilistId && details.metadata_id && anilistId !== details.metadata_id) return entries;
+    if (findLibraryEntryIndex(entries, details.metadata_id, details.slug) >= 0) return entries;
+    return [...entries, entryFromShow(details, { title, page: slug, image_url: imageUrl, time: '', anilist_id: anilistId }, undefined, undefined, now)];
+  }
+  return [...entries, {
+    slug, title, imageUrl, anilistId, following: true, watchedEpisodes: [],
+    availableEpisodes: series.episode ? [series.episode] : [], addedAt: now, updatedAt: now
+  }];
+}
+
 export function toggleLibraryShow(
   entries: LibraryEntry[],
   details: SubsPleaseShowResponse,

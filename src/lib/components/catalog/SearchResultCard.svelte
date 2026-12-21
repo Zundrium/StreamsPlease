@@ -1,6 +1,7 @@
 <script lang="ts">
   import AnimePosterCard from '$lib/components/catalog/AnimePosterCard.svelte';
   import { CONFIRMED_MATCH_CONFIDENCE, preferredTitle, posterUrl, metadataLabel, type ProviderMatch } from '$lib/catalog';
+  import { catalogPage } from '$lib/torrent/providers';
   import { TORRENT_PROVIDERS } from '$lib/settings';
   import type { AniListSearchResult, TorrentProviderId } from '$lib/types';
 
@@ -29,6 +30,8 @@
 
 <AnimePosterCard
   title={preferredTitle(anime)}
+  slug={confirmed && match ? match.provider.page : catalogPage(anime.id)}
+  anilistId={anime.id}
   imageUrl={posterUrl(anime.coverImage?.extraLarge ?? anime.coverImage?.large ?? '')}
   score={anime.averageScore}
   bottomLeft={availability}

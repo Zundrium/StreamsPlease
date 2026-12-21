@@ -74,15 +74,14 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 
 ## Watch together
 
-Host a room, send your friends the invite code, and press play. Everyone watches the same moment of the same episode.
+Right-click a series poster, choose **Watch together**, pick an episode and invite one or more friends. Playback starts when the first friend accepts and joins. Click **Watching with** on the poster next time to invite the group and pick up where you left off.
 
-- **Up to eight people.** One host and seven guests.
-- **The host drives.** Play, pause, seek, speed, and the next episode apply to everyone. Guests keep their own volume, subtitles, audio track, and full screen.
-- **Nobody falls behind.** The room waits while someone is loading or buffering and shows who it is waiting for.
-- **No video is sent between you.** Each guest downloads the episode over BitTorrent. The room only carries small control messages.
-- **Private by default.** Connections are end-to-end encrypted with a key that exists only for that room. The invite code contains no IP address and stops working when the room ends.
+- **Add friends.** Open **Watch together → Friends → Go online** to exchange friend codes, or right-click a name in the room. You can rename your generated profile in Account settings.
+- **See who’s watching.** Sharing your current title and episode is optional and off by default. A compact player overlay shows the host and each person’s status.
+- **One host and up to seven guests.** The host controls playback. The room waits for people who are loading or buffering. Everyone keeps their own audio and subtitle settings.
+- **Keep it local.** Your device stores your profile, contacts, and shared bookmarks. Each participant downloads the episode independently over BitTorrent. You can still invite guests with a room code.
 
-The host and the guests can see each other's IP address, and the first contact goes through a public [iroh](https://www.iroh.computer/) relay. The details are in the [usage guide](docs/usage.md#watch-together).
+Both people need to be online in StreamsPlease. First contact uses a public [iroh](https://www.iroh.computer/) relay and connected peers can see each other’s IP addresses. A friend code identifies your device across rooms. Room codes expire when the room closes. See [Watch together](docs/usage.md#watch-together) for the controls and privacy details.
 
 ## Install
 

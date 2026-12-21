@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { PREVIEW_PEOPLE, previewInvite } from '../src/lib/backend/preview-social.ts';
 import { callPreviewBackend } from '../src/lib/backend/preview.ts';
 import { PreviewRoom } from '../src/lib/backend/preview-room.ts';
 import type { BackendCall } from '../src/lib/backend/commands.ts';
@@ -18,7 +19,7 @@ function setupTransport(fail = false) {
   const call = (async (name: string, args?: unknown) => {
     calls.push({ name, args });
     if (fail) throw new Error('offline');
-    if (name === 'room_host') return { invite: 'sproom1:abc@relay' };
+    if (name === 'room_host') return { invite: previewInvite(PREVIEW_PEOPLE.host) };
     if (name === 'room_join') return { selfId: 1, hostName: 'Host' };
     return undefined;
   }) as BackendCall;
@@ -38,7 +39,7 @@ function setupTransport(fail = false) {
 test('the transport narrows channel events and drops malformed ones', async () => {
   const { transport, calls, channels, events } = setupTransport();
 
-  assert.deepEqual(await transport.host('Sem'), { invite: 'sproom1:abc@relay' });
+  assert.deepEqual(await transport.host('Sem'), { invite: previewInvite(PREVIEW_PEOPLE.host) });
   channels[0].onmessage({ type: 'peerJoined', id: 1, name: 'Alice' });
   channels[0].onmessage({ type: 'peerJoined', id: 1, name: 'Alice', admin: true });
   channels[0].onmessage({ type: 'peerJoined', id: 0, name: 'Alice' });
@@ -51,7 +52,7 @@ test('the transport narrows channel events and drops malformed ones', async () =
 test('the transport ignores a channel that a newer room replaced', async () => {
   const { transport, channels, events } = setupTransport();
   await transport.host('Sem');
-  await transport.join('sproom1:abc@relay', 'Sem');
+  await transport.join(previewInvite(PREVIEW_PEOPLE.host), 'Sem');
 
   channels[0].onmessage({ type: 'closed', reason: 'ended' });
   channels[1].onmessage({ type: 'link', status: 'connected' });
@@ -97,7 +98,7 @@ function setupPreview() {
 test('the preview host room gains guests that load every new epoch', async () => {
   const { time, room, channel, ofType } = setupPreview();
 
-  assert.match(room.host({ name: 'Sem', onEvent: channel }).invite, /^sproom1:/);
+  assert.match(room.host({ name: 'Sem', onEvent: channel }).invite, /^sproom2:/);
   await time.advance(2_000);
   assert.deepEqual(
     ofType('peerJoined').map((event) => event.name),
@@ -129,7 +130,7 @@ test('the preview guest room starts once the guest is ready, then pauses and see
   const { time, room, channel, ofType } = setupPreview();
 
   assert.throws(() => room.join({ invite: 'nope', name: 'Sem', onEvent: channel }));
-  assert.deepEqual(room.join({ invite: 'sproom1:abc@relay', name: ' Sem ', onEvent: channel }), {
+  assert.deepEqual(room.join({ invite: previewInvite(PREVIEW_PEOPLE.host), name: ' Sem ', onEvent: channel }), {
     selfId: 1,
     hostName: 'Preview host'
   });
@@ -169,7 +170,7 @@ test('the preview guest room starts once the guest is ready, then pauses and see
 test('the browser preview implements every room command', async () => {
   const channel: RoomChannel = { onmessage: () => undefined };
   const { invite } = await callPreviewBackend('room_host', { name: 'Sem', onEvent: channel });
-  assert.match(invite, /^sproom1:/);
+  assert.match(invite, /^sproom2:/);
   await callPreviewBackend('room_lock', { locked: true });
   await assert.rejects(callPreviewBackend('room_remove', { id: 9 }));
   await callPreviewBackend('room_leave');

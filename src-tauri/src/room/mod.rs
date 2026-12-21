@@ -6,16 +6,20 @@ use iroh::{
 };
 use serde::Serialize;
 use tauri::{ipc::Channel, State};
-use tokio::sync::{mpsc, watch, Mutex};
+use tokio::sync::{mpsc, watch, Mutex, OnceCell};
 
+pub mod friends;
 mod guest;
 mod host;
+mod identity;
 mod invite;
 mod protocol;
+mod social;
 
 use guest::GuestSession;
 use host::HostSession;
 use protocol::{write_frame, EventSink, RoomEvent, RoomOutbound, Route};
+use social::Social;
 
 const NOT_IN_A_ROOM: &str = "You are not in a room.";
 const HOST_ONLY: &str = "Only the host can do this.";
@@ -24,13 +28,23 @@ const SUPERSEDED: &str = "The room was left before it was ready.";
 enum Session {
     Host(HostSession),
     Guest(GuestSession),
+    Lobby(Endpoint),
 }
 
 impl Session {
+    fn endpoint(&self) -> &Endpoint {
+        match self {
+            Self::Host(host) => host.endpoint(),
+            Self::Guest(guest) => guest.endpoint(),
+            Self::Lobby(endpoint) => endpoint,
+        }
+    }
+
     async fn close(self) {
         match self {
             Self::Host(host) => host.close().await,
             Self::Guest(guest) => guest.close().await,
+            Self::Lobby(endpoint) => endpoint.close().await,
         }
     }
 }
@@ -38,6 +52,7 @@ impl Session {
 pub struct RoomService {
     generation: watch::Sender<u64>,
     session: Mutex<Option<Session>>,
+    social: OnceCell<Arc<Social>>,
 }
 
 impl RoomService {
@@ -45,6 +60,7 @@ impl RoomService {
         Self {
             generation: watch::Sender::new(0),
             session: Mutex::new(None),
+            social: OnceCell::new(),
         }
     }
 
@@ -52,13 +68,20 @@ impl RoomService {
         self.replace().await;
     }
 
-    async fn replace(&self) -> u64 {
+    fn next_generation(&self) -> u64 {
         let mut generation = 0;
         self.generation.send_modify(|current| {
             *current += 1;
             generation = *current;
         });
-        let previous = self.session.lock().await.take();
+        generation
+    }
+
+    async fn replace(&self) -> u64 {
+        let (generation, previous) = {
+            let mut session = self.session.lock().await;
+            (self.next_generation(), session.take())
+        };
         if let Some(previous) = previous {
             previous.close().await;
         }
@@ -84,7 +107,7 @@ impl RoomService {
     async fn is_hosting(&self, endpoint_id: iroh::PublicKey) -> bool {
         matches!(
             &*self.session.lock().await,
-            Some(Session::Host(host)) if host.endpoint_id() == endpoint_id
+            Some(Session::Host(host)) if host.endpoint().id() == endpoint_id
         )
     }
 }
@@ -106,10 +129,14 @@ fn event_sink(channel: Channel<RoomEvent>) -> EventSink {
     Arc::new(move |event| channel.send(event).is_ok())
 }
 
-async fn bind_endpoint(alpns: Vec<Vec<u8>>) -> Result<Endpoint, String> {
-    Endpoint::builder(presets::Minimal)
+async fn bind_endpoint(social: Option<&Social>) -> Result<Endpoint, String> {
+    let mut builder = Endpoint::builder(presets::Minimal)
         .relay_mode(RelayMode::Default)
-        .alpns(alpns)
+        .alpns(vec![protocol::ALPN.to_vec()]);
+    if let Some(social) = social {
+        builder = builder.secret_key(social.identity.key.clone());
+    }
+    builder
         .bind()
         .await
         .map_err(|error| format!("The room connection could not be opened: {error}"))
@@ -162,7 +189,7 @@ pub async fn room_host(
 ) -> Result<RoomHostResult, String> {
     let generation = service.replace().await;
     let session = tokio::select! {
-        session = HostSession::start(&name, event_sink(on_event)) => session?,
+        session = HostSession::start(&name, event_sink(on_event), service.social.get().cloned()) => session?,
         _ = service.superseded(generation) => return Err(SUPERSEDED.into()),
     };
     let invite = session.invite();
@@ -177,13 +204,18 @@ pub async fn room_join(
     name: String,
     on_event: Channel<RoomEvent>,
 ) -> Result<RoomJoinResult, String> {
-    let addr = invite::parse_invite(&invite)?;
-    if service.is_hosting(addr.id).await {
+    let parsed = invite::parse_invite(&invite)?;
+    if service.is_hosting(parsed.addr.id).await
+        || service
+            .social
+            .get()
+            .is_some_and(|social| social.identity.key.public() == parsed.addr.id)
+    {
         return Err("This is the invite code of your own room.".into());
     }
     let generation = service.replace().await;
     let (session, joined) = tokio::select! {
-        joined = GuestSession::join(addr, &name, event_sink(on_event)) => joined?,
+        joined = GuestSession::join(parsed, &name, event_sink(on_event), service.social.get().cloned()) => joined?,
         _ = service.superseded(generation) => return Err(SUPERSEDED.into()),
     };
     service.install(generation, Session::Guest(session)).await?;
@@ -201,7 +233,7 @@ pub async fn room_send(
     match &*service.session.lock().await {
         Some(Session::Host(host)) => host.send(message),
         Some(Session::Guest(guest)) => guest.send(message),
-        None => Err(NOT_IN_A_ROOM.into()),
+        Some(Session::Lobby(_)) | None => Err(NOT_IN_A_ROOM.into()),
     }
 }
 
@@ -210,7 +242,7 @@ pub async fn room_remove(service: State<'_, RoomService>, id: u32) -> Result<(),
     match &*service.session.lock().await {
         Some(Session::Host(host)) => host.remove(id),
         Some(Session::Guest(_)) => Err(HOST_ONLY.into()),
-        None => Err(NOT_IN_A_ROOM.into()),
+        Some(Session::Lobby(_)) | None => Err(NOT_IN_A_ROOM.into()),
     }
 }
 
@@ -222,7 +254,7 @@ pub async fn room_lock(service: State<'_, RoomService>, locked: bool) -> Result<
             Ok(())
         }
         Some(Session::Guest(_)) => Err(HOST_ONLY.into()),
-        None => Err(NOT_IN_A_ROOM.into()),
+        Some(Session::Lobby(_)) | None => Err(NOT_IN_A_ROOM.into()),
     }
 }
 
@@ -312,6 +344,7 @@ mod tests {
             " The  Host ",
             sink,
             timing(),
+            None,
         );
         Room { host, events, addr }
     }
@@ -326,9 +359,17 @@ mod tests {
     async fn join_room(room: &Room, name: &str) -> Result<Guest, String> {
         let endpoint = loopback_endpoint(Vec::new()).await;
         let (sink, events) = Events::sink();
-        let (session, joined) =
-            GuestSession::connect(endpoint.clone(), room.addr.clone(), name, sink, timing())
-                .await?;
+        let (session, joined) = GuestSession::connect(
+            endpoint.clone(),
+            invite::RoomInvite {
+                addr: room.addr.clone(),
+                ticket: "test-invite".into(),
+            },
+            name,
+            sink,
+            timing(),
+        )
+        .await?;
         Ok(Guest {
             session,
             joined,
@@ -380,6 +421,7 @@ mod tests {
             .expect(RoomEvent::PeerJoined {
                 id: 1,
                 name: "Alice".into(),
+                friend_code: None,
             })
             .await;
         guest
@@ -562,6 +604,7 @@ mod tests {
             let joined_again = RoomEvent::PeerJoined {
                 id: 1,
                 name: "Alice".into(),
+                friend_code: None,
             };
             if room.events.next().await == joined_again {
                 break;
