@@ -1702,7 +1702,7 @@
                 <div class="pointer-events-auto flex min-w-0 items-start gap-3 rounded-2xl p-1 pr-3">
                   <button type="button" class="relative h-14 w-10 shrink-0 overflow-hidden rounded-lg bg-white/10 text-left hover:ring-2 hover:ring-white/25" aria-label={`Back to the details page for ${playingEpisode.title}`} onclick={returnToShowDetails}>
                     {#if playingEpisode.imageUrl}<RevealImage class="size-full object-cover" src={posterUrl(playingEpisode.imageUrl)} alt="" />{/if}
-                    <TasteIndicator verdict={playingVerdict} decorative class="absolute bottom-1 right-1 size-5 [&_svg]:size-3" />
+                    <TasteIndicator verdict={playingVerdict} decorative class="absolute top-1 left-1 size-5 [&_svg]:size-3" />
                   </button>
                   <div class="min-w-0 pt-0.5">
                     <button type="button" class="block min-w-0 text-left" aria-label={`Back to the details page for ${playingEpisode.title}`} onclick={returnToShowDetails}>

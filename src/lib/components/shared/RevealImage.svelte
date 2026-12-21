@@ -37,7 +37,7 @@
       // Some webviews reject decode() after a successful load.
     }
 
-    if (src === expectedSrc && image.naturalWidth > 0) {
+    if (image.isConnected && src === expectedSrc && image.naturalWidth > 0) {
       loadedSrc = expectedSrc;
       failedSrc = '';
     }

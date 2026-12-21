@@ -1,5 +1,14 @@
+<script module lang="ts">
+  import { Heart, Meh, ThumbsDown } from '@lucide/svelte';
+
+  const badges = {
+    love: { label: 'Love', icon: Heart, color: 'bg-chart-5' },
+    maybe: { label: 'OK', icon: Meh, color: 'bg-chart-3' },
+    pass: { label: 'Not for me', icon: ThumbsDown, color: 'bg-black/72' }
+  };
+</script>
+
 <script lang="ts">
-  import { CircleHelp, Heart, Meh, ThumbsDown } from '@lucide/svelte';
   import { cn } from '$lib/utils';
   import type { DiscoveryVerdict } from '$lib/types';
 
@@ -13,45 +22,21 @@
     decorative?: boolean;
   } = $props();
 
-  let label = $derived(
-    verdict === 'love'
-      ? 'Love'
-      : verdict === 'maybe'
-        ? 'Looks okay'
-        : verdict === 'pass'
-          ? 'Not for me'
-          : 'Not rated'
-  );
-
-  let colorClass = $derived(
-    verdict === 'love'
-      ? 'bg-chart-5 text-white'
-      : verdict === 'maybe'
-        ? 'bg-chart-3 text-white'
-        : verdict === 'pass'
-          ? 'bg-black/72 text-white'
-          : 'bg-black/55 text-white/70'
-  );
+  const badge = $derived(verdict && badges[verdict]);
 </script>
 
-<span
-  class={cn(
-    'grid size-8 shrink-0 place-items-center rounded-full shadow-lg backdrop-blur-md',
-    colorClass,
-    className
-  )}
-  title={`Taste: ${label}`}
-  role={decorative ? undefined : 'img'}
-  aria-label={decorative ? undefined : `Taste: ${label}`}
-  aria-hidden={decorative ? 'true' : undefined}
->
-  {#if verdict === 'love'}
-    <Heart class="size-4" fill="currentColor" />
-  {:else if verdict === 'maybe'}
-    <Meh class="size-4" />
-  {:else if verdict === 'pass'}
-    <ThumbsDown class="size-4" />
-  {:else}
-    <CircleHelp class="size-4" />
-  {/if}
-</span>
+{#if badge}
+  <span
+    class={cn(
+      'grid size-8 shrink-0 place-items-center rounded-full text-white shadow-lg backdrop-blur-md',
+      badge.color,
+      className
+    )}
+    title={`Taste: ${badge.label}`}
+    role={decorative ? undefined : 'img'}
+    aria-label={decorative ? undefined : `Taste: ${badge.label}`}
+    aria-hidden={decorative ? 'true' : undefined}
+  >
+    <badge.icon class="size-4" fill={verdict === 'love' ? 'currentColor' : 'none'} />
+  </span>
+{/if}

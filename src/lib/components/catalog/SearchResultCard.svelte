@@ -3,11 +3,12 @@
   import { CONFIRMED_MATCH_CONFIDENCE, preferredTitle, posterSources, type ProviderMatch } from '$lib/catalog';
   import { catalogPage } from '$lib/torrent/providers';
   import { TORRENT_PROVIDERS } from '$lib/settings';
-  import type { AniListSearchResult, TorrentProviderId } from '$lib/types';
+  import type { AniListSearchResult, DiscoveryVerdict, TorrentProviderId } from '$lib/types';
 
-  let { anime, match, providers, nyaa, verified, checking, onOpen }: {
+  let { anime, match, verdict, providers, nyaa, verified, checking, onOpen }: {
     anime: AniListSearchResult;
     match?: ProviderMatch;
+    verdict?: DiscoveryVerdict;
     providers: TorrentProviderId[];
     nyaa: boolean;
     verified: boolean;
@@ -26,6 +27,7 @@
 
 <AnimePosterCard
   {title}
+  {verdict}
   slug={confirmed && match ? match.provider.page : catalogPage(anime.id)}
   anilistId={anime.id}
   {...posterSources(anime.coverImage?.extraLarge, anime.coverImage?.large)}

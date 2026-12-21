@@ -14,6 +14,8 @@
     anilistId,
     imageUrl = '',
     fallbackImageUrl,
+    detail = false,
+    reveal = true,
     verdict,
     notice = '',
     rank,
@@ -26,6 +28,8 @@
     anilistId?: number;
     imageUrl?: string;
     fallbackImageUrl?: string;
+    detail?: boolean;
+    reveal?: boolean;
     verdict?: DiscoveryVerdict;
     notice?: string;
     rank?: number;
@@ -63,49 +67,57 @@
       </button>
     {/if}
 
-    <header class="col-start-1 min-w-0 py-2 {titleRow} {rank ? 'flex items-start gap-2 text-left' : 'my-auto px-2'}">
-      <div class="poster-heading relative min-w-0 flex-1 {verdict ? 'pr-[1.2em]' : ''} {verdict && !rank ? 'pl-[1.2em]' : ''}">
-        <h2 class="line-clamp-4 font-semibold tracking-tight wrap-anywhere">{title}</h2>
-        {#if verdict}
-          <TasteIndicator
-            {verdict}
-            class="absolute top-[0.24em] right-0 size-[0.8em] bg-transparent shadow-none backdrop-blur-none [&_svg]:size-full {verdict === 'love' ? 'text-chart-5' : 'text-(--text)/70'}"
-          />
+    {#if !detail}
+      <header class="col-start-1 min-w-0 py-2 {titleRow} {rank ? 'flex items-start gap-2 text-left' : 'my-auto px-2'}">
+        <h2 class="min-w-0 flex-1 line-clamp-4 font-semibold tracking-tight wrap-anywhere">{title}</h2>
+        {#if rank && score}
+          {@render rating(score)}
         {/if}
-      </div>
-      {#if rank && score}
-        {@render rating(score)}
-      {/if}
-    </header>
+      </header>
+    {/if}
 
     <div class="poster-frame media-placeholder relative col-start-1 overflow-hidden {posterRow}" class:arch={!!rank}>
       {#if imageUrl}
-        <RevealImage src={imageUrl} fallbackSrc={fallbackImageUrl} alt="" loading="lazy" class="peer block h-auto w-full" />
+        <RevealImage
+          src={imageUrl}
+          fallbackSrc={fallbackImageUrl}
+          alt=""
+          loading={detail ? 'eager' : 'lazy'}
+          fetchpriority={detail ? 'high' : 'auto'}
+          {reveal}
+          class="peer block h-auto w-full"
+        />
       {/if}
       <span class="absolute inset-0 grid place-items-center peer-data-[image-state=ready]:hidden">
         <Film class="size-8 text-(--text)/22" />
       </span>
     </div>
+    <TasteIndicator
+      {verdict}
+      class="absolute {posterRow} {rank ? 'top-[calc(15cqw+var(--rank-size)/2)] left-[15cqw] -translate-1/2' : 'top-3 left-3'}"
+    />
     {#if rank}
       <PosterRankBadge {rank} finish={podium[rank - 1] ?? 'platinum'} />
     {/if}
 
-    <footer class="col-start-1 row-start-3 min-w-0 [&>button]:mt-2">
-      {#if (!rank && score) || notice}
-        <div class="flex min-h-7 flex-wrap items-center justify-center gap-x-2 gap-y-1 px-2 py-1 text-[clamp(0.75rem,5.3cqw,1rem)]">
-          {#if !rank && score}
-            {@render rating(score)}
-          {/if}
-          {#if notice}
-            <span class="text-xs text-(--text)/65">{notice}</span>
-          {/if}
-        </div>
-      {/if}
-      <WatchingBadge {series} />
-      {#if footer}
-        {@render footer()}
-      {/if}
-    </footer>
+    {#if !detail}
+      <footer class="col-start-1 row-start-3 min-w-0 [&>button]:mt-2">
+        {#if (!rank && score) || notice}
+          <div class="flex min-h-7 flex-wrap items-center justify-center gap-x-2 gap-y-1 px-2 py-1 text-[clamp(0.75rem,5.3cqw,1rem)]">
+            {#if !rank && score}
+              {@render rating(score)}
+            {/if}
+            {#if notice}
+              <span class="text-xs text-(--text)/65">{notice}</span>
+            {/if}
+          </div>
+        {/if}
+        <WatchingBadge {series} />
+        {#if footer}
+          {@render footer()}
+        {/if}
+      </footer>
+    {/if}
   </article>
 </SeriesMenu>
 

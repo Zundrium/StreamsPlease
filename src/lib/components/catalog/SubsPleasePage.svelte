@@ -294,6 +294,7 @@
 {#if selectedShow}
   <ShowDetailsPage
     show={selectedShow}
+    fallbackImageUrl={archivePoster(selectedShow, selectedLibraryEntry?.imageUrl).fallbackImageUrl}
     day={selectedDay}
     {loadShow}
     {onPlay}

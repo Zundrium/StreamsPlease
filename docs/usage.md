@@ -8,6 +8,12 @@
 6. The Library keeps **Airing** shows at the top. Select a poster for details or adjust the slider below it to change your progress. When you catch up, the episode count changes to a countdown if the next release time is known. Finished series move to **Watching** if you have episodes left or **Completed** if you've watched them all.
 7. Each library show remembers where you stopped in an unwatched episode. Hover over the play button to see the episode and saved position. Starting that episode again resumes from the saved position. The position is saved every 10 seconds and whenever playback pauses. It is cleared once the episode is marked watched, which happens automatically at 80%.
 
+## Poster badges
+
+A heart means **Love**, a neutral face means **OK**, and a thumbs-down means **Not for me**. These badges appear at the top left of the poster. On Top 10 posters, the number in the center shows the series rank for the season.
+
+Open the series and select your current rating to change it. Choose **Unknown** to clear your rating and remove the badge.
+
 ## Torrent providers
 
 Open **Account settings → Preferences → Torrent providers**. Use the switches to choose sources and the arrows or drag handles to set their order. Changes are saved on this device. Both providers start enabled, with SubsPlease first.

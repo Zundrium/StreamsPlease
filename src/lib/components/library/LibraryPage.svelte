@@ -439,6 +439,7 @@
     {#key selectedShow.page}
     <ShowDetailsPage
       show={selectedShow}
+      fallbackImageUrl={scheduledProvider(selectedShow.page, schedule)?.show.image_url}
       day={selectedDay}
       libraryEntry={selectedLibraryEntry}
       discoveryVerdict={selectedDiscoveryVerdict}

@@ -20,7 +20,7 @@
   import type { CatalogDetailsActions } from '$lib/catalog/contracts';
   import { TORRENT_PROVIDERS } from '$lib/settings';
   import { catalogPage, catalogPageId } from '$lib/torrent/providers';
-  import { libraryEntryMatches } from '$lib/library';
+  import { findLibraryEntryIndex } from '$lib/library';
   import type {
     AniListRelationNode, AniListSearchResult, SubsPleaseIndexResponse,
     NyaaRelease, SubsPleaseIndexShow, SubsPleaseScheduleShow, TorrentProviderId
@@ -46,8 +46,12 @@
   let detailHistory = $state<SubsPleaseScheduleShow[]>([]);
   let navigationGeneration = 0;
   let disposed = false;
-  const selectedEntry = $derived(selectedShow ? libraryEntries.find((entry) =>
-    libraryEntryMatches(entry, selectedShow?.anilist_id, selectedShow?.page)) : undefined);
+  const selectedEntry = $derived(selectedShow ? savedEntry(selectedShow.anilist_id, selectedShow.page) : undefined);
+
+  function savedEntry(anilistId?: number, slug?: string) {
+    const entry = libraryEntries[findLibraryEntryIndex(libraryEntries, anilistId, slug)];
+    return anilistId && entry?.anilistId && entry.anilistId !== anilistId ? undefined : entry;
+  }
 
   onDestroy(() => {
     disposed = true;
@@ -164,6 +168,7 @@
 {#if selectedShow}
   <ShowDetailsPage
     show={selectedShow}
+    fallbackImageUrl={search.results.find((anime) => anime.id === selectedShow?.anilist_id)?.coverImage?.large}
     {loadShow} {onPlay} {onPlayTrailer}
     onBack={closeDetails}
     discoveryVerdict={selectedEntry?.discoveryVerdict}
@@ -225,7 +230,10 @@
         <SectionHeader id="search-results-heading" title="Search results" />
         <section class="poster-grid mt-5 xl:grid-cols-6" aria-label={`Search results for ${search.query}`}>
           {#each search.verifiedResults as result (result.anime.id)}
+            {@const slug = result.match && result.match.confidence >= CONFIRMED_MATCH_CONFIDENCE
+              ? result.match.provider.page : undefined}
             <SearchResultCard anime={result.anime} match={result.match}
+              verdict={savedEntry(result.anime.id, slug)?.discoveryVerdict}
               {providers} nyaa={result.nyaa} verified={!search.providerError && !search.nyaaError} {checking}
               onOpen={() => openResult(result.anime, result.match, result.nyaa)} />
           {/each}
@@ -237,9 +245,9 @@
           <SectionHeader id="archive-results-heading" title="SubsPlease archive" count="{search.archiveResults.length} {search.archiveResults.length === 1 ? 'title' : 'titles'}" />
           <div class="poster-grid mt-5 xl:grid-cols-6">
             {#each search.archiveResults as provider (provider.page)}
-              {@const saved = libraryEntries.find((entry) => entry.slug === provider.page)}
+              {@const saved = savedEntry(undefined, provider.page)}
               <AnimePosterCard title={provider.title} slug={provider.page} anilistId={saved?.anilistId} imageUrl={posterUrl(saved?.imageUrl ?? '')}
-                notice="Identity unverified" onOpen={() => openProvider(provider)} />
+                verdict={saved?.discoveryVerdict} notice="Identity unverified" onOpen={() => openProvider(provider)} />
             {/each}
           </div>
         </section>

@@ -65,6 +65,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 ### Discovery
 
 - **Airing.** Go through the season one trailer at a time and mark each show: love it, looks okay, or not for me.
+- **Your ratings.** A badge at the top left of each rated poster shows your choice in the library, search results and SubsPlease. Open the series to change or clear it.
 - **Recommendations.** Suggestions based on the shows you loved. Discovery uses confirmed archive matches when SubsPlease is enabled and catalog suggestions when it is off.
 
 ### Fair seeding, small footprint

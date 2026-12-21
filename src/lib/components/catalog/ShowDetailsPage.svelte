@@ -35,16 +35,15 @@
   import { Separator } from '$lib/components/ui/separator';
   import { Spinner } from '$lib/components/ui/spinner';
   import { Switch } from '$lib/components/ui/switch';
-  import SeriesMenu from '$lib/components/social/SeriesMenu.svelte';
   import WatchingBadge from '$lib/components/social/WatchingBadge.svelte';
   import RevealImage from '$lib/components/shared/RevealImage.svelte';
   import ContextToolbar from '$lib/components/shared/ContextToolbar.svelte';
   import SectionHeader from '$lib/components/shared/SectionHeader.svelte';
   import AiringBar, { timeUntilAiring } from '$lib/components/catalog/AiringBar.svelte';
-  import TasteIndicator from '$lib/components/catalog/TasteIndicator.svelte';
+  import AnimePosterCard from '$lib/components/catalog/AnimePosterCard.svelte';
   import CatalogNotice from '$lib/components/catalog/CatalogNotice.svelte';
   import { isTauri } from '$lib/backend';
-  import { decodeEntities, errorMessage, metadataLabel, posterUrl, preferredTitle } from '$lib/catalog';
+  import { decodeEntities, errorMessage, metadataLabel, posterSources, posterUrl, preferredTitle } from '$lib/catalog';
   import { nextAiringTime } from '$lib/catalog/airing';
   import { playbackSource, preferredDownload, trailerLinks } from '$lib/catalog/media';
   import { TORRENT_PROVIDERS } from '$lib/settings';
@@ -75,6 +74,7 @@
 
   let {
     show,
+    fallbackImageUrl,
     day,
     libraryEntry,
     discoveryVerdict,
@@ -90,6 +90,7 @@
     preferredQuality
   }: {
     show: SubsPleaseScheduleShow;
+    fallbackImageUrl?: string;
     day?: DayName;
     libraryEntry?: LibraryEntry;
     discoveryVerdict?: DiscoveryVerdict;
@@ -467,7 +468,8 @@
       </Alert>
     </div>
   {:else if detailsReady && details}
-  {@const series = { title: details.title, slug: details.slug || show.page, anilistId: details.metadata_id ?? show.anilist_id, imageUrl: details.image_url }}
+  {@const poster = posterSources(details.image_url, show.image_url, fallbackImageUrl, libraryEntry?.imageUrl)}
+  {@const series = { title: details.title, slug: details.slug || show.page, anilistId: details.metadata_id ?? show.anilist_id, imageUrl: poster.imageUrl }}
   <section class="media-placeholder relative isolate min-h-[42rem] overflow-hidden lg:min-h-[52rem]" aria-label="Show introduction">
     {#if details.banner_image_url || details.image_url}
       <RevealImage
@@ -485,18 +487,17 @@
       style="background: linear-gradient(to bottom, rgba(0, 0, 0, 0.14) 0%, transparent 38%, color-mix(in srgb, var(--bg) 22%, transparent) 62%, color-mix(in srgb, var(--bg) 72%, transparent) 80%, var(--bg) 96%);"
     ></div>
 
-    <div class="mx-auto flex min-h-[42rem] max-w-7xl items-end px-6 pb-40 pt-36 lg:min-h-[52rem] lg:px-12 lg:pb-64">
+    <div class="mx-auto flex min-h-[42rem] max-w-7xl items-end px-6 pb-40 pt-24 md:pt-36 lg:min-h-[52rem] lg:px-12 lg:pb-64">
       <div class="grid w-full items-end gap-7 md:grid-cols-[11rem_minmax(0,1fr)] lg:grid-cols-[13rem_minmax(0,1fr)]">
-        <div class="hidden overflow-hidden rounded-xl shadow-2xl shadow-black/35 md:block">
+        <div class="mx-auto w-36 rounded-xl shadow-2xl shadow-black/35 md:w-full" class:bg-black={upcoming}>
           {#if airingAt}<AiringBar {airingAt} />{/if}
-          <SeriesMenu {series} class="media-placeholder relative block aspect-[3/4]">
-            {#if details.image_url}
-              <RevealImage class="size-full object-cover" src={posterUrl(details.image_url)} alt="" loading="eager" fetchpriority="high" reveal={mediaRevealReady} />
-            {:else}
-              <span class="grid size-full place-items-center"><Film class="size-10 text-(--text)/25" /></span>
-            {/if}
-            <TasteIndicator verdict={discoveryVerdict} class="absolute bottom-3 right-3" />
-          </SeriesMenu>
+          <AnimePosterCard
+            {...series}
+            fallbackImageUrl={poster.fallbackImageUrl}
+            verdict={discoveryVerdict}
+            reveal={mediaRevealReady}
+            detail
+          />
         </div>
         <div class="pb-2 drop-shadow-sm">
           {#if prequelRelations.length || sequelRelations.length}
