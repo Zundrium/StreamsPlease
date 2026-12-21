@@ -83,10 +83,13 @@ impl Pair {
                 panic!()
             };
             let addr = published(self.recipient.id());
+            let join = encode_invite(&addr, &new_ticket()).unwrap();
             let social = self.social.clone();
             tokio::spawn(async move {
                 social
-                    .receive(addr, connection, (send, recv), from, request, None)
+                    .receive(addr, connection, (send, recv), from, request, |_| {
+                        Some(join)
+                    })
                     .await;
             });
         };
@@ -152,6 +155,7 @@ async fn activity_and_invitations_require_consent_and_removal_takes_effect_immed
         panic!()
     };
     assert_eq!(status.watching, Some(activity()));
+    verify_invite(status.rejoin.as_deref().unwrap(), pair.recipient.id()).unwrap();
 
     let (client, mut send, mut recv) = pair
         .request(Request::Invite {
@@ -185,6 +189,7 @@ async fn activity_and_invitations_require_consent_and_removal_takes_effect_immed
         panic!()
     };
     assert!(status.watching.is_none());
+    assert!(status.rejoin.is_some());
     pair.social.remove(pair.sender.id()).await.unwrap();
     assert!(matches!(pair.status().await, Reply::Unavailable {}));
     pair.close().await;

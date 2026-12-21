@@ -13,7 +13,8 @@
     compact?: boolean;
   } = $props();
 
-  const { social, room } = getTogether();
+  const together = getTogether();
+  const { social, room } = together;
   let id = $derived(friendId(person.friendCode));
   let self = $derived(person.id === selfId || (id && id === social.id));
   let pending = $derived(Boolean(social.pending[id]));
@@ -29,7 +30,7 @@
     ? 'bg-chart-2' : person.phase === 'loading' ? 'bg-chart-3' : 'bg-neutral-500');
 
   function add() {
-    if (canAdd && person.friendCode) void social.send(person.friendCode, { type: 'add' });
+    if (canAdd && person.friendCode) void together.add(person.friendCode);
   }
 </script>
 

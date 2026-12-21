@@ -320,6 +320,7 @@
     playbackGeneration: () => episodeRequests.current,
     follow: library.followShared,
     showPlayer: () => changeActiveView('player'),
+    currentEpisode: () => current && !trailerPlayback ? playingEpisode : null,
     adopt: () => {
       if (playingEpisode && current) room.adopt(playingEpisode, localPlayback, playback.speed);
     }
@@ -438,7 +439,8 @@
       livePeers === 0 &&
       downloadSpeed === 0
   );
-  let retryEpisode = $derived(room.role === 'solo' ? openingEpisode ?? playingEpisode : null);
+  let soloPlayback = $derived(room.role === 'solo' || room.idleHost || (room.automatic && room.role === 'connecting'));
+  let retryEpisode = $derived(soloPlayback ? openingEpisode ?? playingEpisode : null);
   let bitrateLabel = $derived(
     tracks.find((track) => track.type === 'video')?.codec?.toUpperCase() ??
       (current?.video.name.toLowerCase().endsWith('.mkv') ? 'MKV' : 'AUTO')
@@ -609,10 +611,7 @@
   });
 
   $effect(() => {
-    if (room.closeReason) {
-      untrack(() => together.reset());
-      together.panel = 'room';
-    }
+    if (room.closeReason) untrack(() => void together.closed());
   });
 
   $effect(() => {
@@ -1239,9 +1238,9 @@
       return;
     }
     flushResumePoint();
-    const startAt = room.role === 'host' ? together.resume(request) ?? savedResumeTime(request) : savedResumeTime(request);
-    if (room.role !== 'host') await startEpisode(request, startAt);
-    else if (!room.load(request, startAt)) together.panel = 'room';
+    if (room.role === 'host' && !room.idleHost) {
+      if (!room.load(request, together.resume(request) ?? savedResumeTime(request))) together.panel = 'room';
+    } else await startEpisode(request, savedResumeTime(request));
   }
 
   async function startEpisode(request: EpisodePlaybackRequest, startAt: number) {
@@ -1261,6 +1260,7 @@
     if (!started || !episodeRequests.isCurrent(generation)) return;
     openingEpisode = null;
     playingEpisode = request;
+    together.syncCurrentEpisode();
     void prepareNextEpisode(request, generation);
   }
 
@@ -1516,10 +1516,10 @@
   <AppNavigation
     {activeView}
     onNavigate={(view) => void changeActiveView(view)}
-    roomActive={room.role !== 'solo'}
+    roomActive={!soloPlayback}
     online={Boolean(social.code)}
-    roomParticipants={room.roster.length}
-    onOpenRoom={() => (together.panel = room.role === 'solo' && social.code ? 'friends' : 'room')}
+    roomParticipants={room.idleHost ? 0 : room.roster.length}
+    onOpenRoom={() => (together.panel = soloPlayback && (social.code || social.friends.length) && !room.locked ? 'friends' : 'room')}
   />
   {/if}
 
@@ -1628,7 +1628,7 @@
           onpointerdown={revealPlayerUi}
           onpointerleave={concealPlayerUi}
         >
-          {#if room.role === 'host' || room.role === 'guest'}
+          {#if (room.role === 'host' && !room.idleHost) || room.role === 'guest'}
             <RoomOverlay hasVideo={Boolean(current)} />
           {/if}
           {#if !current && phase === 'idle'}

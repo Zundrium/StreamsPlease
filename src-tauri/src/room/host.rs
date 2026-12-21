@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
@@ -43,6 +43,7 @@ struct PeerTable {
     ended: bool,
     locked: bool,
     tickets: HashMap<PublicKey, String>,
+    removed: HashSet<PublicKey>,
     state: RoomState,
     roster: Vec<Participant>,
     peers: HashMap<u32, Peer>,
@@ -204,7 +205,7 @@ impl HostSession {
             .peers
             .remove(&id)
             .ok_or("That guest is no longer in the room.")?;
-        table.tickets.remove(&peer.endpoint_id);
+        table.remove_guest(peer.endpoint_id);
         peer.dismiss(CloseReason::Removed);
         self.room.emit(
             &mut table,
@@ -268,10 +269,27 @@ impl PeerTable {
                 return Err("The episode changed. Send a new invitation.".into());
             }
         }
-        let ticket = new_ticket();
-        let invite = encode_invite(address, &ticket)?;
-        self.tickets.insert(peer, ticket);
+        let invite = self.ticket(address, peer)?;
+        self.removed.remove(&peer);
         Ok(invite)
+    }
+
+    fn friend_join(&mut self, address: &EndpointAddr, peer: PublicKey) -> Option<String> {
+        if self.removed.contains(&peer) {
+            return None;
+        }
+        self.can_invite(peer).ok()?;
+        self.ticket(address, peer).ok()
+    }
+
+    fn ticket(&mut self, address: &EndpointAddr, peer: PublicKey) -> Result<String, String> {
+        let ticket = self.tickets.entry(peer).or_insert_with(new_ticket);
+        encode_invite(address, ticket)
+    }
+
+    fn remove_guest(&mut self, peer: PublicKey) {
+        self.tickets.remove(&peer);
+        self.removed.insert(peer);
     }
 
     fn recognizes(&self, peer: PublicKey, ticket: &str) -> bool {
@@ -303,6 +321,7 @@ impl PeerTable {
             ended: false,
             locked: false,
             tickets: HashMap::new(),
+            removed: HashSet::new(),
             state: RoomState::default(),
             roster: vec![host],
             peers: HashMap::new(),
@@ -413,11 +432,11 @@ fn listen(
                         if social.is_some() =>
                     {
                         if let Some(social) = social {
-                            let rejoin = room
-                                .as_ref()
-                                .and_then(|host| host.rejoin(connection.remote_id()));
                             social
-                                .receive(addr, connection, (send, recv), from, request, rejoin)
+                                .receive(addr, connection, (send, recv), from, request, |peer| {
+                                    let host = room.as_ref()?;
+                                    host.table().friend_join(&host.endpoint.addr(), peer)
+                                })
                                 .await;
                         }
                     }
@@ -429,13 +448,6 @@ fn listen(
 }
 
 impl HostRoom {
-    fn rejoin(&self, peer: PublicKey) -> Option<String> {
-        let table = self.table();
-        let ticket = table.tickets.get(&peer)?;
-        table.can_invite(peer).ok()?;
-        encode_invite(&self.endpoint.addr(), ticket).ok()
-    }
-
     fn table(&self) -> MutexGuard<'_, PeerTable> {
         self.table
             .lock()
@@ -669,6 +681,41 @@ mod tests {
     use iroh::{defaults::prod::default_relay_map, RelayUrl, SecretKey};
 
     use super::{super::protocol::tests::participant, *};
+
+    #[test]
+    fn friends_can_join_without_an_invitation_until_the_host_blocks_entry() {
+        let relay = default_relay_map().urls::<Vec<RelayUrl>>()[0].clone();
+        let addr = EndpointAddr::new(SecretKey::generate().public()).with_relay_url(relay);
+        let friend = SecretKey::generate().public();
+        let other = SecretKey::generate().public();
+        let mut table = PeerTable::new(
+            encode_invite(&addr, &new_ticket()).unwrap(),
+            participant(0, "Host"),
+        );
+        table.locked = true;
+        assert!(table.friend_join(&addr, friend).is_none());
+        assert!(table.tickets.is_empty());
+        table.locked = false;
+        let invite = table.friend_join(&addr, friend).unwrap();
+        let ticket = super::super::invite::parse_invite(&invite).unwrap().ticket;
+        assert_ne!(invite, table.invite);
+        assert!(table.recognizes(friend, &ticket));
+        assert!(!table.recognizes(other, &ticket));
+        assert_eq!(table.friend_join(&addr, friend).unwrap(), invite);
+        assert_eq!(table.issue_ticket(&addr, friend, None).unwrap(), invite);
+        table.locked = true;
+        assert!(table.friend_join(&addr, friend).is_none());
+        table.locked = false;
+        table.remove_guest(friend);
+        assert!(!table.recognizes(friend, &ticket));
+        assert!(table.friend_join(&addr, friend).is_none());
+        assert!(table.friend_join(&addr, other).is_some());
+        let accepted = table.issue_ticket(&addr, friend, None).unwrap();
+        assert_ne!(accepted, invite);
+        assert_eq!(table.friend_join(&addr, friend).unwrap(), accepted);
+        table.end();
+        assert!(table.friend_join(&addr, friend).is_none());
+    }
 
     #[test]
     fn targeted_tickets_are_bound_to_one_device_and_one_open_room() {

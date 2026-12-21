@@ -11,7 +11,7 @@ import { friendId } from '../src/lib/social/codes.ts';
 import { SocialSession } from '../src/lib/social/session.svelte.ts';
 import { WatchTogether } from '../src/lib/social/together.svelte.ts';
 import type { Friend, FriendStatus, SocialAction, SocialRequest, SubsPleaseShowResponse, Watching } from '../src/lib/types.ts';
-import { FakePlayer, FakeTime, media, roomState, settle } from './room-fakes.ts';
+import { FakePlayer, FakeTime, localPlayback, media, roomState, settle } from './room-fakes.ts';
 
 const { self, alice, mika, jo } = PREVIEW_PEOPLE;
 const id = friendId(self.code);
@@ -27,8 +27,14 @@ function status(person: Friend): FriendStatus {
   return { person, watching: null, rejoin: null };
 }
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, options: {
+  friends?: Friend[];
+  startOnline?: boolean;
+  failHost?: boolean;
+  active?: boolean;
+} = {}) {
   const values = new Map<string, string>();
+  values.set('streamsplease.settings.v1', JSON.stringify({ startOnline: options.startOnline }));
   const localStorage = {
     getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => values.set(key, value)
@@ -39,22 +45,28 @@ async function setup(t: TestContext) {
   const channel: RoomChannel = { onmessage: () => undefined };
   const rooms: RoomChannel[] = [];
   const calls: string[] = [];
+  const joins: string[] = [];
   const updates: Array<{ name: string; watching: Watching | null }> = [];
   const followed: string[] = [];
   const deferred = new Map<string, (result: FriendStatus | null) => void>();
   let generation = 0;
-  let answer = { friend: alice, invite: previewInvite(alice) };
+  let answer: { friend: Friend; invite: string | null } = { friend: alice, invite: previewInvite(alice) };
   let failJoin = false;
-  const call = (async (command: string, args: { code: string; action: SocialAction; name: string; watching: Watching | null }) => {
+  let failHost = options.failHost;
+  let active = options.active;
+  const call = (async (command: string, args: { code: string; action: SocialAction; name: string; watching: Watching | null; invite: string }) => {
     calls.push(command);
     switch (command) {
-      case 'social_profile': return { id, friends: [alice, mika] };
+      case 'social_profile': return { id, friends: options.friends ?? [alice, mika] };
       case 'social_update': updates.push(args); return;
       case 'social_online': return self.code;
       case 'social_contact': return new Promise<FriendStatus | null>((resolve) => deferred.set(args.code, resolve));
       case 'social_answer': return answer;
-      case 'room_host': return { invite: previewInvite(self) };
+      case 'room_host':
+        if (failHost) throw new Error('No relay answered.');
+        return { invite: previewInvite(self) };
       case 'room_join':
+        joins.push(args.invite);
         if (failJoin) throw new Error('Locked');
         return { selfId: 1, hostName: alice.name };
     }
@@ -74,7 +86,11 @@ async function setup(t: TestContext) {
     room, social, quality: () => '1080', loadShow: async () => details,
     follow: (series) => followed.push(series.title),
     playbackGeneration: () => generation,
-    showPlayer: async () => undefined, adopt: () => undefined
+    showPlayer: async () => undefined,
+    currentEpisode: () => active === undefined ? null : media(),
+    adopt: () => {
+      if (active !== undefined) room.adopt(media(), localPlayback({ paused: !active, position: 58, sampledAt: time.now }), 1);
+    }
   });
   t.after(() => {
     together.dispose();
@@ -96,15 +112,18 @@ async function setup(t: TestContext) {
     emit({ type: 'peerJoined', id: guestId, name: friend.name, friendCode: friend.code });
   }
   return {
-    room, social, together, player, calls, channel, updates, followed, reply, emit, join, values,
+    room, social, together, player, calls, channel, updates, followed, reply, emit, join, joins, values, time,
+    allowHost: () => { failHost = false; },
+    setActive: (watching: boolean) => { active = watching; },
+    friendAnswer: () => { answer = { friend: alice, invite: null }; },
     replacePlayback: () => { generation++; },
     wrongRoom: () => { answer = { friend: alice, invite: previewInvite(mika) }; },
     rejectJoin: () => { failJoin = true; }
   };
 }
 
-test('a generated name and opt-in viewing preference persist without opening a connection', async (t) => {
-  const { social, calls, updates } = await setup(t);
+test('a profile without friends starts offline and can go online to exchange friend codes', async (t) => {
+  const { social, calls, updates, together } = await setup(t, { friends: [] });
   assert.deepEqual(calls, ['social_profile']);
   assert.equal(social.name, 'Viewer-' + id.slice(0, 6));
   assert.equal(loadSettings().roomDisplayName, social.name);
@@ -113,7 +132,8 @@ test('a generated name and opt-in viewing preference persist without opening a c
   social.publish(social.name, request.watching);
   await settle();
   assert.deepEqual(updates, [{ name: 'Alex Blue', watching: null }]);
-  assert.equal(await social.goOnline(), true);
+  assert.equal(await together.goOnline(), true);
+  assert.equal(calls.at(-1), 'social_online');
   social.publish(social.name, request.watching);
   await settle();
   assert.equal(updates.length, 1);
@@ -128,6 +148,236 @@ test('a generated name and opt-in viewing preference persist without opening a c
   assert.equal(updates.at(-1)?.watching, null);
   social.setSharing(false);
   assert.equal(loadSettings().shareActivity, undefined);
+});
+
+test('a saved friend opens one room at startup without sharing or changing solo playback', async (t) => {
+  const { social, room, together, calls, player, time } = await setup(t, { friends: [alice], active: true });
+  assert.equal(social.startOnline, true);
+  assert.equal(room.idleHost, true);
+  assert.equal(social.code, self.code);
+  assert.equal(together.panel, null);
+  assert.equal(room.roomState?.media, null);
+  assert.equal(await together.goOnline(), false);
+  await time.advance(12_000);
+  assert.deepEqual(calls, ['social_profile', 'room_host', 'room_send']);
+  assert.deepEqual(player.calls, []);
+  await together.leave();
+  await time.advance(12_000);
+  assert.equal(room.role, 'solo');
+  assert.equal(social.code, '');
+  assert.equal(calls.at(-1), 'room_leave');
+});
+
+test('startup can be disabled persistently and manual online still opens a friends room', async (t) => {
+  const { social, room, together, calls } = await setup(t, { startOnline: false });
+  assert.deepEqual(calls, ['social_profile']);
+  assert.equal(social.startOnline, false);
+  assert.equal(loadSettings().startOnline, false);
+  assert.equal(await together.goOnline(), true);
+  assert.equal(room.idleHost, true);
+  social.setStartOnline(true);
+  assert.equal(loadSettings().startOnline, undefined);
+  social.setStartOnline(false);
+  assert.equal(loadSettings().startOnline, false);
+  assert.equal(room.idleHost, true);
+});
+
+test('a failed automatic connection stays quiet and can be retried without a loop', async (t) => {
+  const { room, social, together, calls, allowHost } = await setup(t, { failHost: true });
+  assert.equal(room.role, 'solo');
+  assert.equal(together.panel, null);
+  assert.equal(social.code, '');
+  assert.match(social.notice?.text ?? '', /relay/);
+  assert.deepEqual(calls, ['social_profile', 'room_host', 'room_leave']);
+  allowHost();
+  assert.equal(await together.goOnline(), true);
+  assert.equal(room.error, '');
+  assert.equal(room.idleHost, true);
+});
+
+test('making the first friend opens a room and removing the last friend closes it', async (t) => {
+  const { room, social, together, calls, reply } = await setup(t, { friends: [] });
+  const sending = together.add(alice.code);
+  await settle();
+  assert.equal(room.role, 'solo');
+  reply(alice);
+  assert.equal(await sending, true);
+  assert.equal(room.idleHost, true);
+  assert.equal(calls.filter((name) => name === 'room_host').length, 1);
+  const next = together.add(mika.code);
+  reply(mika);
+  await next;
+  await together.remove(alice);
+  assert.equal(room.role, 'host');
+  await together.remove(mika);
+  assert.equal(social.friends.length, 0);
+  assert.equal(social.code, '');
+  assert.equal(room.role, 'solo');
+});
+
+test('accepting the first friend request starts hosting on the receiving side', async (t) => {
+  const { room, together, channel, friendAnswer } = await setup(t, { friends: [] });
+  await together.goOnline();
+  friendAnswer();
+  const add = { type: 'friendRequest', id: other, from: alice } as const;
+  channel.onmessage(add);
+  await together.answer(add, true);
+  assert.equal(room.idleHost, true);
+});
+
+test('adding a first friend from the guest roster opens a room after leaving', async (t) => {
+  const { room, social, together, emit, reply } = await setup(t, { friends: [] });
+  await together.join(previewInvite(alice));
+  const base = { phase: 'idle', progress: null, blocking: false };
+  emit({ type: 'roster', participants: [
+    { ...base, id: 0, name: alice.name, host: true, friendCode: alice.code },
+    { ...base, id: 1, name: social.name, host: false, friendCode: self.code }
+  ] });
+  const adding = together.add(alice.code);
+  reply(alice);
+  assert.equal(await adding, true);
+  assert.equal(room.role, 'guest');
+  await together.leave();
+  assert.equal(room.idleHost, true);
+});
+
+test('automatic hosts can join each other and return to hosting after leaving or losing the room', async (t) => {
+  const { room, social, together, emit } = await setup(t);
+  await together.join(previewInvite(alice), null);
+  assert.equal(room.role, 'guest');
+  assert.equal(room.automatic, false);
+  await together.leave();
+  assert.equal(room.idleHost, true);
+  await together.join(previewInvite(alice), null);
+  emit({ type: 'closed', reason: 'ended' });
+  await together.closed();
+  assert.equal(room.idleHost, true);
+  assert.equal(social.code, self.code);
+  await together.leave();
+  assert.equal(room.role, 'solo');
+});
+
+test('direct join looks up a fresh ticket before replacing an open room', async (t) => {
+  const { room, social, together, joins, reply } = await setup(t);
+  const old = previewInvite(alice);
+  const fresh = old.split('#')[0] + '#' + 'u'.repeat(52);
+  social.presence = { [other]: { watching: null, rejoin: old } };
+  const denied = together.joinFriend(alice);
+  reply(alice);
+  await denied;
+  assert.equal(joins.length, 0);
+  assert.equal(room.idleHost, true);
+  const allowed = together.joinFriend(alice);
+  reply(alice, { ...status(alice), rejoin: fresh });
+  await allowed;
+  assert.deepEqual(joins, [fresh]);
+  assert.equal(room.role, 'guest');
+});
+
+test('a late join lookup cannot switch rooms after cancelling, closing the panel or going offline', async (t) => {
+  const { room, together, joins, reply } = await setup(t);
+  together.panel = 'friends';
+  let selected = true;
+  const cancelled = together.joinFriend(alice, () => selected);
+  selected = false;
+  reply(alice, { ...status(alice), rejoin: previewInvite(alice) });
+  await cancelled;
+  assert.equal(room.idleHost, true);
+  assert.equal(together.opening, false);
+  const closed = together.joinFriend(alice);
+  together.close();
+  reply(alice, { ...status(alice), rejoin: previewInvite(alice) });
+  await closed;
+  assert.equal(room.idleHost, true);
+  const offline = together.joinFriend(alice);
+  await together.leave();
+  reply(alice, { ...status(alice), rejoin: previewInvite(alice) });
+  await offline;
+  assert.equal(room.role, 'solo');
+  assert.equal(joins.length, 0);
+});
+
+test('friends sync to the current position even with activity hidden, leaving keeps solo playback', async (t) => {
+  const { room, social, together, join, emit, player } = await setup(t, { active: true });
+  assert.equal(social.shareActivity, false);
+  join(alice);
+  assert.equal(room.idleHost, false);
+  assert.equal(room.wantsPlay, true);
+  assert.equal(room.roomState?.position, 58);
+  assert.equal(room.roomState?.media?.title, 'Sintel');
+  assert.equal(together.badge(media()), 'Alice');
+  assert.equal(together.canShareEpisode, false);
+  assert.equal(player.calls.some((action) => action.startsWith('load:')), false);
+  emit({ type: 'peerLeft', id: 1, reason: 'left' });
+  assert.equal(room.idleHost, true);
+  assert.equal(player.calls.includes('stop'), false);
+  join(mika);
+  assert.equal(room.roomState?.media?.title, 'Sintel');
+  assert.equal(together.groups(media()).length, 2);
+});
+
+test('a paused episode syncs without playing, and a brief disconnect preserves the room', async (t) => {
+  const { room, join, emit, time, player } = await setup(t, { active: false });
+  join(alice);
+  assert.equal(room.wantsPlay, false);
+  assert.equal(room.roomState?.position, 58);
+  assert.equal(room.roomState?.media?.title, 'Sintel');
+  assert.equal(player.calls.includes('play'), false);
+  const seq = room.roomState?.mediaSeq;
+  emit({ type: 'peerLeft', id: 1, reason: 'lost' });
+  await time.advance(500);
+  join(alice);
+  await time.advance(30_000);
+  assert.equal(room.roomState?.mediaSeq, seq);
+  assert.equal(room.roomState?.media?.title, 'Sintel');
+  emit({ type: 'peerLeft', id: 1, reason: 'lost' });
+  await time.advance(30_000);
+  assert.equal(room.idleHost, true);
+});
+
+test('an episode still opening when a friend joins syncs when ready and stays stopped after Stop for everyone', async (t) => {
+  const { room, together, join, setActive } = await setup(t);
+  join(alice);
+  assert.equal(room.roomState?.media, null);
+  setActive(true);
+  together.syncCurrentEpisode();
+  assert.equal(room.roomState?.position, 58);
+  room.stop();
+  together.syncRoom();
+  assert.equal(room.roomState?.media, null);
+});
+
+test('a guest with a shared room code alone does not trigger automatic episode sharing', async (t) => {
+  const { room, together, join } = await setup(t, { friends: [alice], active: true });
+  join(mika);
+  assert.equal(room.roomState?.media, null);
+  assert.equal(together.canShareEpisode, true);
+  join(alice, 2);
+  assert.equal(room.roomState?.position, 58);
+});
+
+test('a direct invitation starts syncing when the invited friend joins', async (t) => {
+  const { room, together, reply, join } = await setup(t, { active: true });
+  const sending = together.sendInvites([alice]);
+  await settle();
+  reply(alice);
+  await sending;
+  assert.equal(Boolean(room.roomState?.media), false);
+  join(alice);
+  assert.equal(room.roomState?.media?.title, 'Sintel');
+});
+
+test('removing a badge on the next episode keeps it removed through room updates', async (t) => {
+  const { room, together, join } = await setup(t, { active: true });
+  join(alice);
+  assert.equal(together.badge(media()), 'Alice');
+  room.load(media('02'), 0);
+  together.syncRoom();
+  together.unmark(media(), [other]);
+  room.pause();
+  together.syncRoom();
+  together.record(media('02'), 30, 200);
+  assert.equal(together.badge(media()), '');
 });
 
 test('friend requests are explicit and delayed responses cannot restore a previous session', async (t) => {
@@ -169,7 +419,7 @@ test('stale status responses cannot restore removed friends or their badges', as
 });
 
 test('poster playback waits for acceptance and the right guest, even if another friend joined first', async (t) => {
-  const { together, room, player, join, emit, reply, followed } = await setup(t);
+  const { together, room, player, join, emit, reply, followed } = await setup(t, { active: true });
   const sending = together.sendInvites([alice], invitation);
   await settle();
   assert.equal(room.role, 'host');
@@ -188,6 +438,7 @@ test('poster playback waits for acceptance and the right guest, even if another 
   together.record(media(), 33.6, 200);
   assert.equal(together.resume(media()), 33);
   together.unmark(media(), [other]);
+  together.syncRoom();
   together.record(media(), 45, 200);
   assert.equal(together.badge(media()), '');
 });
@@ -260,13 +511,13 @@ test('a previously saved pair survives a larger group invitation for the same sh
   assert.equal(together.groups(media()).find((mark) => mark.members.length === 1)?.position, 111);
 });
 
-test('declining a poster invitation leaves no badge, active room or new playback', async (t) => {
+test('declining a poster invitation leaves the automatic room open without a badge or playback', async (t) => {
   const { together, room, player, reply } = await setup(t);
   const sending = together.sendInvites([alice], invitation);
   await settle();
   reply(alice, null);
   await sending;
-  assert.equal(room.role, 'solo');
+  assert.equal(room.idleHost, true);
   assert.equal(together.waiting, '');
   assert.deepEqual(together.marks, []);
   assert.deepEqual(player.calls, []);
@@ -311,7 +562,7 @@ test('an incoming episode invite marks the correct show only after a verified ro
   assert.match(social.notice?.text ?? '', /Only the host/);
 });
 
-test('a bad room response cannot switch sessions and failed admission tears down the old listener', async (t) => {
+test('a bad room response cannot switch sessions and a failed join restores availability', async (t) => {
   const { together, social, room, channel, calls, wrongRoom, rejectJoin } = await setup(t);
   await social.goOnline();
   wrongRoom();
@@ -324,8 +575,8 @@ test('a bad room response cannot switch sessions and failed admission tears down
   assert.equal(social.code, self.code);
   rejectJoin();
   await together.join(previewInvite(alice));
-  assert.equal(room.role, 'solo');
+  assert.equal(room.idleHost, true);
   assert.equal(room.error, 'Locked');
-  assert.equal(social.code, '');
-  assert.equal(calls.at(-1), 'room_leave');
+  assert.equal(social.code, self.code);
+  assert.deepEqual(calls.slice(-4), ['room_join', 'room_leave', 'room_host', 'room_send']);
 });

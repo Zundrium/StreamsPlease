@@ -57,6 +57,7 @@ export class PreviewRoom {
   private state: RoomState | null = null;
   private selfName = '';
   private invited = false;
+  private locked = false;
   private nextGuest = 3;
   private hostFriend = PREVIEW_PEOPLE.host;
   private selfStatus: GuestStatus | null = null;
@@ -67,9 +68,11 @@ export class PreviewRoom {
     this.setTimer = setTimer;
   }
 
-  host({ onEvent }: { name: string; onEvent: RoomChannel }): RoomHostResult {
+  host({ onEvent }: { name: string; onEvent: RoomChannel }, simulateGuests = true): RoomHostResult {
     this.reset('host', onEvent);
-    for (const guest of PREVIEW_GUESTS) this.later(guest.joinsAfterMs, () => { if (!this.invited) this.guestJoins(guest); });
+    if (simulateGuests) {
+      for (const guest of PREVIEW_GUESTS) this.later(guest.joinsAfterMs, () => { if (!this.invited) this.guestJoins(guest); });
+    }
     return { invite: PREVIEW_INVITE };
   }
 
@@ -115,8 +118,9 @@ export class PreviewRoom {
     this.emit({ type: 'peerLeft', id, reason: 'removed' });
   }
 
-  lock(_args: { locked: boolean }): void {
+  lock({ locked }: { locked: boolean }): void {
     if (this.role !== 'host') throw new Error('Only the host can do this.');
+    this.locked = locked;
   }
 
   leave(): void {
@@ -127,6 +131,7 @@ export class PreviewRoom {
     for (const cancel of this.timers) cancel();
     this.timers.clear();
     this.invited = false;
+    this.locked = false;
     this.role = role;
     this.channel = channel;
     this.guests = new Map();
@@ -158,6 +163,7 @@ export class PreviewRoom {
   }
 
   private guestJoins(guest: PreviewGuest): void {
+    if (this.locked) return;
     this.guests.set(guest.id, guest);
     this.emit({ type: 'peerJoined', id: guest.id, name: guest.name, friendCode: guest.friendCode });
     this.emit({ type: 'route', id: guest.id, route: guest.route });

@@ -1,6 +1,7 @@
 import {
   END_OF_FILE_SECONDS,
   INITIAL_ROOM_STATE,
+  PEER_SILENCE_MS,
   READY_SETTLE_MS,
   ROSTER_BROADCAST_INTERVAL_MS,
   START_LEAD_MS,
@@ -32,6 +33,7 @@ export type HostControllerOptions = {
   setTimer: SetTimer;
   name: string;
   friendCode?: string;
+  automatic?: boolean;
   onChange?: () => void;
 };
 
@@ -94,6 +96,7 @@ export class HostController {
   private clearSince: number | null = null;
   private cancelSettle: (() => void) | null = null;
   private cancelTick: (() => void) | null = null;
+  private cancelRelease: (() => void) | null = null;
   private disposed = false;
 
   constructor(options: HostControllerOptions) {
@@ -114,7 +117,6 @@ export class HostController {
     );
     this.state = { ...this.state, hostTime: options.now() };
     this.refresh();
-    this.armTick();
   }
 
   get roomState(): RoomState {
@@ -214,17 +216,27 @@ export class HostController {
   localChanged(local: LocalPlayback): void {
     this.local = local;
     this.reconciler.localChanged();
-    this.refresh();
+    if (this.state.media || this.reconciler.hasMedia) this.refresh();
   }
 
   handleEvent(event: RoomEvent): void {
     if (this.disposed) return;
     switch (event.type) {
       case 'peerJoined':
+        this.cancelRelease?.();
+        this.cancelRelease = null;
         this.guests.set(event.id, { name: event.name, friendCode: event.friendCode, status: null, bypassed: false });
         break;
       case 'peerLeft':
-        this.guests.delete(event.id);
+        if (!this.guests.delete(event.id)) return;
+        if (this.options.automatic && !this.guests.size && this.state.media) {
+          if (event.reason === 'lost') {
+            this.cancelRelease = this.options.setTimer(() => this.releasePlayback(), PEER_SILENCE_MS * 2);
+          } else {
+            this.releasePlayback();
+            return;
+          }
+        }
         break;
       case 'peerStatus': {
         const guest = this.guests.get(event.id);
@@ -256,6 +268,13 @@ export class HostController {
     this.clearSettle();
     this.cancelTick?.();
     this.cancelTick = null;
+    this.cancelRelease?.();
+  }
+
+  private releasePlayback(): void {
+    this.cancelRelease = null;
+    this.reconciler.release();
+    this.stop();
   }
 
   private refresh(): void {
@@ -280,6 +299,7 @@ export class HostController {
       ready: this.self.phase === 'ready'
     });
     this.publishRoster();
+    this.armTick();
     this.notify();
   }
 
@@ -398,15 +418,17 @@ export class HostController {
   }
 
   private armTick(): void {
+    if (this.cancelTick || (!this.state.media && !this.guests.size && !this.reconciler.hasMedia)) return;
     this.cancelTick = this.options.setTimer(() => {
+      this.cancelTick = null;
       this.heartbeat();
       this.refresh();
-      this.armTick();
     }, TICK_MS);
   }
 
   private heartbeat(): void {
     const { state, local } = this;
+    if (!state.media && !this.guests.size) return;
     const idle = this.options.now() - this.stateBroadcast.lastSentAt;
     if (!state.playing) {
       if (idle >= STATE_HEARTBEAT_PAUSED_MS) this.stateBroadcast.request();

@@ -110,11 +110,15 @@ impl Identity {
     }
 
     pub async fn knows(&self, id: PublicKey) -> bool {
-        self.friends
-            .lock()
-            .await
+        self.with_friend(id, || ()).await.is_some()
+    }
+
+    pub async fn with_friend<T>(&self, id: PublicKey, action: impl FnOnce() -> T) -> Option<T> {
+        let friends = self.friends.lock().await;
+        friends
             .iter()
             .any(|person| person.id().ok() == Some(id))
+            .then(action)
     }
 
     pub async fn remember(&self, friend: Friend, allow_new: bool) -> Result<(), String> {

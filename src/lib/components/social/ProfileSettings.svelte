@@ -36,8 +36,15 @@
     </form>
     <label class="flex items-center justify-between gap-5 border-t border-(--text)/8 px-5 py-4">
       <span class="min-w-0">
+        <strong class="block text-sm">Go online at startup</strong>
+        <small class="mt-1 block leading-relaxed text-(--text)/55">If you have friends, open a room automatically. Friends who join sync to your current episode, even when paused. People you connect with can see your IP address.</small>
+      </span>
+      <Switch checked={social.startOnline} aria-label="Go online at startup" onCheckedChange={(enabled) => social.setStartOnline(enabled)} />
+    </label>
+    <label class="flex items-center justify-between gap-5 border-t border-(--text)/8 px-5 py-4">
+      <span class="min-w-0">
         <strong class="block text-sm">Share what I’m watching</strong>
-        <small class="mt-1 block leading-relaxed text-(--text)/55">Friends can see the current series and episode while you’re online and watching. Your Library stays private.</small>
+        <small class="mt-1 block leading-relaxed text-(--text)/55">Show the title and episode in your friends’ lists while you’re watching, before they join you.</small>
       </span>
       <Switch checked={social.shareActivity} aria-label="Share what I’m watching" onCheckedChange={(share) => social.setSharing(share)} />
     </label>

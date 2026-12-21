@@ -39,7 +39,7 @@
   let notice = $derived(room.error || (room.closeReason ? CLOSE_MESSAGES[room.closeReason] : ''));
   let eyebrow = $derived.by(() => {
     if (together.panel === 'invite') return 'Invite friends';
-    if (together.panel === 'friends') return social.code ? 'Online' : 'On this device';
+    if (together.panel === 'friends') return social.code ? 'Online' : room.role === 'connecting' ? 'Connecting' : 'On this device';
     if (room.role === 'host') return `${room.roster.length} in the room`;
     if (room.role === 'guest') return `Hosted by ${room.hostName}`;
     return room.role === 'connecting' ? 'Connecting' : 'Not in a room';
@@ -56,7 +56,7 @@
   $effect(() => {
     if (!social.code || (together.panel !== 'friends' && together.panel !== 'invite')) return;
     if (!social.friends.length) return;
-    return startPolling((isActive) => untrack(() => social.refresh(isActive)), 20_000);
+    return startPolling((isActive) => untrack(() => social.refresh(isActive)), social.friends.length <= 8 ? 5_000 : 20_000);
   });
 
   $effect(() => {
@@ -111,7 +111,7 @@
         </TabsList>
       </Tabs>
     {/if}
-    <CardContent class="gap-4 p-5">
+    <CardContent class="gap-4 p-5 {together.panel === 'friends' ? 'min-h-0' : ''}">
       {#if notice}
         <Alert variant="destructive"><AlertCircle class="size-5" /><AlertTitle>{room.closeReason ? 'The room closed' : 'That did not work'}</AlertTitle><AlertDescription>{notice}</AlertDescription></Alert>
       {/if}
@@ -131,16 +131,6 @@
           <Input id="room-name" bind:value={name} maxlength={MAX_NAME_LENGTH} placeholder="Guest" autocomplete="off" />
         </div>
         <Button disabled={social.connecting || !name.trim()} onclick={host}>Host a room</Button>
-        <form class="flex flex-col gap-1.5" onsubmit={join}>
-          <Label for="room-invite">Join with a code</Label>
-          <div class="flex gap-2">
-            <Input id="room-invite" bind:value={invite} maxlength={MAX_INVITE_LENGTH} placeholder="sproom2:…" autocomplete="off" spellcheck={false} aria-describedby="room-join-notice" />
-            <Button type="submit" variant="ghost" disabled={!invite.trim() || !name.trim() || social.connecting}>Join</Button>
-          </div>
-          <p id="room-join-notice" class="mt-1 text-xs leading-relaxed text-(--text)/50">
-            The host chooses what plays. StreamsPlease downloads it over BitTorrent and seeds it like any other episode. The host can see your IP address. Room members can see your friend code.
-          </p>
-        </form>
       {:else if room.role === 'connecting'}
         <div class="flex items-center gap-3 text-sm" role="status" aria-live="polite">
           <Spinner class="size-5" />
@@ -160,14 +150,18 @@
           </InputGroup>
           <span class="sr-only" role="status" aria-live="polite">{copied ? 'Invite code copied' : ''}</span>
         </div>
-        <Button variant="ghost" class="gap-2" disabled={room.locked || Boolean(together.waiting)} onclick={() => (together.panel = 'friends')}>
-          <Users class="size-4" /> Invite friends
-        </Button>
+        {#if !room.idleHost}
+          <Button variant="ghost" class="gap-2" disabled={room.locked || Boolean(together.waiting)} onclick={() => (together.panel = 'friends')}>
+            <Users class="size-4" /> Invite friends
+          </Button>
+        {/if}
         <RoomRoster participants={room.roster} routes={room.routes} selfId={0} onRemove={room.remove} />
         {#if together.waiting}
           <p role="status" class="flex items-center gap-2 text-sm text-(--text)/65"><Spinner class="size-4" />Waiting for friends to join · {together.waiting}</p>
+        {:else if together.canShareEpisode}
+          <Button onclick={() => together.shareEpisode()}>Share episode</Button>
         {:else if room.roster.length === 1}
-          <p class="text-sm text-(--text)/50">Nobody has joined yet. Send the invite code to a friend.</p>
+          <p class="text-sm text-(--text)/50">{room.locked ? 'Unlock your room to let people join.' : social.friends.length ? 'Friends can join and sync to your current episode. Other guests need your invite code.' : 'Send the invite code to a friend.'}</p>
         {/if}
         <label class="flex items-center justify-between gap-3 text-sm">
           <span>
@@ -177,7 +171,13 @@
           <Switch checked={room.locked} aria-label="Lock room" onCheckedChange={(locked) => void room.setLocked(locked)} />
         </label>
         <div class="grid grid-cols-2 gap-2">
-          <Button variant="ghost" disabled={!room.roomState?.media} onclick={room.stop}>Stop for everyone</Button>
+          {#if room.idleHost}
+            <Button variant="ghost" class="gap-2" disabled={room.locked || Boolean(together.waiting)} onclick={() => (together.panel = 'friends')}>
+              <Users class="size-4" /> Invite friends
+            </Button>
+          {:else}
+            <Button variant="ghost" disabled={!room.roomState?.media} onclick={room.stop}>Stop for everyone</Button>
+          {/if}
           <Button variant="ghost" onclick={() => void together.leave()}>End room</Button>
         </div>
       {:else}
@@ -186,6 +186,18 @@
         {/if}
         <RoomRoster participants={room.roster} routes={room.routes} selfId={room.selfId} />
         <Button variant="ghost" onclick={() => void together.leave()}>Leave room</Button>
+      {/if}
+      {#if together.panel === 'room' && (room.role === 'solo' || room.idleHost)}
+        <form class="flex flex-col gap-1.5" onsubmit={join}>
+          <Label for="room-invite">Join with a code</Label>
+          <div class="flex gap-2">
+            <Input id="room-invite" bind:value={invite} maxlength={MAX_INVITE_LENGTH} placeholder="sproom2:…" autocomplete="off" spellcheck={false} aria-describedby="room-join-notice" />
+            <Button type="submit" variant="ghost" disabled={!invite.trim() || !name.trim() || social.connecting}>Join</Button>
+          </div>
+          <p id="room-join-notice" class="mt-1 text-xs leading-relaxed text-(--text)/50">
+            The host chooses what plays. StreamsPlease downloads it over BitTorrent and seeds it like any other episode. The host can see your IP address. Room members can see your friend code.
+          </p>
+        </form>
       {/if}
     </CardContent>
     <SocialNotices />

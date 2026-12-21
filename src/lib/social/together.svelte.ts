@@ -29,6 +29,7 @@ type Options = {
   playbackGeneration: () => number;
   follow: (series: Series, details?: SubsPleaseShowResponse) => void;
   showPlayer: () => Promise<void>;
+  currentEpisode: () => EpisodePlaybackRequest | null;
   adopt: () => void;
 };
 
@@ -47,6 +48,10 @@ export class WatchTogether {
   private plan: Plan | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private accepted: { id: string; watching: Watching | null } | null = null;
+  private returnToFriends = false;
+  private disposed = false;
+  private guests = new Set<number>();
+  private unmarkedMediaSeq: number | undefined;
   private tracking: { series: Series; members: string[]; before?: WatchMark; mediaSeq: number } | null = null;
 
   constructor(options: Options) {
@@ -62,14 +67,50 @@ export class WatchTogether {
   }
 
   async init(): Promise<void> {
+    const attempt = this.attempts.current;
     await this.social.init();
-    if (!this.social.id) return;
+    if (!this.social.id || this.disposed) return;
     try {
       const raw: unknown = JSON.parse(window.localStorage.getItem(this.storageKey) ?? '[]');
       this.marks = parseMarks(raw, this.social.friends.map((friend) => friendId(friend.code)));
     } catch {
       this.marks = [];
     }
+    if (this.social.startOnline && this.social.friends.length && this.attempts.isCurrent(attempt)) {
+      await this.host(false, true);
+    }
+  }
+
+  async goOnline(): Promise<boolean> {
+    if (!this.social.id || this.disposed || this.room.role !== 'solo') return false;
+    return this.social.friends.length ? this.host(false, true) : this.social.goOnline();
+  }
+
+  async add(code: string): Promise<boolean> {
+    const added = await this.social.send(code, { type: 'add' });
+    if (added) await this.hostAfterAdding();
+    return added;
+  }
+
+  private async hostAfterAdding(): Promise<void> {
+    if (!this.social.code || !this.social.friends.length) return;
+    if (this.room.role === 'solo') await this.host(false, true);
+    else if (this.room.role === 'guest' && this.social.startOnline && this.social.friends.length === 1) this.returnToFriends = true;
+  }
+
+  get canShareEpisode(): boolean {
+    return this.room.automatic && this.room.role === 'host' && this.room.roster.length > 1
+      && !this.room.roomState?.media && !this.waiting && Boolean(this.options.currentEpisode());
+  }
+
+  shareEpisode(): void {
+    if (!this.canShareEpisode) return;
+    this.options.adopt();
+    if (this.room.error) this.panel = 'room';
+  }
+
+  syncCurrentEpisode(): void {
+    if (this.room.automatic && this.members.length) this.shareEpisode();
   }
 
   private save(marks: WatchMark[]): void {
@@ -119,6 +160,7 @@ export class WatchTogether {
 
   unmark(series: Series, members: string[]): void {
     if (this.tracking && sameSeries(this.tracking.series, series) && sameGroup(this.tracking.members, members)) {
+      this.unmarkedMediaSeq = this.room.roomState?.mediaSeq;
       this.tracking = null;
     }
     this.save(this.marks.filter((mark) => !sameSeries(mark, series) || !sameGroup(mark.members, members)));
@@ -130,6 +172,7 @@ export class WatchTogether {
       if (this.tracking?.members.includes(id)) this.tracking = null;
       if (this.accepted?.id === id) this.accepted = null;
       this.save(this.marks.filter((mark) => !mark.members.includes(id)));
+      if (!this.social.friends.length && this.room.automatic) await this.leave();
     }
   }
 
@@ -150,17 +193,41 @@ export class WatchTogether {
     return sharedPosition(group, episode.episode);
   }
 
-  async host(adopt: boolean): Promise<boolean> {
-    if (this.room.role !== 'solo' || this.social.connecting) return false;
+  async host(adopt: boolean, automatic = false): Promise<boolean> {
+    if (this.disposed || this.room.role !== 'solo' || this.social.connecting) return false;
+    if (automatic && (!this.social.id || !this.social.friends.length)) return false;
     this.reset();
-    if (!(await this.room.host(this.social.name))) {
-      this.panel = 'room';
+    const attempt = this.attempts.current;
+    const hosted = await this.room.host(this.social.name, automatic);
+    if (!this.attempts.isCurrent(attempt)) return false;
+    if (!hosted) {
+      if (automatic) this.social.notify(this.room.error || 'Could not go online. Try again in Friends.', true);
+      else this.panel = 'room';
       return false;
     }
     const code = friendCodeFromInvite(this.room.invite);
     if (friendId(code) === this.social.id) this.social.code = code;
     if (adopt) this.options.adopt();
     return true;
+  }
+
+  async joinFriend(person: Friend, selected: () => boolean = () => true): Promise<void> {
+    if (this.opening || this.plan || this.room.role === 'connecting' || this.room.role === 'guest') return;
+    const attempt = this.attempts.current;
+    const panel = this.panel;
+    const current = () => this.attempts.isCurrent(attempt) && this.panel === panel && selected();
+    this.opening = true;
+    try {
+      const status = await this.social.checkFriend(person, current);
+      if (status === undefined || !current()) return;
+      if (!status?.rejoin) {
+        this.social.notify(person.name + '’s room is no longer available.', true);
+        return;
+      }
+      await this.join(status.rejoin, null);
+    } finally {
+      this.opening = false;
+    }
   }
 
   async join(invite: string, watching?: Watching | null): Promise<void> {
@@ -173,11 +240,16 @@ export class WatchTogether {
       this.panel = 'room';
       return;
     }
-    this.reset();
+    this.reset(this.room.automatic || this.returnToFriends);
+    const attempt = this.attempts.current;
     this.accepted = watching === undefined ? null : { id: hostId, watching };
-    if (!(await this.room.join(invite, this.social.name))) {
+    const joined = await this.room.join(invite, this.social.name);
+    if (!this.attempts.isCurrent(attempt)) return;
+    if (!joined) {
       this.accepted = null;
       this.panel = 'room';
+      const error = this.room.error;
+      if (await this.restoreHost()) this.room.error = error;
       return;
     }
     this.close();
@@ -188,6 +260,7 @@ export class WatchTogether {
   async answer(request: SocialRequest, accepted: boolean): Promise<void> {
     const invite = await this.social.answer(request, accepted);
     if (invite && request.type === 'invitation') await this.join(invite, request.watching);
+    else if (accepted && request.type === 'friendRequest') await this.hostAfterAdding();
   }
 
   async sendInvites(people: Friend[], invitation?: Invitation): Promise<void> {
@@ -213,7 +286,7 @@ export class WatchTogether {
       return;
     }
     const attempt = this.attempts.current;
-    const media = invitation?.episode ?? this.room.roomState?.media;
+    const media = invitation?.episode ?? this.room.roomState?.media ?? this.options.currentEpisode();
     const watching = media ? { title: media.title, episode: media.episode } : null;
     const members = people.map((friend) => friendId(friend.code));
     if (invitation) {
@@ -265,13 +338,25 @@ export class WatchTogether {
     const ownCode = this.room.role === 'host' ? friendCodeFromInvite(this.room.invite)
       : this.room.roster.find((person) => person.id === this.room.selfId)?.friendCode;
     if (ownCode && friendId(ownCode) === this.social.id) this.social.code = ownCode;
-    const media = this.room.roomState?.media;
+    if (this.room.automatic && this.room.role === 'host') {
+      const guests = this.room.roster.filter((person) => !person.host);
+      const arrival = guests.find((person) => !this.guests.has(person.id));
+      this.guests = new Set(guests.map((person) => person.id));
+      if (arrival) {
+        this.social.notify(arrival.name + ' joined your room.');
+        this.syncCurrentEpisode();
+      }
+    }
     const members = this.members;
+    const media = this.room.roomState?.media;
     if (!media || (this.tracking && !sameSeries(this.tracking.series, media))) this.tracking = null;
     const expected = this.accepted?.watching;
     if (media && this.accepted && members.includes(this.accepted.id) &&
       (!expected || (expected.title === media.title && expected.episode === media.episode))) {
       this.accepted = null;
+      this.track(media, members);
+    } else if (media && this.room.automatic && members.length && !this.tracking && !this.plan
+      && this.unmarkedMediaSeq !== this.room.roomState?.mediaSeq) {
       this.track(media, members);
     } else if (media && this.tracking && members.length > this.tracking.members.length
       && this.tracking.members.every((id) => members.includes(id))) {
@@ -301,20 +386,42 @@ export class WatchTogether {
     this.waiting = '';
   }
 
-  reset(): void {
+  private reset(returnToFriends = false): void {
     this.attempts.next();
     this.clearPlan();
     this.accepted = null;
     this.tracking = null;
+    this.unmarkedMediaSeq = undefined;
+    this.returnToFriends = returnToFriends;
+    this.guests.clear();
     this.social.resetConnection();
   }
 
+  private async restoreHost(): Promise<boolean> {
+    if (!this.returnToFriends || !this.social.friends.length) return false;
+    const attempt = this.attempts.current;
+    await this.room.closing;
+    return this.attempts.isCurrent(attempt) && this.host(false, true);
+  }
+
+  async closed(): Promise<void> {
+    const reason = this.room.closeReason;
+    if (!reason) return;
+    this.reset(this.returnToFriends);
+    this.panel = 'room';
+    if (await this.restoreHost()) this.social.notify(reason === 'removed' ? 'The host removed you from the room.' : 'The room closed. Your friends can join you again.');
+  }
+
   async leave(): Promise<void> {
+    const resume = this.room.role === 'guest' && this.returnToFriends;
     this.reset();
+    const attempt = this.attempts.current;
     await this.room.leave();
+    if (resume && this.attempts.isCurrent(attempt)) await this.host(false, true);
   }
 
   dispose(): void {
+    this.disposed = true;
     this.reset();
     this.social.dispose();
   }

@@ -10,7 +10,7 @@
   const together = getTogether();
   const { social, room } = together;
   let request = $derived(social.requests[0]);
-  let switching = $derived(room.role === 'host' || room.role === 'guest');
+  let switching = $derived((room.role === 'host' && !room.idleHost) || room.role === 'guest');
 
   $effect(() => {
     const notice = social.notice;
@@ -61,7 +61,7 @@
         </Button>
       </div>
     </Card>
-  {:else if social.notice}
+  {:else if social.notice && (!together.panel || social.notice.text !== room.error)}
     <Card class="pointer-events-auto flex-row items-center gap-3 rounded-2xl border border-(--text)/10 p-3 pl-4 text-sm shadow-2xl" role={social.notice.error ? 'alert' : 'status'}>
       {#if social.notice.error}
         <AlertCircle class="size-4 shrink-0 text-chart-5" />

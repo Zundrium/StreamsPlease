@@ -25,6 +25,7 @@ export interface AppSettings {
   torrentProviders: TorrentProviderPreference[];
   myAnimeListClientId?: string;
   roomDisplayName?: string;
+  startOnline?: boolean;
   shareActivity?: boolean;
 }
 
@@ -98,6 +99,7 @@ function normalizeSettings(value: unknown): AppSettings {
     torrentProviders: normalizeTorrentProviders(settings.torrentProviders),
     ...(myAnimeListClientId ? { myAnimeListClientId } : {}),
     ...(roomDisplayName ? { roomDisplayName } : {}),
+    ...(settings.startOnline === false ? { startOnline: false } : {}),
     ...(settings.shareActivity === true ? { shareActivity: true } : {})
   };
 }

@@ -505,8 +505,8 @@ const previewHandlers: PreviewHandlers = {
   social_answer: ({ id, accepted }) => previewSocial.answer(id, accepted),
   social_remove: ({ code }) => previewSocial.remove(code),
   room_host: (args) => {
-    previewSocial.setActive(true);
-    return previewRoom.host(args);
+    previewSocial.online();
+    return previewRoom.host(args, previewSocial.simulateGuests);
   },
   room_join: (args) => {
     const result = previewRoom.join(args);

@@ -41,8 +41,11 @@ export class PreviewSocial {
   private pending: SocialRequest | null = null;
   private friends = loadFriends();
   private active = false;
-  private invited = false;
   private simulated = false;
+
+  get simulateGuests(): boolean {
+    return !this.friends.length || scenario() === 'visitors';
+  }
 
   private profile(): FriendProfile {
     return { id: friendId(PREVIEW_PEOPLE.self.code), friends: structuredClone(this.friends) };
@@ -108,7 +111,7 @@ export class PreviewSocial {
     const sharing = action.type === 'status' && person.code === PREVIEW_PEOPLE.alice.code;
     return {
       person, watching: sharing ? { title: 'Grand Blue S3', episode: '03' } : null,
-      rejoin: sharing && this.invited ? previewInvite(person) : null
+      rejoin: sharing && scenario() !== 'locked' ? previewInvite(person) : null
     };
   }
 
@@ -121,12 +124,10 @@ export class PreviewSocial {
       this.friends.push(request.from);
       this.save();
     }
-    if (request.type === 'invitation') this.invited = true;
     return { friend: request.from, invite: request.type === 'invitation' ? previewInvite(request.from) : null };
   }
 
   remove(code: string): void {
-    if (code === PREVIEW_PEOPLE.alice.code) this.invited = false;
     this.friends = this.friends.filter((friend) => friendId(friend.code) !== friendId(code));
     this.save();
   }

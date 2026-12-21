@@ -19,6 +19,7 @@ type Notice = { text: string; error: boolean };
 export class SocialSession {
   id = $state('');
   name = $state(loadSettings().roomDisplayName ?? '');
+  startOnline = $state(loadSettings().startOnline !== false);
   shareActivity = $state(loadSettings().shareActivity === true);
   code = $state('');
   friends = $state.raw<Friend[]>([]);
@@ -68,6 +69,11 @@ export class SocialSession {
     saveSettings({ shareActivity: share });
   }
 
+  setStartOnline(enabled: boolean): void {
+    this.startOnline = enabled;
+    saveSettings({ startOnline: enabled });
+  }
+
   publish(name: string, watching: Watching | null): void {
     if (!this.id || this.disposed) return;
     const activity = this.shareActivity && this.code ? parseWatching(watching) : null;
@@ -87,6 +93,7 @@ export class SocialSession {
 
   async goOnline(): Promise<boolean> {
     if (!this.id || this.connecting || this.disposed) return false;
+    if (this.code) return true;
     const generation = this.network.current;
     this.connecting = true;
     try {
@@ -138,6 +145,18 @@ export class SocialSession {
     this.presence = { ...this.presence, [id]: { watching: status?.watching ?? null, rejoin: status?.rejoin ?? null } };
   }
 
+  async checkFriend(person: Friend, isActive: () => boolean): Promise<FriendStatus | null | undefined> {
+    const id = friendId(person.code);
+    if (!this.code || !this.friend(id) || this.disposed) return;
+    const generation = this.network.current;
+    const value = await this.call('social_contact', { code: person.code, action: { type: 'status' } }).catch(() => null);
+    if (!isActive() || !this.network.isCurrent(generation) || !this.friend(id)) return;
+    const status = parseStatus(value, id);
+    if (status) this.remember(status.person, status);
+    else this.presence = { ...this.presence, [id]: null };
+    return status;
+  }
+
   async refresh(isActive: () => boolean): Promise<void> {
     const generation = this.network.current;
     const queue = [...this.friends];
@@ -146,12 +165,7 @@ export class SocialSession {
       while (current() && queue.length) {
         const person = queue.shift();
         if (!person) break;
-        const id = friendId(person.code);
-        const value = await this.call('social_contact', { code: person.code, action: { type: 'status' } }).catch(() => null);
-        if (!current() || !this.friend(id)) continue;
-        const status = parseStatus(value, id);
-        if (status) this.remember(status.person, status);
-        else this.presence = { ...this.presence, [id]: null };
+        await this.checkFriend(person, current);
       }
     };
     await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker));

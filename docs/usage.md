@@ -60,18 +60,26 @@ Open **Watch together** next to Account settings in the header. On smaller windo
 ### Add a friend
 
 1. Open **Account settings → Preferences → Friends & profile** to change your generated username. The same name appears in rooms and on friend requests. Changing it keeps your identity and contacts.
-2. Both people open **Watch together → Friends → Go online**. This opens a private friends room for this session. The green dot in the header means you can receive invites while browsing or watching.
+2. With no friends, StreamsPlease starts offline. Choose **Watch together → Friends → Go online** to exchange codes. Both people need to be online at the same time. The green dot in the header means you can receive invites.
 3. Choose **Copy friend code** and share it with the other person. They paste it under **Add by friend code** and choose **Send request**. If the field is hidden, select **Add friend** first.
 4. Check the name and ID on the request, then accept or decline. Names can be identical. You can also right-click a participant in the room panel or player and choose **Add friend**.
 
-Your contacts stay on this device. Both people need to be connected at the same time. Requests and invitations expire after 90 seconds. There is no offline inbox. Choose **Go offline** to close the friends room. Hosting or joining a watch room also makes you available until you leave, end the room, or close the app.
+Your contacts stay on this device. Requests and invitations expire after 90 seconds. There is no offline inbox.
+
+### Join a friend
+
+After you add your first friend, StreamsPlease opens a room for you. From then on, you go online and host automatically at startup. Choose **Friends → Join** beside a friend, then **Join room**. You can join any of their open rooms without waiting for an invitation. Joining another host replaces your room. When you leave or the host closes the room, your automatic room opens again.
+
+Friends who join sync to your current episode and position, even when paused. If nothing is loaded, they wait for you to choose an episode. When the last guest leaves, you can keep watching on your own. The compact player overlay appears when someone joins.
+
+Use **Room → Lock room** to prevent new joins while staying online. Choose **Friends → Go offline** while alone or **Room → End room** to stay offline for the rest of the session. To start offline every time, turn off **Go online at startup** in **Account settings → Preferences → Friends & profile**.
 
 ### Choose an episode
 
 - Right-click a series poster and choose **Watch together**, or use the people button on the poster. Select one or more friends, choose an episode, then send the invite. Your friend sees the title, episode, and **Accept & join** or **Decline**. Playback starts once an invited friend joins and the room is ready.
 - The **Watching with** badge opens the saved group. Each group has a local bookmark, so watching ahead on your own leaves the group’s place intact. Select another combination of friends to save a different group for the same series. **Save badge** adds a personal reminder without sending an invite. **Remove badge** removes that group’s reminder and shared bookmark.
-- **Friends → Invite** invites a friend to the current room or opens a room with your current episode. If you have already accepted an invitation and left, go online and choose **Rejoin** while the host still has the room open and unlocked.
-- To invite someone without adding a friend, open **Room → Host a room** and copy the invite code. The guest pastes it under **Join with a code**. Everyone needs the same room protocol version. Older `sproom1:` codes are incompatible with this release.
+- **Friends → Invite** sends a pop-up to a friend. If you’re offline, it also opens a room for you.
+- To invite someone without adding a friend, open **Room** and copy the invite code. Choose **Host a room** first if you’re offline. The guest pastes it under **Join with a code**. In an automatic room, you can choose **Share episode** for a guest who joined by code. Everyone needs the same room protocol version. Older `sproom1:` codes are incompatible with this release.
 
 ### During playback
 
@@ -79,13 +87,13 @@ The small overlay shows a crown next to the host, your own name and everyone’s
 
 The room waits for people who are loading or buffering. The host can select **Play anyway**. A guest who leaves Player, opens a trailer, or hides the window goes away and resyncs on return. The room pauses when the host does the same.
 
-Removing a guest revokes their personal rejoin code. A shared room code can still admit them, so use **Lock room** to prevent new joins. **End room** or closing the host app leaves guests with their episode loaded and paused.
+Removing a guest disables **Join** for that person until they accept a new invitation or you open another room. Anyone with the shared room code can still use it, so choose **Lock room** to prevent all new joins. **End room** or closing the host app leaves guests with their episode loaded and paused.
 
 ### Privacy
 
-- **Share what I’m watching** is off by default. Turn it on in **Friends & profile** to show friends your current series and episode while the player is visible and playing. The app keeps your library and viewing history private. Sending an episode invitation shares the chosen title and episode independently of this setting.
+- **Share what I’m watching** is off by default. Turn it on in **Friends & profile** to show your current series and episode in friends’ lists while the player is visible and playing. Friends who join your room always sync to your current episode. Episode invitations also show the chosen title and episode. Your library and viewing history stay private.
 - Friend codes start with `spfriend1:`. They identify your device across sessions. Other room participants receive your name and friend code so they can send a request. Knowing a friend code alone does not grant room access. A room invite starts with `sproom2:` and expires when the host ends that room.
-- Removing a friend deletes their local contact, associated groups and personal rejoin permission. It does not remove a guest already in the room. Use the room controls to remove a guest.
+- Removing a friend deletes their local contact, associated groups and personal join permission. Removing your last friend closes your automatic room. In a room that stays open, use the room controls to remove an existing guest.
 - StreamsPlease protects the device key and friend list with your Windows account. Library exports exclude the device key, contacts and group bookmarks. There is no StreamsPlease account or central friends directory.
 - First contact uses a public [iroh](https://www.iroh.computer/) relay. Connections are encrypted and can become direct. The relay can see endpoint IDs and IP addresses. People you connect with can see your IP address. Each guest downloads and seeds the host’s chosen episode over BitTorrent. No video or local file paths travel through the room.
 

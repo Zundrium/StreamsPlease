@@ -74,10 +74,11 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 
 ## Watch together
 
-Right-click a series poster, choose **Watch together**, pick an episode and invite one or more friends. Playback starts when the first friend accepts and joins. Click **Watching with** on the poster next time to invite the group and pick up where you left off.
+Once you have a friend, StreamsPlease goes online and opens a room by default. Choose **Watch together → Friends → Join** to drop into a friend’s room without an invitation. You’ll sync to their current episode and position, even if they’re paused.
 
-- **Add friends.** Open **Watch together → Friends → Go online** to exchange friend codes, or right-click a name in the room. You can rename your generated profile in Account settings.
-- **See who’s watching.** Sharing your current title and episode is optional and off by default. A compact player overlay shows the host and each person’s status.
+- **Add friends.** With no friends, you start offline. Choose **Watch together → Friends → Go online** to exchange friend codes, or right-click a name in a room.
+- **Invite a group.** Right-click a series poster, choose **Watch together**, pick an episode and invite friends. Select **Watching with** on the poster next time to pick up where you left off.
+- **Control who joins.** Lock your room or go offline at any time. In **Account settings → Friends & profile**, you can turn off automatic startup or show your current episode in friends’ lists. That preview is off by default.
 - **One host and up to seven guests.** The host controls playback. The room waits for people who are loading or buffering. Everyone keeps their own audio and subtitle settings.
 - **Keep it local.** Your device stores your profile, contacts, and shared bookmarks. Each participant downloads the episode independently over BitTorrent. You can still invite guests with a room code.
 

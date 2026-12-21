@@ -48,6 +48,7 @@ const startTimer: SetTimer = (callback, ms) => {
 
 export class RoomSession {
   role = $state<RoomRole>('solo');
+  automatic = $state(false);
   invite = $state('');
   hostName = $state('');
   selfId = $state(0);
@@ -59,6 +60,7 @@ export class RoomSession {
   locked = $state(false);
   closeReason = $state<RoomCloseReason | null>(null);
   error = $state('');
+  closing: Promise<void> = Promise.resolve();
 
   private readonly port: PlaybackPort;
   private readonly transport: RoomSessionTransport;
@@ -98,16 +100,21 @@ export class RoomSession {
     return this.role === 'host' && this.roster.some((participant) => participant.blocking && !participant.host);
   }
 
-  host = async (name: string): Promise<boolean> => {
+  get idleHost(): boolean {
+    return this.automatic && this.role === 'host' && this.roster.length === 1 && !this.roomState?.media;
+  }
+
+  host = async (name: string, automatic = false): Promise<boolean> => {
     if (this.disposed) return false;
     const attempt = this.connect();
+    this.automatic = automatic;
     try {
       const { invite } = await this.transport.host(name);
       if (!this.attempts.isCurrent(attempt)) return false;
       const friendCode = friendCodeFromInvite(invite);
       if (!friendCode) throw new Error('The host returned an invalid room code.');
       this.invite = invite;
-      this.hostController = new HostController({ ...this.controllerOptions(), name, friendCode });
+      this.hostController = new HostController({ ...this.controllerOptions(), name, friendCode, automatic });
       this.enter('host');
       return this.role === 'host';
     } catch (reason) {
@@ -137,7 +144,8 @@ export class RoomSession {
     this.exit();
     this.closeReason = null;
     this.error = '';
-    await this.transport.leave().catch(() => undefined);
+    this.closing = this.transport.leave().catch(() => undefined);
+    await this.closing;
   };
 
   dispose = (): void => {
@@ -242,7 +250,7 @@ export class RoomSession {
   private fail(attempt: number, reason: unknown): false {
     if (this.attempts.isCurrent(attempt)) {
       this.exit();
-      void this.transport.leave().catch(() => undefined);
+      this.closing = this.transport.leave().catch(() => undefined);
       this.error = errorMessage(reason);
     }
     return false;
@@ -257,6 +265,7 @@ export class RoomSession {
     this.guestController = null;
     this.pending = [];
     this.role = 'solo';
+    this.automatic = false;
     this.invite = '';
     this.hostName = '';
     this.selfId = 0;
@@ -311,7 +320,7 @@ export class RoomSession {
       case 'closed':
         this.exit();
         this.closeReason = event.reason;
-        void this.transport.leave().catch(() => undefined);
+        this.closing = this.transport.leave().catch(() => undefined);
         return;
       case 'route':
         this.routes = { ...this.routes, [event.id]: event.route };

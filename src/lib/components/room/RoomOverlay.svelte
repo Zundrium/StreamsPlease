@@ -30,5 +30,8 @@
         <li><RoomPerson {person} selfId={room.selfId} compact /></li>
       {/each}
     </ul>
+    {#if together.canShareEpisode}
+      <button class="mt-1 w-full rounded-lg bg-white/10 py-1.5 text-xs hover:bg-white/20 focus-visible:outline-white" onclick={() => together.shareEpisode()}>Share episode</button>
+    {/if}
   {/if}
 </aside>

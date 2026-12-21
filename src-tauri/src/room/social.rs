@@ -316,7 +316,13 @@ impl Social {
                     .remember(status.person.clone(), adding)
                     .await?;
                 if let Some(host) = host {
-                    let invite = host.invite_friend(address.id, expected.as_ref())?;
+                    let invite = self
+                        .identity
+                        .with_friend(address.id, || {
+                            host.invite_friend(address.id, expected.as_ref())
+                        })
+                        .await
+                        .ok_or("This person is no longer a friend.")??;
                     timeout(
                         CONTACT_TIMEOUT,
                         write_frame(&mut send, &Admission { invite }),
@@ -360,7 +366,7 @@ impl Social {
         streams: (SendStream, RecvStream),
         from: Friend,
         request: Request,
-        rejoin: Option<String>,
+        friend_join: impl FnOnce(PublicKey) -> Option<String>,
     ) {
         let (mut send, mut recv) = streams;
         let peer = connection.remote_id();
@@ -372,17 +378,16 @@ impl Social {
             connection.close(0u32.into(), b"invalid");
             return;
         }
-        let known = self.identity.knows(peer).await;
-        if matches!(request, Request::Status {}) || (known && matches!(request, Request::Add {})) {
-            let reply = if known {
-                match self
-                    .local(&addr, matches!(request, Request::Status {}))
-                    .await
-                {
+        let checking = matches!(request, Request::Status {});
+        let access = self
+            .identity
+            .with_friend(peer, || if checking { friend_join(peer) } else { None })
+            .await;
+        if checking || (access.is_some() && matches!(request, Request::Add {})) {
+            let reply = if let Some(rejoin) = access {
+                match self.local(&addr, checking).await {
                     Ok(mut status) => {
-                        if matches!(request, Request::Status {}) {
-                            status.rejoin = rejoin;
-                        }
+                        status.rejoin = rejoin;
                         Reply::Accepted { status }
                     }
                     Err(_) => Reply::Unavailable {},
@@ -393,7 +398,7 @@ impl Social {
             let _ = send_reply(&connection, &mut send, reply).await;
             return;
         }
-        if !known && matches!(request, Request::Invite { .. }) {
+        if access.is_none() && matches!(request, Request::Invite { .. }) {
             let _ = send_reply(&connection, &mut send, Reply::Unavailable {}).await;
             return;
         }

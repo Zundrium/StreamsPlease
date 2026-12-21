@@ -232,6 +232,10 @@ export class Reconciler {
     this.options = options;
   }
 
+  get hasMedia(): boolean {
+    return this.memory.mediaSeq !== null;
+  }
+
   isSettled(target: RoomState): boolean {
     this.expireStale();
     return (
@@ -250,6 +254,13 @@ export class Reconciler {
       alignedPosition: target.position,
       speed: target.speed
     };
+  }
+
+  release(): void {
+    this.clearStart();
+    this.memory = { ...EMPTY_MEMORY };
+    this.staleUntil = 0;
+    this.unsettled = false;
   }
 
   setAttached(attached: boolean, local: LocalPlayback): void {
