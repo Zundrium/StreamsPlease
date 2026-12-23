@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { callPreviewBackend } from '../src/lib/backend/preview.ts';
 import {
-  chapterSegments, mergeEpisodeSegments, nextEpisodeAvailable, normalizeChapters, segmentRequest
+  chapterSegments, introSkipTarget, mergeEpisodeSegments, nextEpisodeAvailable, normalizeChapters, segmentRequest
 } from '../src/lib/player/episode-segments.ts';
 import { OBSERVED_PROPERTIES } from '../src/lib/player/mpv-config.ts';
 
@@ -53,6 +53,19 @@ test('a zero-time opening starts at the left edge and stays there when online ti
   const embedded = chapterSegments(normalizeChapters([{ time: 0, title: 'OP' }, { time: 90 }]), 1440);
   assert.deepEqual(embedded, [first]);
   assert.deepEqual(mergeEpisodeSegments(embedded, [{ ...first, start: 2 }, ending], 1440), [first, ending]);
+});
+
+test('skip intro targets the exact end only inside the opening, including on rewind', () => {
+  const segments = [{ ...opening, start: 35.25, end: 125.75 }, ending];
+  assert.equal(introSkipTarget(35.24, segments), undefined);
+  assert.equal(introSkipTarget(35.25, segments), 125.75);
+  assert.equal(introSkipTarget(125.74, segments), 125.75);
+  assert.equal(introSkipTarget(125.75, segments), undefined);
+  assert.equal(introSkipTarget(1300, segments), undefined);
+  assert.equal(introSkipTarget(90, segments), 125.75);
+  assert.equal(introSkipTarget(0, [{ ...opening, start: 0 }]), 125);
+  assert.equal(introSkipTarget(45, []), undefined);
+  assert.equal(introSkipTarget(NaN, segments), undefined);
 });
 
 test('next episode follows the ending start, including earlier and later endings, and hides on rewind', () => {

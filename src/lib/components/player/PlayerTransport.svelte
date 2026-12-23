@@ -9,12 +9,14 @@
     Pause,
     Play,
     Rewind,
+    SkipForward,
     Volume2,
     VolumeX
   } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Slider } from '$lib/components/ui/slider';
   import PlayerTimeline from '$lib/components/player/PlayerTimeline.svelte';
+  import { introSkipTarget } from '$lib/player/episode-segments';
   import type { EpisodeSegment } from '$lib/types';
 
   type BufferedRange = {
@@ -39,6 +41,7 @@
     onTogglePlayback,
     onSeekRelative,
     onSeekAbsolute,
+    onSkipIntro,
     onToggleMute,
     onChangeVolume,
     onToggleTheater,
@@ -61,12 +64,17 @@
     onTogglePlayback: () => void | Promise<void>;
     onSeekRelative: (seconds: number) => void | Promise<void>;
     onSeekAbsolute: (percent: number) => void | Promise<void>;
+    onSkipIntro?: (seconds: number) => void;
     onToggleMute: () => void | Promise<void>;
     onChangeVolume: (volume: number) => void | Promise<void>;
     onToggleTheater: () => void | Promise<void>;
     onToggleFullscreen: () => void | Promise<void>;
     secondaryControls?: Snippet;
   } = $props();
+
+  const introEnd = $derived(visible && !transportLocked && onSkipIntro
+    ? introSkipTarget(currentTime, segments)
+    : undefined);
 </script>
 
 <div
@@ -74,6 +82,12 @@
   onclick={(event) => event.stopPropagation()}
   role="presentation"
 >
+  {#if introEnd !== undefined}
+    <Button
+      class="absolute top-0 right-3 gap-2 bg-white text-black shadow-lg hover:bg-white/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:top-2 sm:right-5"
+      onclick={() => onSkipIntro?.(introEnd)}
+    >Skip intro <SkipForward class="size-4" fill="currentColor" aria-hidden="true" /></Button>
+  {/if}
   <PlayerTimeline
     {currentTime} {duration} {progress} {bufferedRanges} {segments}
     {playbackLabel} {transportLocked} {visible} {onSeekAbsolute}

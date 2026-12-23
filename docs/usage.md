@@ -33,6 +33,8 @@ The file is **readable JSON**. Keep it private. Anyone with access can read your
 
 The blue band marks the **Opening** and the gold band marks the **Ending**. Hover over either band with the mouse to see its name and time range. Touch and keyboard seeking work as before.
 
+During a marked opening, move the pointer over the video or tap it to show **Skip intro** at the bottom right. Select it to jump to the end of the opening. The button hides with the controls and returns if you seek back into the opening and reveal the controls again. In a room, only the host can skip the intro.
+
 **Watch next** appears when the ending starts. Without an ending marker the player uses the last 80 seconds. Playback continues through the credits and any extra scenes unless you choose another episode. In a room, only the host can start the next episode.
 
 StreamsPlease reads named chapters such as **OP** and **ED** from the video on your device. A scene after the credits stays outside the ending when it has its own chapter.
@@ -47,11 +49,11 @@ Series posters use a fixed 2:3 frame. Wide and tall images are cropped around th
 
 On the **AniList** tab, hold the mouse over a season poster to turn it over. The back shows the available genre labels and up to two sentences of the synopsis. Either side opens the series. Moving the mouse away restores the cover. Touch and keyboard users open the details directly. Cards with no genres or synopsis keep showing their cover.
 
-A heart means **Love**, a neutral face means **OK**, and a thumbs-down means **Not for me**. These badges appear at the top left of the poster. On Top 10 posters, the number in the center shows the series rank for the season.
+Badges stack at the bottom left of the poster. Your taste badge sits above the airing status and **SubsPlease** badge when all three apply. A heart means **Love**, a neutral face means **OK**, and a thumbs-down means **Not for me**. On Top 10 posters, a medal centered above the artwork shows the series rank for the season.
 
-The top right shows **Airing** or **Just finished airing**. The seven days start on the catalog end date. If the date is missing, the library can use the first time it sees an airing show finish. Changing progress or refreshing the library never restarts the week.
+**Airing** changes to **Just finished airing** for seven days after the catalog end date. If the date is missing, the library can use the first time it sees an airing show finish. Changing progress or refreshing the library never restarts the week.
 
-The bottom-left **SubsPlease** badge indicates a confirmed archive match. Other sources can still have episodes for a series without the badge. Open the series to check which provider supplies each episode.
+The **SubsPlease** badge indicates a confirmed archive match. Other sources can still have episodes for a series without the badge. Open the series to check which provider supplies each episode.
 
 Open the series and select its **Taste status** to change it. Choose **Unknown** to remove the badge. The star percentage shows the catalog average. Your personal score appears on the series page and in the **Completed** section of your library.
 

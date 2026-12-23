@@ -79,6 +79,10 @@ export function mergeEpisodeSegments(
   return combined;
 }
 
+export function introSkipTarget(time: number, segments: readonly EpisodeSegment[]): number | undefined {
+  return segments.find(({ kind, start, end }) => kind === 'opening' && start <= time && time < end)?.end;
+}
+
 const NEXT_EPISODE_FALLBACK_SECONDS = 80;
 
 export function nextEpisodeAvailable(

@@ -41,7 +41,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 
 ### Find a series and choose your sources
 
-- **The season at a glance.** Browse the full season on the AniList tab, including series without a SubsPlease release. A SubsPlease badge marks confirmed matches at the bottom left. Arched covers and numbered badges mark the season's top 10. Hover over a season poster with a mouse to see genres and the first two sentences of the synopsis. A tap opens the details directly.
+- **The season at a glance.** Browse the full season on the AniList tab, including series without a SubsPlease release. Airing status and confirmed SubsPlease matches stack at the bottom left of each poster. Arched covers and centered medals mark the season's top 10. Hover over a season poster with a mouse to see genres and the first two sentences of the synopsis. A tap opens the details directly.
 - **The full archive.** Every SubsPlease show and its older episodes stay reachable, also when the metadata providers are down.
 - **Rich show pages.** Artwork, synopsis, genres, and scores come from AniList, MyAnimeList, Jikan, or Kitsu, in the order you choose. If one fails, the next one or a saved result takes over.
 - **Series timeline.** Choose **Timeline** next to your rating to see related seasons in watch order. Jump to another title, check upcoming premiere dates or mark a season as watched and rate it.
@@ -55,6 +55,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 - **mpv inside.** Both platforms use in-process libmpv for episodes, including embedded subtitles and multiple audio tracks. Hardware decoding depends on the device.
 - **Responsive controls.** Phones get bottom navigation in portrait, touch-sized player controls and a compact landscape layout. The same interface adapts to tablets and resizable desktop windows.
 - **Opening and ending markers.** Hover over the blue or gold band on the timeline for its name and times. The player reads named chapters first and uses [AniSkip](https://api.aniskip.com/docs) by default for missing timings. You can turn off lookups in **Account settings → Playback**.
+- **Skip intro.** Move the pointer or tap the video during a marked opening to reveal **Skip intro** at the bottom right. It hides with the playback controls.
 - **Discord-friendly on Windows.** Video and audio stay in the StreamsPlease window, so screen sharing the app captures both.
 - **Next episode.** The player offers the next episode when the ending starts. With no ending marker, it offers the next episode in the last 80 seconds. Playback continues until you choose to switch.
 - **Trailers.** Windows plays trailers in the same player. Android uses the trailer provider’s embed or watch page.
@@ -72,7 +73,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 ### Discovery
 
 - **Airing.** Go through the season one trailer at a time and mark each show: love it, looks okay, or not for me.
-- **Taste badges.** A badge at the top left of each reviewed poster shows your Discovery choice in the library, search results and season catalog. Open the series to change or clear it. Your personal score is separate.
+- **Taste badges.** A badge in the bottom-left stack shows your Discovery choice in the library, search results and season catalog. Open the series to change or clear it. Your personal score is separate.
 - **Recommendations.** Suggestions based on the shows you loved. Discovery uses confirmed archive matches when SubsPlease is enabled and catalog suggestions when it is off.
 
 ### Fair seeding, small footprint

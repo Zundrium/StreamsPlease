@@ -216,7 +216,8 @@
   let requestedShowSlug = $state('');
   let theaterMode = $state(false);
   let fullscreenMode = $state(false);
-  let playerUiVisible = $state(true);
+  let playerUi = $state<'initial' | 'active' | 'hidden'>('initial');
+  let playerUiVisible = $derived(playerUi !== 'hidden');
   let preferredQuality = $state<PlaybackQuality>('1080');
   let preferredSubtitleLanguage = $state<SubtitleLanguage>('en');
   let autoMarkedPlaybackKey = '';
@@ -687,11 +688,11 @@
   $effect(() => {
     const hasActivePlayer = trailerPlayerOpen || episodePlayerOpen;
     if (hasActivePlayer) {
-      revealPlayerUi();
+      revealPlayerUi('initial');
     } else if (playerUiTimer !== null) {
       clearTimeout(playerUiTimer);
       playerUiTimer = null;
-      playerUiVisible = true;
+      playerUi = 'initial';
     }
   });
 
@@ -1447,12 +1448,12 @@
     return Boolean(trailerPlayback || (activeView === 'player' && current && !queueOpen));
   }
 
-  function revealPlayerUi() {
-    playerUiVisible = true;
+  function revealPlayerUi(state: 'initial' | 'active' = 'active') {
+    playerUi = state;
     if (playerUiTimer !== null) clearTimeout(playerUiTimer);
     playerUiTimer = setTimeout(() => {
       playerUiTimer = null;
-      if (canConcealPlayerUi()) playerUiVisible = false;
+      if (canConcealPlayerUi()) playerUi = 'hidden';
     }, PLAYER_UI_HIDE_DELAY_MS);
   }
 
@@ -1469,7 +1470,7 @@
     }
     if (playerUiTimer !== null) clearTimeout(playerUiTimer);
     playerUiTimer = null;
-    playerUiVisible = false;
+    playerUi = 'hidden';
   }
 
   function pressVideoSurface(event: MouseEvent) {
@@ -1786,8 +1787,9 @@
           class:cursor-none={current && !playerUiVisible}
           aria-label="Video player"
           onpointermove={trackPlayerPointer}
-          onpointerdown={revealPlayerUi}
+          onpointerdown={() => revealPlayerUi()}
           onpointerleave={concealPlayerUi}
+          onfocusin={() => revealPlayerUi()}
         >
           {#if (room.role === 'host' && !room.idleHost) || room.role === 'guest'}
             <RoomOverlay hasVideo={Boolean(current)} />
@@ -1862,7 +1864,7 @@
                 <div class="pointer-events-auto flex min-w-0 flex-1 items-start gap-3 rounded-2xl p-1">
                   <button type="button" class="poster-art w-10 shrink-0 rounded-lg bg-white/10 text-left hover:ring-2 hover:ring-white/25" aria-label={`Back to the details page for ${playingEpisode.title}`} onclick={returnToShowDetails}>
                     {#if playingEpisode.imageUrl}<RevealImage src={posterUrl(playingEpisode.imageUrl)} alt="" />{/if}
-                    <TasteIndicator verdict={playingVerdict} decorative class="absolute top-1 left-1 size-5 [&_svg]:size-3" />
+                    <TasteIndicator verdict={playingVerdict} decorative class="absolute bottom-1 left-1 size-5 [&_svg]:size-3" />
                   </button>
                   <div class="min-w-0 pt-0.5">
                     <button type="button" class="block min-w-0 max-w-full text-left" aria-label={`Back to the details page for ${playingEpisode.title}`} onclick={returnToShowDetails}>
@@ -1959,6 +1961,7 @@
               onTogglePlayback={togglePlayback}
               onSeekRelative={seekRelative}
               onSeekAbsolute={seekAbsolute}
+              onSkipIntro={playerUi === 'active' && phase === 'ready' && room.role !== 'guest' ? requestSeek : undefined}
               onToggleMute={toggleMute}
               onChangeVolume={changeVolume}
               onToggleTheater={() => toggleTheater()}
@@ -2018,7 +2021,7 @@
         class:cursor-none={trailerReady && !playerUiVisible}
         aria-label="Trailer player"
         onpointermove={trackPlayerPointer}
-        onpointerdown={revealPlayerUi}
+        onpointerdown={() => revealPlayerUi()}
         onpointerleave={concealPlayerUi}
       >
         {#if trailerReady}

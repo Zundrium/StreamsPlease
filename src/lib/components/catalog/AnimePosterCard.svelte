@@ -54,10 +54,7 @@
   const series = $derived({ title, slug, anilistId, imageUrl });
   const titleRow = $derived(rank ? 'row-start-2' : 'row-start-1');
   const posterRow = $derived(rank ? 'row-start-1 row-end-2' : 'row-start-2 row-end-3');
-  const badgeStyle = 'pointer-events-none absolute bg-black/80 px-2 py-1 text-[clamp(0.6875rem,5.2cqw,0.8125rem)] font-semibold leading-tight text-white shadow-md backdrop-blur-md @min-[12rem]:px-2.5';
-  const airingPosition = $derived(!rank ? 'top-2 right-2 @min-[12rem]:top-3 @min-[12rem]:right-3' : airing === 'Airing'
-    ? 'right-[3cqw] top-[calc(var(--rank-size)+2cqw)] @min-[11.5rem]:top-[calc(15cqw+var(--rank-size)/2)] @min-[11.5rem]:-translate-y-1/2'
-    : 'right-[4cqw] top-[calc(var(--rank-size)+2cqw)]');
+  const badgeStyle = 'max-w-full bg-black/80 px-2 py-1 text-[clamp(0.6875rem,5.2cqw,0.8125rem)] font-semibold leading-tight text-white shadow-md backdrop-blur-md @min-[12rem]:px-2.5';
 </script>
 
 {#snippet rating(value: number)}
@@ -137,18 +134,19 @@
           <Film class="size-8 text-(--text)/22" />
         </span>
       </div>
-      <TasteIndicator
-        {verdict}
-        class="absolute @max-[12rem]:size-7 {rank ? 'top-[calc(15cqw+var(--rank-size)/2)] left-[15cqw] -translate-1/2' : 'top-2 left-2 @min-[12rem]:top-3 @min-[12rem]:left-3'}"
-      />
-      {#if airing}
-        <Badge class="{badgeStyle} {airingPosition} max-w-[calc(100%-3rem)] justify-center text-balance @min-[12rem]:max-w-[calc(100%-3.75rem)]">
-          <span class="size-1.5 shrink-0 rounded-full {airing === 'Airing' ? 'bg-emerald-400' : 'bg-amber-300'}" aria-hidden="true"></span>
-          {airing}
-        </Badge>
-      {/if}
-      {#if subsplease}
-        <Badge class="{badgeStyle} bottom-2 left-2 @min-[12rem]:bottom-3 @min-[12rem]:left-3">SubsPlease</Badge>
+      {#if verdict || airing || subsplease}
+        <div class="pointer-events-none absolute bottom-2 left-2 right-12 flex flex-col items-start gap-1 @min-[12rem]:bottom-3 @min-[12rem]:left-3 @min-[12rem]:right-14 @min-[12rem]:gap-1.5">
+          <TasteIndicator {verdict} class="@max-[12rem]:size-7" />
+          {#if airing}
+            <Badge class="{badgeStyle} justify-center text-balance">
+              <span class="size-1.5 shrink-0 rounded-full {airing === 'Airing' ? 'bg-emerald-400' : 'bg-amber-300'}" aria-hidden="true"></span>
+              {airing}
+            </Badge>
+          {/if}
+          {#if subsplease}
+            <Badge class={badgeStyle}>SubsPlease</Badge>
+          {/if}
+        </div>
       {/if}
       {#if rank}
         <PosterRankBadge {rank} finish={podium[rank - 1] ?? 'platinum'} />
