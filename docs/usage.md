@@ -8,6 +8,16 @@
 6. The Library keeps airing shows at the front of **Watching**. If you still have episodes left, the series stays there for seven days after its finale, then returns to its usual place in Watching. Finishing the series moves it straight to **Completed**. Open a poster for details or adjust the slider below it to change your progress. When you catch up, the episode count changes to a countdown if the next release time is known.
 7. Each library show remembers where you stopped in an unwatched episode. Hover over the play button to see the episode and saved position. Starting that episode again resumes from the saved position. The position is saved every 10 seconds and whenever playback pauses. It is cleared once the episode is marked watched, which happens automatically at 80%.
 
+## Opening and ending markers
+
+The blue **Opening** and gold **Ending** bands show where these sections start and end. Play or scrub into a band to see its time range. Markers do not skip anything or change the playback controls.
+
+StreamsPlease reads named chapters such as **OP** and **ED** from the video on your device. A scene after the credits stays outside the ending when it has its own chapter.
+
+For videos with missing markers, enable **Account settings → Preferences → Opening and ending markers → Look up missing markers with AniSkip**. This option starts off. StreamsPlease asks AniList for the series mapping and sends the MyAnimeList series ID, episode number and rounded runtime to [AniSkip](https://api.aniskip.com/docs). Your video, filename and magnet stay on your device during this lookup.
+
+Community timings can differ between releases. The player keeps embedded timings and leaves gaps unmarked if a lookup fails, the edition differs substantially or the episode has no matching data.
+
 ## Poster badges
 
 A heart means **Love**, a neutral face means **OK**, and a thumbs-down means **Not for me**. These badges appear at the top left of the poster. On Top 10 posters, the number in the center shows the series rank for the season.

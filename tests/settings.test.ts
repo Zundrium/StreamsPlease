@@ -59,6 +59,26 @@ test('catalog provider order normalizes legacy and malformed settings without lo
   }
 });
 
+test('AniSkip lookups are off unless explicitly enabled and can be turned off again', () => {
+  const storage = new MemoryStorage();
+  const originalWindow = globalThis.window;
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage: storage } });
+  try {
+    for (const useAniSkip of [undefined, 'true', 1, {}, false]) {
+      storage.setItem('streamsplease.settings.v1', JSON.stringify({ useAniSkip }));
+      assert.equal(loadSettings().useAniSkip, undefined);
+    }
+    saveSettings({ useAniSkip: true });
+    saveSettings({ preferredQuality: '720' });
+    assert.equal(loadSettings().useAniSkip, true);
+    saveSettings({ useAniSkip: false });
+    assert.equal(loadSettings().useAniSkip, undefined);
+    assert.equal(loadSettings().preferredQuality, '720');
+  } finally {
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow });
+  }
+});
+
 test('torrent provider settings preserve order and opt-outs while repairing invalid data', () => {
   const parsed = normalizeTorrentProviders([
     'nyaa', null, { id: 'nyaa', enabled: 'true' }, { id: 'unknown', enabled: true },

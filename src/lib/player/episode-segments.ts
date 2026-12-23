@@ -1,0 +1,80 @@
+import { isRecord } from '$lib/catalog/guards';
+import type { EpisodePlaybackRequest, EpisodeSegment } from '$lib/types';
+
+export type EpisodeChapter = { time: number; kind?: EpisodeSegment['kind'] };
+export type SegmentEpisode = Pick<EpisodePlaybackRequest, 'anilistId' | 'episode'>;
+
+function chapterKind(title: unknown): EpisodeSegment['kind'] | undefined {
+  if (typeof title !== 'string' || title.length > 256) return;
+  const name = title.normalize('NFKC').trim()
+    .replace(/^(?:chapter\s*)?\d+\s*[-.:]\s*/i, '')
+    .split(/\s*:\s*|\s+[-–—]\s+/, 1)[0].trim();
+  if (/^(?:op|opening|intro|オープニング)(?:\s+(?:theme|song|credits))?\s*\d*$/i.test(name)) return 'opening';
+  if (/^(?:ed|ending|outro|end credits|credits|エンディング)(?:\s+(?:theme|song|credits))?\s*\d*$/i.test(name)) return 'ending';
+}
+
+export function normalizeChapters(value: unknown): EpisodeChapter[] {
+  if (!Array.isArray(value) || value.length > 512) return [];
+  const chapters: EpisodeChapter[] = [];
+  let last = -1;
+  for (const chapter of value) {
+    if (!isRecord(chapter) || typeof chapter.time !== 'number' || !Number.isFinite(chapter.time) ||
+      chapter.time < 0 || chapter.time <= last || chapter.time > 86_400) return [];
+    chapters.push({ time: chapter.time, kind: chapterKind(chapter.title) });
+    last = chapter.time;
+  }
+  return chapters;
+}
+
+function validSegment(value: unknown, duration: number): value is EpisodeSegment {
+  if (!isRecord(value)) return false;
+  const { kind, start, end } = value;
+  return (kind === 'opening' || kind === 'ending') &&
+    typeof start === 'number' && typeof end === 'number' && Number.isFinite(duration) &&
+    start >= 0 && end <= duration && end - start >= 5 && end - start <= Math.min(300, duration / 2);
+}
+
+export function chapterSegments(chapters: readonly EpisodeChapter[], duration: number): EpisodeSegment[] {
+  const segments: EpisodeSegment[] = [];
+  for (const [index, { kind, time }] of chapters.entries()) {
+    if (!kind || segments.some((segment) => segment.kind === kind)) continue;
+    const next = chapters[index + 1];
+    if (!next && kind === 'opening') continue;
+    const segment = { kind, start: time, end: next?.time ?? duration };
+    if (validSegment(segment, duration)) segments.push(segment);
+  }
+  if (segments.length === 2 && segments[0].kind !== 'opening') return [];
+  return segments;
+}
+
+export function segmentRequest(
+  enabled: boolean, series: SegmentEpisode, duration: number, embedded: readonly EpisodeSegment[]
+) {
+  const { anilistId, episode } = series;
+  if (!enabled || embedded.length === 2 || !anilistId || !Number.isSafeInteger(anilistId) ||
+    anilistId < 1 || anilistId > 2_147_483_647 || !/^\d{1,5}$/.test(episode) || Number(episode) < 1 ||
+    !Number.isFinite(duration) || duration < 1 || duration > 86_400) return;
+  return { anilistId, episode: Number(episode), duration: Math.round(duration) };
+}
+
+export function mergeEpisodeSegments(
+  embedded: EpisodeSegment[], online: unknown, duration: number
+): EpisodeSegment[] {
+  if (!Array.isArray(online) || online.length > 2 || !online.length) return embedded;
+  const combined = [...embedded];
+  for (const raw of online) {
+    const item = isRecord(raw) && typeof raw.end === 'number' && raw.end > duration && raw.end <= Math.round(duration)
+      ? { ...raw, end: duration }
+      : raw;
+    if (!validSegment(item, duration)) continue;
+    const existing = combined.find(({ kind }) => kind === item.kind);
+    if (existing) {
+      if (Math.abs(existing.start - item.start) > 10 || Math.abs(existing.end - item.end) > 10) return embedded;
+    } else {
+      combined.push(item);
+    }
+  }
+  combined.sort((a, b) => a.start - b.start);
+  if (combined.length === 2 && (combined[0].kind !== 'opening' || combined[0].end > combined[1].start)) return embedded;
+  return combined;
+}

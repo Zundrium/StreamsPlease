@@ -509,6 +509,10 @@ const previewHandlers: PreviewHandlers = {
     return previewSeedingOverview();
   },
   subsplease_schedule: ({ timezone }) => ({ tz: String(timezone ?? 'Europe/Amsterdam'), schedule }),
+  episode_segments: ({ duration }) => duration === 888 ? [
+    { kind: 'opening', start: 22, end: 112 },
+    { kind: 'ending', start: 780, end: 870 }
+  ] : [],
   subsplease_index: () => {
     if (catalogPreviewMode() === 'subsplease-offline') throw new Error('SubsPlease is unavailable in this preview.');
     return mockIndex;

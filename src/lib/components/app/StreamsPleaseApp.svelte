@@ -43,6 +43,7 @@
     resumePosition
   } from '$lib/library';
   import { LibraryStore } from '$lib/library-store.svelte';
+  import { normalizeChapters, type EpisodeChapter } from '$lib/player/episode-segments';
   import { episodeMediaUrl, openEpisodeStream } from '$lib/player/episode-stream';
   import {
     MPV_WINDOW_LABEL,
@@ -228,6 +229,7 @@
   let queueOpen = $state(false);
   let documentHidden = $state(false);
   let tracks = $state<MpvTrack[]>([]);
+  let chapters = $state.raw<EpisodeChapter[]>([]);
   let seekTarget = $state<number | null>(null);
   let positionSampledAt = $state(0);
   let playback = $state<PlaybackState>({
@@ -1029,12 +1031,16 @@
         trailerLoadedPath = event.data;
         scheduleVideoViewportSync();
       }
-    } else if (event.name !== 'track-list' && event.name !== 'speed') {
+    } else if (event.name !== 'track-list' && event.name !== 'chapter-list' && event.name !== 'speed') {
       trailerController.handleProperty(event.name, event.data);
     }
   }
 
   function onEpisodeProperty(event: MpvEventFromProperties<ObservedProperty>): void {
+    if (event.name === 'chapter-list') {
+      chapters = current ? normalizeChapters(event.data) : [];
+      return;
+    }
     if (event.name === 'track-list') {
       tracks = normalizeTracks(event.data);
       return;
@@ -1063,7 +1069,10 @@
       return;
     }
     if (mpvMediaOwner !== 'episode') return;
-    if (event.event === 'start-file') stream.fileStarted();
+    if (event.event === 'start-file') {
+      chapters = [];
+      stream.fileStarted();
+    }
     if (event.event === 'playback-restart') stream.markReady();
     if (event.event === 'end-file' && event.reason === 'error') {
       stream.fail('mpv could not open the local torrent stream yet.');
@@ -1097,12 +1106,14 @@
     playingEpisode = null;
     stats = null;
     tracks = [];
+    chapters = [];
     seekTarget = null;
     episodeStartTime = 0;
   }
 
   async function beginEpisode(torrent: CurrentTorrent): Promise<void> {
     stream.begin(torrent);
+    chapters = [];
     stats = null;
     episodeFrameShown = false;
     current = torrent;
@@ -1116,6 +1127,12 @@
       return;
     }
     tracks = PREVIEW_TRACKS.map((track) => ({ ...track }));
+    if (Number(openingEpisode?.episode) === 1) {
+      chapters = normalizeChapters([
+        { time: 0, title: 'Prologue' }, { time: 35, title: 'OP' }, { time: 125, title: 'Part A' },
+        { time: 774, title: 'ED' }, { time: 864, title: 'Epilogue' }
+      ]);
+    }
     playback = { ...playback, duration: 888, paused: roomDrivesPlayback };
     episodeFrameShown = true;
     phase = 'ready';
@@ -1791,6 +1808,8 @@
               {fullscreenMode}
               visible={playerUiVisible}
               bufferedRanges={bufferedPlaybackRanges}
+              episode={episodeSurfaceLive && !trailerPlayback ? playingEpisode : null}
+              {chapters}
               playbackLabel="Playback"
               transportLocked={followsRoom}
               onTogglePlayback={togglePlayback}

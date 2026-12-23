@@ -101,6 +101,14 @@ playback. Reopening the same hash updates the existing session's selected file. 
 offsets use the complete file list, while the cache counts bytes already downloaded for
 other episodes in the pack. The room protocol already carries the episode number.
 
+## Episode timeline
+
+`MpvClient` observes mpv's [chapter list](https://mpv.io/manual/stable/#command-interface-chapter-list) as a node alongside the track list. The app consumes property events only. `src/lib/player/episode-segments.ts` validates chapter order and derives intervals from named chapters and the following boundary. Only a final ending can extend to the end of the file. Episode changes clear the chapters, and trailers have no episode markers.
+
+When enabled, `episode_segments` resolves a numeric episode's AniList ID to a MyAnimeList ID through the native AniList metadata cache. The [AniSkip adapter](https://api.aniskip.com/docs) requests opening and ending intervals over HTTPS. It prefers the closest reported runtime within ten seconds, rejects overlapping intervals and caches results in memory for an hour. Each player ignores stale responses and preserves local chapters when the sources disagree. Timings stay local to each viewer and have no effect on seeks or room synchronization.
+
+In the browser preview, play episode 01 of **Black Torch** for named chapters and episode 02 for the optional lookup fixture.
+
 ## Catalog providers and outage behavior
 
 The native `CatalogAdapter` registry declares provider IDs, labels, and supported capabilities.

@@ -11,6 +11,7 @@ export const OBSERVED_PROPERTIES = [
   ['mute', 'flag'],
   ['speed', 'double'],
   ['track-list', 'node'],
+  ['chapter-list', 'node'],
   ['media-title', 'string', 'none'],
   ['path', 'string', 'none'],
   ['paused-for-cache', 'flag']

@@ -11,6 +11,7 @@ use serde_json::Value;
 use tauri::{Manager, State};
 
 pub mod anilist;
+pub mod aniskip;
 mod http;
 mod identity;
 mod jikan;
@@ -393,6 +394,7 @@ type MyAnimeListSession = (String, Arc<myanimelist::MyAnimeListAdapter>);
 pub struct CatalogState {
     http: reqwest::Client,
     nyaa: http::ProviderHttp,
+    aniskip: http::ProviderHttp,
     anilist: Arc<anilist::AniListClient>,
     identity: Arc<IdentityResolver>,
     myanimelist: Mutex<Option<MyAnimeListSession>>,
@@ -440,6 +442,7 @@ impl CatalogState {
 
         Ok(Self {
             nyaa: nyaa::client()?,
+            aniskip: aniskip::client()?,
             http,
             anilist,
             identity,

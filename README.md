@@ -51,6 +51,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 
 - **Instant streaming.** Playback starts while the torrent downloads, and seeking jumps the download to the part you want.
 - **mpv inside.** MKV, 10-bit video, hardware decoding, styled ASS subtitles, and multiple audio tracks all work. You can add your own subtitle file too.
+- **Opening and ending markers.** Blue and gold bands on the timeline show the opening and ending from named chapters. Turn on [AniSkip](https://api.aniskip.com/docs) in Account settings to look up missing timings. Playback continues through both.
 - **Discord-friendly.** Video and audio stay in the StreamsPlease window, so screen sharing the app captures both.
 - **Next episode.** The player offers the next episode when the current one ends.
 - **Trailers.** A show's trailer plays in the same player.
@@ -125,7 +126,7 @@ StreamsPlease is a player. It hosts no media, ships with no media, and runs no s
 
 - Use it only for content you are authorized to access. You are responsible for following the laws that apply where you live.
 - BitTorrent uploads the pieces you receive to other peers. Your IP address is visible to those peers and, in a room, to the other participants.
-- StreamsPlease is an independent project. It is not affiliated with or endorsed by SubsPlease, Nyaa.si, AniList, MyAnimeList, Jikan, Kitsu, YouTube, or any rights holder. Their names, data, and artwork belong to their owners.
+- StreamsPlease is an independent project. It is not affiliated with or endorsed by SubsPlease, Nyaa.si, AniList, AniSkip, MyAnimeList, Jikan, Kitsu, YouTube, or any rights holder. Their names, data, and artwork belong to their owners.
 - The software comes without warranty, as stated in the license.
 
 ## License

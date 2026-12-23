@@ -14,6 +14,8 @@
   } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Slider } from '$lib/components/ui/slider';
+  import EpisodeMarkers from '$lib/components/player/EpisodeMarkers.svelte';
+  import type { EpisodeChapter, SegmentEpisode } from '$lib/player/episode-segments';
   import { formatPlaybackTime } from '$lib/player/playback-state';
 
   type BufferedRange = {
@@ -32,6 +34,8 @@
     fullscreenMode,
     visible = true,
     bufferedRanges = [],
+    episode,
+    chapters = [],
     playbackLabel = 'Playback',
     transportLocked = false,
     onTogglePlayback,
@@ -53,6 +57,8 @@
     fullscreenMode: boolean;
     visible?: boolean;
     bufferedRanges?: BufferedRange[];
+    episode?: SegmentEpisode | null;
+    chapters?: EpisodeChapter[];
     playbackLabel?: string;
     transportLocked?: boolean;
     onTogglePlayback: () => void | Promise<void>;
@@ -103,18 +109,25 @@
 >
   <div class="grid grid-cols-[3rem_minmax(0,1fr)_3rem] items-center gap-3 text-xs text-white/55">
     <span>{formatPlaybackTime(displayedTime)}</span>
-    <Slider
-      type="single"
-      value={timelineValue}
-      {bufferedRanges}
-      max={100}
-      step={TIMELINE_STEP}
-      disabled={transportLocked}
-      aria-label={`${playbackLabel} position`}
-      class="[&_[data-slot=slider-track]]:bg-white/20 [&_[data-slot=slider-buffer]]:bg-white/38 [&_[data-slot=slider-range]]:bg-white [&_[data-slot=slider-thumb]]:bg-white"
-      onValueChange={(value) => previewSeek(Number(value))}
-      onValueCommit={(value) => commitSeek(Number(value))}
-    />
+    <div class="relative">
+      <Slider
+        type="single"
+        value={timelineValue}
+        {bufferedRanges}
+        max={100}
+        step={TIMELINE_STEP}
+        disabled={transportLocked}
+        aria-label={`${playbackLabel} position`}
+        class="[&_[data-slot=slider-track]]:bg-white/20 [&_[data-slot=slider-buffer]]:bg-white/38 [&_[data-slot=slider-range]]:bg-white [&_[data-slot=slider-thumb]]:z-10 [&_[data-slot=slider-thumb]]:bg-white"
+        onValueChange={(value) => previewSeek(Number(value))}
+        onValueCommit={(value) => commitSeek(Number(value))}
+      />
+      {#if episode && duration > 0}
+        {#key episode}
+          <EpisodeMarkers {episode} {chapters} {duration} {displayedTime} />
+        {/key}
+      {/if}
+    </div>
     <span class="text-right">{formatPlaybackTime(duration)}</span>
   </div>
 

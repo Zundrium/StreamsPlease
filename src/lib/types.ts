@@ -179,6 +179,12 @@ export interface PlaybackState {
   mediaTitle?: string;
 }
 
+export interface EpisodeSegment {
+  kind: 'opening' | 'ending';
+  start: number;
+  end: number;
+}
+
 export interface SubsPleaseScheduleShow {
   title: string;
   page: string;

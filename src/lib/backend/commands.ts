@@ -4,6 +4,7 @@ import type { RoomChannel, RoomOutbound } from '$lib/room/protocol';
 import type {
   AddTorrentResponse,
   CatalogMedia,
+  EpisodeSegment,
   FriendProfile,
   FriendStatus,
   SocialAction,
@@ -42,6 +43,7 @@ export type BackendCommands = {
   import_library_file: Command<NoArgs, string | null>;
   catalog_providers: Command<NoArgs, unknown>;
   catalog_media: Command<{ anilistId: number }, CatalogMedia>;
+  episode_segments: Command<{ anilistId: number; episode: number; duration: number }, EpisodeSegment[]>;
   nyaa_search: Command<{ query: string }, NyaaRelease[]>;
   nyaa_pack_episodes: Command<{ torrentId: number; infoHash: string }, number[]>;
   catalog_request: Command<

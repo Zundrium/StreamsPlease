@@ -21,6 +21,7 @@ export const TORRENT_PROVIDERS = {
 export interface AppSettings {
   preferredQuality: PlaybackQuality;
   preferredSubtitleLanguage: SubtitleLanguage;
+  useAniSkip?: boolean;
   catalogProviderOrder: CatalogProviderId[];
   torrentProviders: TorrentProviderPreference[];
   myAnimeListClientId?: string;
@@ -97,6 +98,7 @@ function normalizeSettings(value: unknown): AppSettings {
         : DEFAULT_SETTINGS.preferredSubtitleLanguage,
     catalogProviderOrder: normalizeCatalogProviderOrder(settings.catalogProviderOrder),
     torrentProviders: normalizeTorrentProviders(settings.torrentProviders),
+    ...(settings.useAniSkip === true ? { useAniSkip: true } : {}),
     ...(myAnimeListClientId ? { myAnimeListClientId } : {}),
     ...(roomDisplayName ? { roomDisplayName } : {}),
     ...(settings.startOnline === false ? { startOnline: false } : {}),

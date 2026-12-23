@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { AlertCircle, Check, ChevronDown, ChevronUp, Database, Download, Languages, MonitorCog, Upload, UserRound } from '@lucide/svelte';
+  import { AlertCircle, Check, ChevronDown, ChevronUp, Database, Download, Languages, ListVideo, MonitorCog, Upload, UserRound } from '@lucide/svelte';
   import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
   import ContextToolbar from '$lib/components/shared/ContextToolbar.svelte';
   import ProfileSettings from '$lib/components/social/ProfileSettings.svelte';
@@ -9,6 +9,7 @@
   import { Alert, AlertDescription, AlertTitle } from '$lib/components/ui/alert';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
+  import { Switch } from '$lib/components/ui/switch';
   import { errorMessage } from '$lib/catalog/presentation';
   import { createLibraryExport, parseLibraryExport } from '$lib/library';
   import { readLibraryFile, writeLibraryFile } from '$lib/library-transfer';
@@ -80,6 +81,7 @@
   let catalogProviderStatus = $state('');
   let myAnimeListClientId = $state(loadSettings().myAnimeListClientId ?? '');
   let myAnimeListClientIdStatus = $state('');
+  let useAniSkip = $state(loadSettings().useAniSkip === true);
 
   function moveCatalogProvider(provider: CatalogProviderId, direction: -1 | 1): void {
     const index = catalogProviderOrder.indexOf(provider);
@@ -231,6 +233,29 @@
             {#if preferredSubtitleLanguage === language.value}<span class="text-xs font-medium text-chart-1">Selected</span>{/if}
           </button>
         {/each}
+      </div>
+    </SettingsSection>
+
+    <SettingsSection
+      id="episode-markers-title" title="Opening and ending markers" icon={ListVideo}
+      description="The timeline marks openings and endings from named chapters in the video. Playback continues through both."
+    >
+      <div class="flex items-center gap-4 rounded-3xl bg-(--bg-elevated) px-5 py-4">
+        <div class="flex-1">
+          <label for="use-aniskip" class="text-sm font-semibold">Look up missing markers with AniSkip</label>
+          <p id="aniskip-privacy" class="mt-1 text-xs leading-5 text-(--text)/60">
+            Sends the MyAnimeList series ID, episode number and runtime to AniSkip. Community timings can vary by release.
+          </p>
+        </div>
+        <Switch
+          id="use-aniskip"
+          checked={useAniSkip}
+          aria-describedby="aniskip-privacy"
+          onCheckedChange={(enabled) => {
+            useAniSkip = enabled;
+            saveSettings({ useAniSkip });
+          }}
+        />
       </div>
     </SettingsSection>
 
