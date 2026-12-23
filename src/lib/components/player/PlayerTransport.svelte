@@ -103,11 +103,11 @@
 </script>
 
 <div
-  class="absolute inset-x-0 bottom-0 z-20 space-y-3 bg-gradient-to-t from-black/95 via-black/60 to-transparent px-5 pb-4 pt-16 text-white transition-opacity duration-300 {visible ? 'opacity-100' : 'pointer-events-none opacity-0'}"
+  class="absolute inset-x-0 bottom-0 z-20 space-y-2 bg-gradient-to-t from-black/95 via-black/60 to-transparent px-3 pb-3 pt-10 text-white transition-opacity duration-300 sm:space-y-3 sm:px-5 sm:pb-4 sm:pt-16 {visible ? 'opacity-100' : 'pointer-events-none opacity-0'}"
   onclick={(event) => event.stopPropagation()}
   role="presentation"
 >
-  <div class="grid grid-cols-[3rem_minmax(0,1fr)_3rem] items-center gap-3 text-xs text-white/55">
+  <div class="grid grid-cols-[3rem_minmax(0,1fr)_3rem] items-center gap-1 text-xs text-white/70 sm:gap-3">
     <span>{formatPlaybackTime(displayedTime)}</span>
     <div class="relative">
       <Slider
@@ -131,8 +131,8 @@
     <span class="text-right">{formatPlaybackTime(duration)}</span>
   </div>
 
-  <div class="flex items-center justify-between gap-3">
-    <div class="flex items-center gap-1">
+  <div class="flex flex-col items-center justify-between gap-2 min-[35rem]:flex-row sm:gap-3">
+    <div class="flex min-w-0 items-center gap-2 min-[35rem]:gap-1">
       <Button
         variant="ghost"
         size="icon"
@@ -173,15 +173,15 @@
         max={100}
         step={1}
         aria-label="Volume"
-        class="hidden shrink-0 sm:flex data-[orientation=horizontal]:w-32 lg:data-[orientation=horizontal]:w-40 [&_[data-slot=slider-track]]:bg-white/20 [&_[data-slot=slider-range]]:bg-white [&_[data-slot=slider-thumb]]:bg-white"
+        class="hidden min-w-16 md:flex data-[orientation=horizontal]:w-24 lg:data-[orientation=horizontal]:w-40 [&_[data-slot=slider-track]]:bg-white/20 [&_[data-slot=slider-range]]:bg-white [&_[data-slot=slider-thumb]]:bg-white"
         onValueChange={(value) => void onChangeVolume(Number(value))}
       />
       {#if transportLocked}
-        <span class="ml-2 truncate text-xs text-white/55">The host controls playback</span>
+        <span class="ml-2 truncate text-xs text-white/55 max-lg:sr-only">The host controls playback</span>
       {/if}
     </div>
 
-    <div class="flex items-center gap-1">
+    <div class="flex shrink-0 items-center gap-1 max-[35rem]:w-full max-[35rem]:max-w-sm max-[35rem]:justify-evenly">
       {@render secondaryControls?.()}
       <Button
         variant="ghost"

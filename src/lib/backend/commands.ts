@@ -7,6 +7,11 @@ import type {
   EpisodeSegment,
   FriendProfile,
   FriendStatus,
+  MalRating,
+  MobileAction,
+  ProfileLink,
+  ProfileRead,
+  RatingMapping,
   SocialAction,
   SocialAnswer,
   Watching,
@@ -28,6 +33,8 @@ type NoArgs = Record<string, never>;
 
 export type BackendCommands = {
   runtime_info: Command<NoArgs, RuntimeInfo>;
+  mobile_events: Command<{ onEvent: Channel<unknown> }, void>;
+  mobile_player: Command<{ action: MobileAction }, unknown>;
   check_for_update: Command<NoArgs, UpdateCheckResult>;
   install_update: Command<{ onEvent: Channel<UpdateDownloadEvent> }, void>;
   add_magnet: Command<{ magnet: string; episode?: string }, AddTorrentResponse>;
@@ -41,6 +48,13 @@ export type BackendCommands = {
   set_seeding_upload_limit: Command<{ bytesPerSecond: number | null }, SeedingOverview>;
   export_library_file: Command<{ contents: string }, boolean>;
   import_library_file: Command<NoArgs, string | null>;
+  profile_status: Command<NoArgs, ProfileLink | null>;
+  profile_select: Command<{ initial: string | null }, ProfileLink | null>;
+  profile_read: Command<{ id: string }, ProfileRead>;
+  profile_write: Command<{ id: string; expected: string; contents: string }, boolean>;
+  profile_disconnect: Command<NoArgs, void>;
+  rating_mappings: Command<{ source: 'anilist' | 'myanimelist'; ids: number[] }, RatingMapping[]>;
+  export_mal_ratings: Command<{ ratings: MalRating[] }, boolean>;
   catalog_providers: Command<NoArgs, unknown>;
   catalog_media: Command<{ anilistId: number }, CatalogMedia>;
   episode_segments: Command<{ anilistId: number; episode: number; duration: number }, EpisodeSegment[]>;

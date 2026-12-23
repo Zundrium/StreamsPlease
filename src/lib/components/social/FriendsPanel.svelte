@@ -63,7 +63,7 @@
 {:else}
   <div class="flex flex-col gap-3 rounded-2xl bg-(--text)/5 p-4">
     <div class="flex items-center gap-3">
-      <span class="grid size-9 shrink-0 place-items-center rounded-full bg-(--text)/8 {online ? 'text-chart-2' : 'text-(--text)/50'}">
+      <span class="hidden size-9 shrink-0 place-items-center rounded-full bg-(--text)/8 min-[25rem]:grid {online ? 'text-chart-2' : 'text-(--text)/50'}">
         <Radio class="size-4.5" />
       </span>
       <div class="min-w-0 flex-1">
@@ -86,8 +86,8 @@
         People you connect with can see your IP address.
       </p>
     {:else}
-      <div class="flex items-center gap-2">
-        <Input bind:ref={field} class="min-w-0 flex-1 font-mono text-xs" value={social.code} readonly aria-label="Your friend code" onfocus={(event) => event.currentTarget.select()} />
+      <div class="flex gap-2 max-sm:flex-col sm:items-center">
+        <Input bind:ref={field} class="min-w-0 sm:flex-1 font-mono text-xs" value={social.code} readonly aria-label="Your friend code" onfocus={(event) => event.currentTarget.select()} />
         <Button variant="ghost" size="sm" class="gap-1.5" onclick={copyCode}>
           {#if copied}<Check class="size-3.5" />Copied{:else}<Copy class="size-3.5" />Copy friend code{/if}
         </Button>
@@ -127,7 +127,7 @@
       Your friends will appear here.
     </div>
   {:else}
-    <ul class="flex max-h-72 flex-col gap-1 overflow-y-auto {joining ? 'min-h-28' : 'min-h-14'}" aria-label="Your friends">
+    <ul class="flex flex-col gap-1 sm:max-h-72 sm:overflow-y-auto {joining ? 'min-h-28' : 'min-h-14'}" aria-label="Your friends">
       {#each social.friends as friend (friendId(friend.code))}
         {@const id = friendId(friend.code)}
         {@const status = social.presence[id]}
@@ -136,9 +136,9 @@
         {@const joinCode = !joined && room.role !== 'guest' && status?.rejoin}
         {@const busy = connecting || together.opening || Boolean(social.pending[id]) || Boolean(together.waiting)}
         {@const disabled = busy || room.locked || room.roster.length >= MAX_PARTICIPANTS}
-        <li class="flex min-h-14 items-center gap-2 rounded-2xl p-2 hover:bg-(--text)/4">
+        <li class="flex min-h-14 flex-wrap items-center gap-2 rounded-2xl p-2 hover:bg-(--text)/4">
           <FriendAvatar {friend} online={status === undefined ? undefined : Boolean(status)} />
-          <span class="min-w-0 flex-1">
+          <span class="min-w-0 flex-1 max-sm:basis-[calc(100%-3rem)]">
             <span class="block truncate text-sm font-medium" title={friend.name + ' · ' + id.slice(0, 8)}>{friend.name}</span>
             <span class="block text-xs text-(--text)/58" class:truncate={removing !== id}>
               {#if removing === id}{room.automatic && social.friends.length === 1 ? 'Remove friend and close your room?' : 'Remove friend and shared badges?'}
@@ -165,7 +165,7 @@
                 <MonitorPlay class="size-4" />{social.pending[id] ? 'Pending' : 'Invite'}
               </Button>
             {/if}
-            <Button size="icon" variant="ghost" class="size-8 bg-transparent" disabled={Boolean(social.pending[id])} aria-label={'Remove friend ' + friend.name} onclick={() => { joining = ''; removing = id; }}>
+            <Button size="icon" variant="ghost" class="size-8 bg-transparent max-sm:ml-auto" disabled={Boolean(social.pending[id])} aria-label={'Remove friend ' + friend.name} onclick={() => { joining = ''; removing = id; }}>
               <UserRoundMinus class="size-4" />
             </Button>
           {/if}
@@ -187,8 +187,8 @@
       <p class="text-xs leading-relaxed text-(--text)/52">
         {#if room.role === 'guest'}Only the host can invite more people to this room.
         {:else if room.locked}Unlock the room to invite friends.
-        {:else if room.role === 'solo' || room.idleHost}Invite a friend to your current episode, or right-click a poster to choose a series first.
-        {:else}Right-click a poster to choose a series for your room.{/if}
+        {:else if room.role === 'solo' || room.idleHost}Invite a friend to your current episode or use the Watch together button on a poster.
+        {:else}Use the Watch together button on a poster to choose a series for your room.{/if}
       </p>
     {/if}
   {/if}

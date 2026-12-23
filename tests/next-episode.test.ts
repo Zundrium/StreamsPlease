@@ -88,10 +88,15 @@ test('the plan prefers the next released episode of the same show', async () => 
 });
 
 test('without a next episode the plan recommends an unfinished library show', async () => {
+  const loaded: string[] = [];
   const plan = await planNextEpisode(request, deps(
     { current: show('current', ['01', '02']), other: show('other', ['01', '02']) },
-    { libraryEntries: () => [entry('broken', { watchedEpisodes: ['01'] }), entry('other', { watchedEpisodes: ['01'] })] }
+    {
+      libraryEntries: () => [entry('broken', { watchedEpisodes: ['01'] }), entry('other', { watchedEpisodes: ['01'] })],
+      onSeries: (details) => loaded.push(details.slug)
+    }
   ));
+  assert.deepEqual(loaded, ['current']);
   assert.equal(plan?.fromLibrary, true);
   assert.equal(plan?.episode?.slug, 'other');
   assert.equal(plan?.episode?.episode, '02');
@@ -99,7 +104,9 @@ test('without a next episode the plan recommends an unfinished library show', as
 
 test('stale plans are discarded and failures clear the suggestion', async () => {
   let current = true;
+  const loaded: string[] = [];
   const stale = await planNextEpisode(request, deps({}, {
+    onSeries: (details) => loaded.push(details.slug),
     loadShow: async () => {
       current = false;
       return show('current', ['02', '03']);
@@ -107,6 +114,7 @@ test('stale plans are discarded and failures clear the suggestion', async () => 
     isCurrent: () => current
   }));
   assert.equal(stale, undefined);
+  assert.deepEqual(loaded, []);
   assert.deepEqual(await planNextEpisode(request, deps({})), { episode: null, fromLibrary: false });
   assert.deepEqual(
     await planNextEpisode(request, deps({ current: show('current', ['02']) })),

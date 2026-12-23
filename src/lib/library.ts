@@ -59,6 +59,11 @@ function optionalId(value: unknown): number | undefined {
     : undefined;
 }
 
+function myAnimeListId(value: unknown): number | undefined {
+  const id = optionalId(value);
+  return id && id <= 2_147_483_647 ? id : undefined;
+}
+
 function optionalBoolean(value: unknown): boolean | undefined {
   return typeof value === 'boolean' ? value : undefined;
 }
@@ -129,7 +134,7 @@ function optionalField(
   return !(key in value) || value[key] === undefined || validate(value[key]);
 }
 
-function isLibraryBackupEntry(value: unknown): value is LibraryBackupEntry {
+export function isLibraryBackupEntry(value: unknown): value is LibraryBackupEntry {
   if (!isRecord(value)) return false;
   const validId = (field: unknown) => optionalId(field) !== undefined;
   const validBoolean = (field: unknown) => typeof field === 'boolean';
@@ -152,7 +157,7 @@ function isLibraryBackupEntry(value: unknown): value is LibraryBackupEntry {
     optionalField(value, 'resumePoint', (field) => resumePoint(field) !== undefined);
 }
 
-function normalizeLibraryEntry(value: unknown, now: string): LibraryEntry | undefined {
+export function normalizeLibraryEntry(value: unknown, now: string): LibraryEntry | undefined {
   if (!isRecord(value)) return undefined;
   const slug = subspleaseSlug(value.slug);
   const title = optionalString(value.title);
@@ -164,6 +169,7 @@ function normalizeLibraryEntry(value: unknown, now: string): LibraryEntry | unde
   const watchedEpisodes = sortEpisodeNumbers(unique(stringArray(value.watchedEpisodes)));
   return {
     anilistId: optionalId(value.anilistId) ?? metadataId,
+    malId: myAnimeListId(value.malId),
     slug,
     subspleaseId: optionalId(value.subspleaseId),
     title,
@@ -196,8 +202,7 @@ function normalizeLibraryEntry(value: unknown, now: string): LibraryEntry | unde
   };
 }
 
-function normalizeLibraryEntries(value: unknown): LibraryEntry[] {
-  if (!Array.isArray(value)) return [];
+function normalizeLibraryEntries(value: unknown[]): LibraryEntry[] {
   const now = new Date().toISOString();
   const entries = value.flatMap((entry) => {
     const normalized = normalizeLibraryEntry(entry, now);
@@ -227,6 +232,7 @@ function collapseLibraryDuplicates(entries: LibraryEntry[]): LibraryEntry[] {
       ...merged,
       slug: identity.slug,
       anilistId: identity.anilistId ?? merged.anilistId,
+      malId: identity.anilistId && merged.anilistId !== identity.anilistId ? identity.malId : merged.malId,
       metadataId: identity.metadataId ?? merged.metadataId,
       subspleaseId: identity.subspleaseId ?? merged.subspleaseId
     };
@@ -248,6 +254,7 @@ function mergeLibraryEntry(current: LibraryEntry, imported: LibraryEntry): Libra
     ...older,
     ...newer,
     anilistId: newer.anilistId ?? older.anilistId,
+    malId: newer.malId ?? older.malId,
     subspleaseId: newer.subspleaseId ?? older.subspleaseId,
     metadataId: newer.metadataId ?? older.metadataId,
     finishedAt: newer.finishedAt ?? (newer.status === older.status ? older.finishedAt : undefined),
@@ -281,14 +288,21 @@ export function sortEpisodeNumbers(values: string[]): string[] {
   });
 }
 
-export function loadLibrary(): LibraryEntry[] {
-  if (typeof window === 'undefined') return [];
+export function readLibraryState(): { entries: LibraryEntry[]; valid: boolean; stored: boolean } {
   try {
-    const source = window.localStorage.getItem(STORAGE_KEY) ?? '[]';
-    return normalizeLibraryEntries(JSON.parse(source));
+    const source = window.localStorage.getItem(STORAGE_KEY);
+    if (source === null) return { entries: [], valid: true, stored: false };
+    const raw: unknown = JSON.parse(source);
+    if (!Array.isArray(raw)) return { entries: [], valid: false, stored: true };
+    const entries = normalizeLibraryEntries(raw);
+    return { entries, valid: entries.length === raw.length, stored: true };
   } catch {
-    return [];
+    return { entries: [], valid: false, stored: false };
   }
+}
+
+export function loadLibrary(): LibraryEntry[] {
+  return readLibraryState().entries;
 }
 
 function isQuotaError(reason: unknown): boolean {
@@ -302,7 +316,10 @@ function isQuotaError(reason: unknown): boolean {
   );
 }
 
-function clearRegenerableCaches(storage: Storage): void {
+export type LocalDataStorage = Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'key' | 'length' | 'removeItem'>>;
+
+function clearRegenerableCaches(storage: LocalDataStorage): void {
+  if (!storage.key || !storage.removeItem || storage.length === undefined) return;
   const prefixes = REGENERABLE_CACHE_KEYS;
   const keys = new Set(prefixes);
   try {
@@ -322,20 +339,21 @@ function clearRegenerableCaches(storage: Storage): void {
   }
 }
 
+export function writeLocalData(storage: LocalDataStorage, key: string, serialized: string): void {
+  try {
+    storage.setItem(key, serialized);
+  } catch (reason) {
+    if (!isQuotaError(reason)) throw reason;
+    clearRegenerableCaches(storage);
+    storage.setItem(key, serialized);
+  }
+}
+
 export function saveLibrary(entries: LibraryEntry[]): boolean {
   if (typeof window === 'undefined') return false;
   try {
-    const storage = window.localStorage;
-    const serialized = JSON.stringify(entries);
-    try {
-      storage.setItem(STORAGE_KEY, serialized);
-      return true;
-    } catch (reason) {
-      if (!isQuotaError(reason)) return false;
-      clearRegenerableCaches(storage);
-      storage.setItem(STORAGE_KEY, serialized);
-      return true;
-    }
+    writeLocalData(window.localStorage, STORAGE_KEY, JSON.stringify(entries));
+    return true;
   } catch {
     return false;
   }
@@ -527,7 +545,11 @@ export function syncLibrarySeason(
     if (!show || !show.status) return entry;
     if (entry.status === 'FINISHED' && show.status !== 'FINISHED') return entry;
     if (entry.status === 'RELEASING' && show.status === 'NOT_YET_RELEASED') return entry;
-    const next = { ...entry, ...airingFields(entry, entry.availableEpisodes, show, now) };
+    const next = {
+      ...entry,
+      malId: myAnimeListId(show.idMal) ?? entry.malId,
+      ...airingFields(entry, entry.availableEpisodes, show, now)
+    };
     if (deepEqual(entry, next)) return entry;
     changed = true;
     return next;
@@ -548,8 +570,10 @@ export function entryFromShow(
       ...Object.values(details.episode ?? {}).map((release) => release.episode)
     ])
   );
+  const anilistId = details.metadata_id ?? scheduleShow.anilist_id ?? previous?.anilistId;
   return {
-    anilistId: details.metadata_id ?? scheduleShow.anilist_id ?? previous?.anilistId,
+    anilistId,
+    malId: myAnimeListId(details.mal_id) ?? (previous?.anilistId === anilistId ? previous?.malId : undefined),
     slug: details.slug || scheduleShow.page,
     subspleaseId:
       details.subsplease_id ?? scheduleShow.subsplease_id ?? previous?.subspleaseId,

@@ -89,13 +89,13 @@
 
 <div
   bind:this={dialog}
-  class="fixed inset-0 z-50 grid place-items-center bg-black/70 p-5 backdrop-blur-sm [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-2 [&_button:focus-visible]:outline-chart-1"
+  class="fixed inset-0 z-50 grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] place-items-center bg-black/70 p-2 sm:p-5 backdrop-blur-sm [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-2 [&_button:focus-visible]:outline-chart-1"
   role="presentation"
   onclick={(event) => {
     if (event.target === event.currentTarget) onClose();
   }}
 >
-  <Card class="max-h-full w-full max-w-lg gap-0 overflow-y-auto p-0 bg-(--bg-elevated) text-(--text) shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="room-title">
+  <Card class="max-h-full w-full min-w-0 max-w-lg gap-0 overflow-y-auto p-0 bg-(--bg-elevated) text-(--text) shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="room-title">
     <div class="flex items-center justify-between border-b border-(--text)/8 px-5 py-4">
       <div>
         <span class="text-[10px] uppercase tracking-[0.16em] text-(--text)/35">{eyebrow}</span>
@@ -111,7 +111,7 @@
         </TabsList>
       </Tabs>
     {/if}
-    <CardContent class="gap-4 p-5 {together.panel === 'friends' ? 'min-h-0' : ''}">
+    <CardContent class="shrink-0 gap-4 p-3 sm:p-5">
       {#if notice}
         <Alert variant="destructive"><AlertCircle class="size-5" /><AlertTitle>{room.closeReason ? 'The room closed' : 'That did not work'}</AlertTitle><AlertDescription>{notice}</AlertDescription></Alert>
       {/if}

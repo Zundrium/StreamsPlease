@@ -33,7 +33,7 @@ function fakeApi(overrides: Partial<Record<string, (...args: unknown[]) => unkno
   return { api, calls, emit: (event: MpvEvent) => emit(event) };
 }
 
-function client(api: MpvApi, events: MpvEvent[] = []) {
+function client(api: MpvApi, events: MpvEvent[] = [], loadTimeoutMs = 2000) {
   return new MpvClient(api, {
     windowLabel: 'main',
     observedProperties: [['pause', 'flag']] as const,
@@ -42,7 +42,7 @@ function client(api: MpvApi, events: MpvEvent[] = []) {
     initialMargins: () => ({ top: 1 }),
     onProperty: () => undefined,
     onEvent: (event) => events.push(event),
-    loadTimeoutMs: 50
+    loadTimeoutMs
   });
 }
 
@@ -157,7 +157,7 @@ test('loadAndWait rejects on load errors and when the client is reset', async ()
 
 test('loadAndWait times out when mpv never confirms the file', async () => {
   const fake = fakeApi();
-  const mpv = client(fake.api);
+  const mpv = client(fake.api, [], 50);
   await mpv.ensure();
   await assert.rejects(mpv.loadAndWait('http://x/a', 'http://x'), /did not finish restoring/);
 });

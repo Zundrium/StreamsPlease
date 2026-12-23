@@ -1,9 +1,8 @@
-use std::{
-    collections::HashSet,
-    io::{Read, Write},
-    path::{Path, PathBuf},
-};
+use std::{collections::HashSet, io::Write, path::Path};
+#[cfg(any(desktop, test))]
+use std::{io::Read, path::PathBuf};
 
+#[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
 
 use crate::catalog;
@@ -58,7 +57,8 @@ fn validate_library_export(source: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn json_file_path(mut path: PathBuf, add_extension: bool) -> Result<PathBuf, String> {
+#[cfg(any(desktop, test))]
+pub(crate) fn json_file_path(mut path: PathBuf, add_extension: bool) -> Result<PathBuf, String> {
     match path.extension().and_then(|extension| extension.to_str()) {
         Some(extension) if extension.eq_ignore_ascii_case("json") => Ok(path),
         None if add_extension => {
@@ -69,22 +69,21 @@ fn json_file_path(mut path: PathBuf, add_extension: bool) -> Result<PathBuf, Str
     }
 }
 
-fn write_library_export(path: &Path, contents: &str) -> Result<(), String> {
-    let directory = path
-        .parent()
-        .ok_or("The library export location is unavailable.")?;
+pub(crate) fn write_export(path: &Path, contents: &str) -> Result<(), String> {
+    let directory = path.parent().ok_or("The export location is unavailable.")?;
     let mut file = tempfile::NamedTempFile::new_in(directory)
-        .map_err(|error| format!("The temporary library export could not be created: {error}"))?;
+        .map_err(|error| format!("The temporary export file could not be created: {error}"))?;
     file.write_all(contents.as_bytes())
-        .map_err(|error| format!("The library export could not be written: {error}"))?;
+        .map_err(|error| format!("The export could not be written: {error}"))?;
     file.as_file()
         .sync_all()
-        .map_err(|error| format!("The library export could not be finalized: {error}"))?;
+        .map_err(|error| format!("The export could not be finalized: {error}"))?;
     file.persist(path)
-        .map_err(|error| format!("The library export could not be saved: {}", error.error))?;
+        .map_err(|error| format!("The export could not be saved: {}", error.error))?;
     Ok(())
 }
 
+#[cfg(any(desktop, test))]
 fn read_library_source(path: &Path) -> Result<String, String> {
     let metadata = std::fs::metadata(path)
         .map_err(|error| format!("The selected library file could not be inspected: {error}"))?;
@@ -104,6 +103,21 @@ fn read_library_source(path: &Path) -> Result<String, String> {
     Ok(source)
 }
 
+#[cfg(target_os = "android")]
+fn export_library(app: &tauri::AppHandle, contents: &str) -> Result<bool, String> {
+    tauri_plugin_streamsplease_mobile::call(
+        app,
+        "exportDocument",
+        serde_json::json!({"contents": contents, "ratings": false}),
+    )
+}
+
+#[cfg(target_os = "android")]
+fn import_library(app: &tauri::AppHandle) -> Result<Option<String>, String> {
+    tauri_plugin_streamsplease_mobile::call(app, "importLibrary", serde_json::json!({}))
+}
+
+#[cfg(desktop)]
 fn export_library(app: &tauri::AppHandle, contents: &str) -> Result<bool, String> {
     let Some(path) = app
         .dialog()
@@ -120,10 +134,11 @@ fn export_library(app: &tauri::AppHandle, contents: &str) -> Result<bool, String
             .map_err(|error| format!("The export location is unavailable: {error}"))?,
         true,
     )?;
-    write_library_export(&path, contents)?;
+    write_export(&path, contents)?;
     Ok(true)
 }
 
+#[cfg(desktop)]
 fn import_library(app: &tauri::AppHandle) -> Result<Option<String>, String> {
     let Some(path) = app
         .dialog()
@@ -161,9 +176,7 @@ pub async fn import_library_file(app: tauri::AppHandle) -> Result<Option<String>
 mod tests {
     use std::path::PathBuf;
 
-    use super::{
-        json_file_path, read_library_source, validate_library_export, write_library_export,
-    };
+    use super::{json_file_path, read_library_source, validate_library_export, write_export};
 
     #[test]
     fn validates_library_export_envelope() {
@@ -213,7 +226,7 @@ mod tests {
     fn round_trips_library_files_atomically() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("library.json");
-        write_library_export(&path, "{\"ok\":true}").unwrap();
+        write_export(&path, "{\"ok\":true}").unwrap();
         assert_eq!(read_library_source(&path).unwrap(), "{\"ok\":true}");
     }
 }

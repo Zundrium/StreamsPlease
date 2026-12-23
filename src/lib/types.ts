@@ -14,9 +14,36 @@ export type AppView = 'player' | 'library' | 'search' | 'discovery' | 'subspleas
 export type PlaybackQuality = '480' | '720' | '1080';
 export type SubtitleLanguage = 'en' | 'ja' | 'nl';
 export type DiscoveryVerdict = 'love' | 'maybe' | 'pass';
+export type ProfileLink = { id: string; name: string };
+export type ProfileRead = { contents: string; revision: string };
+export type MobileAction =
+  | { type: 'init'; language: string }
+  | { type: 'destroy' | 'stop' | 'path' | 'position' | 'buffering' | 'background' }
+  | { type: 'load'; url: string; start: number }
+  | { type: 'seek'; seconds: number }
+  | { type: 'pause' | 'mute' | 'fullscreen'; value: boolean }
+  | { type: 'speed' | 'volume'; value: number }
+  | { type: 'audio' | 'subtitles' | 'language'; value: string }
+  | { type: 'viewport'; top: number; bottom: number; left: number; right: number };
+export type ListStatus = 'Watching' | 'Completed' | 'On-Hold' | 'Dropped' | 'Plan to Watch';
+
+export interface RatingMapping {
+  anilistId: number;
+  malId: number;
+}
+
+export interface MalRating {
+  malId: number;
+  title: string;
+  score: number;
+  episodes: number;
+  watched: number;
+  listStatus: ListStatus;
+}
 export type AnimeSeason = 'WINTER' | 'SPRING' | 'SUMMER' | 'FALL';
 
 export interface RuntimeInfo {
+  appVersion: string;
   engine: string;
   engineVersion: string;
   streamPort: number;
@@ -435,6 +462,7 @@ export interface SubsPleaseShowResponse {
   metadata_source?: string;
   metadata_url?: string;
   metadata_id?: number;
+  mal_id?: number;
   has_series_prequel?: boolean;
   relations?: {
     edges?: AniListRelationEdge[];
@@ -450,6 +478,7 @@ export interface EpisodeResumePoint {
 
 export interface LibraryEntry {
   anilistId?: number;
+  malId?: number;
   slug: string;
   subspleaseId?: number;
   title: string;

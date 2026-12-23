@@ -41,8 +41,10 @@
   import SectionHeader from '$lib/components/shared/SectionHeader.svelte';
   import AiringBar, { airingNow, timeUntilAiring } from '$lib/components/catalog/AiringBar.svelte';
   import AnimePosterCard from '$lib/components/catalog/AnimePosterCard.svelte';
+  import PersonalScoreButton from '$lib/components/ratings/PersonalScoreButton.svelte';
+  import CatalogLoading from '$lib/components/catalog/CatalogLoading.svelte';
   import CatalogNotice from '$lib/components/catalog/CatalogNotice.svelte';
-  import { isTauri } from '$lib/backend';
+  import { isDesktop, openTrailerPage } from '$lib/backend';
   import { decodeEntities, errorMessage, metadataLabel, posterSources, posterUrl, preferredTitle } from '$lib/catalog';
   import { airingBadge, airingDateTimestamp, nextAiringTime } from '$lib/catalog/airing';
   import { playbackSource, preferredDownload, trailerLinks } from '$lib/catalog/media';
@@ -396,7 +398,7 @@
     if (!details) return;
     trailerError = '';
     try {
-      if (isTauri()) {
+      if (isDesktop()) {
         await onPlayTrailer({
           url: youtubeTrailerSearchPlaybackUrl(details.title || show.title),
           title: `${decodeEntities(details.title || show.title)} · Trailer`,
@@ -407,8 +409,7 @@
             undefined
         });
       } else {
-        const opened = window.open(trailerTargetUrl, '_blank', 'noopener,noreferrer');
-        if (!opened) throw new Error('The browser blocked the new window.');
+        await openTrailerPage(trailerTargetUrl);
       }
     } catch (reason) {
       trailerError = errorMessage(reason);
@@ -445,21 +446,19 @@
   aria-label={`${show.title} details`}
 >
   <ContextToolbar overlay class="justify-start">
-    <Button variant="ghost" size="sm" class="gap-2 bg-(--bg-elevated)/60" onclick={() => void onBack()}>
+    <Button data-mobile-back variant="ghost" size="sm" class="gap-2 bg-(--bg-elevated)/60" onclick={() => void onBack()}>
       <ArrowLeft class="size-4" /> Back
     </Button>
-    {#if detailsReady && details}
-      <Separator orientation="vertical" class="h-6" />
-      <p class="text-reveal min-w-0 truncate text-sm font-medium text-(--text)/60">{decodeEntities(details.title)}</p>
-    {/if}
+    <Separator orientation="vertical" class="h-6" />
+    <p class="min-w-0 truncate text-sm font-medium text-(--text)/60">
+      {decodeEntities(detailsReady && details ? details.title : show.title)}
+    </p>
   </ContextToolbar>
 
   {#if detailsLoading || (!detailsReady && !detailsError)}
-    <div class="h-full min-h-[42rem] bg-(--bg)" aria-busy="true" role="status">
-      <span class="sr-only">Loading show details</span>
-    </div>
+    <CatalogLoading class="text-reveal min-h-full px-5 pt-16 motion-safe:[animation-delay:200ms]" label="Loading show details" />
   {:else if detailsError}
-    <div class="grid h-full min-h-[42rem] place-items-center bg-(--bg) px-5 pt-16">
+    <div class="grid min-h-full place-items-center bg-(--bg) px-5 pt-16 pb-5">
       <Alert variant="destructive" class="max-w-xl">
         <Tv2 class="size-5" />
         <AlertTitle>Show unavailable</AlertTitle>
@@ -487,9 +486,9 @@
       style="background: linear-gradient(to bottom, rgba(0, 0, 0, 0.14) 0%, transparent 38%, color-mix(in srgb, var(--bg) 22%, transparent) 62%, color-mix(in srgb, var(--bg) 72%, transparent) 80%, var(--bg) 96%);"
     ></div>
 
-    <div class="mx-auto flex min-h-[42rem] max-w-7xl items-end px-6 pb-40 pt-24 md:pt-36 lg:min-h-[52rem] lg:px-12 lg:pb-64">
-      <div class="grid w-full items-end gap-7 md:grid-cols-[11rem_minmax(0,1fr)] lg:grid-cols-[13rem_minmax(0,1fr)]">
-        <div class="mx-auto w-36 rounded-xl shadow-2xl shadow-black/35 md:w-full" class:bg-black={upcoming}>
+    <div class="mx-auto flex min-h-[42rem] max-w-7xl items-end px-4 pb-40 pt-16 sm:px-6 sm:pt-24 md:pt-36 lg:min-h-[52rem] lg:px-12 lg:pb-64">
+      <div class="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] items-end gap-4 sm:gap-7 md:grid-cols-[11rem_minmax(0,1fr)] lg:grid-cols-[13rem_minmax(0,1fr)]">
+        <div class="mx-auto w-40 rounded-xl shadow-2xl shadow-black/35 md:w-full" class:bg-black={upcoming}>
           {#if airingAt}<AiringBar {airingAt} />{/if}
           <AnimePosterCard
             {...series}
@@ -501,7 +500,7 @@
             detail
           />
         </div>
-        <div class="pb-2 drop-shadow-sm">
+        <div class="min-w-0 pb-2 drop-shadow-sm max-sm:[&_button]:max-w-full max-sm:[&_button]:whitespace-normal">
           {#if prequelRelations.length || sequelRelations.length}
             <div class="text-reveal mb-3 flex flex-wrap items-center gap-2" aria-label="Series order">
               {#each prequelRelations as media (media.id)}
@@ -566,7 +565,7 @@
             {#if details?.duration}<Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur"><Clock3 class="size-3" /> {details.duration} min</Badge>{/if}
             {#if details?.average_score}<Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur"><Star class="size-3" fill="currentColor" /> {details.average_score}%</Badge>{/if}
           </div>
-          <div class="mt-7 flex flex-wrap gap-2">
+          <div class="mt-5 flex flex-wrap gap-2 sm:mt-7 max-sm:[&_button]:flex-auto max-sm:[&_button]:px-3 max-sm:[&_button]:text-sm">
             {#if nextEpisodeRelease && nextEpisodeDownload}
               <Button
                 size="lg"
@@ -595,6 +594,13 @@
               {#if detailsLoading}<Spinner class="size-4 border-(--bg)/20 border-t-(--bg)" />{:else}<Film class="size-4" />{/if}
               Watch trailer <ExternalLink class="size-3.5 opacity-55" />
             </Button>
+          </div>
+          <div class="mt-2 flex flex-wrap gap-2 max-sm:[&_button]:flex-auto max-sm:[&_button]:px-3 max-sm:[&_button]:text-sm">
+            <PersonalScoreButton
+              series={{ ...series, malId: details.mal_id ?? undefined, episodes: details.episode_count }}
+              entry={libraryEntry}
+              detail
+            />
             {#if sources.length || libraryEntry || details.subsplease_id || details.metadata_id}
             <Select
               type="single"
@@ -602,7 +608,7 @@
               onValueChange={setDiscoveryVerdict}
             >
               <SelectTrigger
-                class="h-11 min-w-36 rounded-3xl bg-(--bg-elevated)/72 backdrop-blur"
+                class="h-11 min-w-28 rounded-3xl bg-(--bg-elevated)/72 backdrop-blur sm:min-w-36"
                 disabled={!details}
                 aria-label="Taste status"
                 title={`Taste: ${discoveryVerdict === 'love' ? 'Love' : discoveryVerdict === 'maybe' ? 'OK' : discoveryVerdict === 'pass' ? 'Not for me' : 'Unknown'}`}

@@ -1,6 +1,8 @@
+import manifest from '../../../package.json' with { type: 'json' };
 import { currentSeason } from '$lib/catalog/presentation';
 import { validCatalogRequest, type CatalogProvider, type CatalogRequest } from '$lib/catalog/providers';
 import { PreviewSocial } from '$lib/backend/preview-social';
+import { previewSynopsis } from '$lib/backend/preview-synopses';
 import { PreviewRoom } from '$lib/backend/preview-room';
 import { normalizeMyAnimeListClientId } from '$lib/settings';
 import type {
@@ -13,6 +15,8 @@ import type {
   AnimeSeason,
   AniListSearchResult,
   AniListSeasonResponse,
+  MalRating,
+  ProfileLink,
   NyaaRelease,
   SeedingEpisode,
   SeedingOverview,
@@ -162,9 +166,8 @@ function previewSeason(season: AnimeSeason, year: number): AniListSeasonResponse
       idMal: previewId(show.page)! + 100_000,
       title: { romaji: show.title, userPreferred: show.title },
       synonyms: [],
-      description: 'Representative seasonal anime fixture available in the browser preview.',
+      ...previewSynopsis(show.page),
       coverImage: { extraLarge: previewCover(show.page), large: show.image_url },
-      genres: ['Anime'],
       season,
       seasonYear: year,
       format: 'TV',
@@ -196,6 +199,7 @@ const previewPackId = 123456;
 const unavailablePackHash = 'e'.repeat(40);
 const previewNyaaSeries: AniListSearchResult = {
   id: 213457,
+  idMal: 313457,
   title: { english: 'Fool Night', romaji: 'Fool Night', native: 'フールナイト' },
   description: 'In a world without sunlight, humanity survives by turning people into plants. Toshiro must decide what he is willing to give up.',
   coverImage: { extraLarge: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx213457-gN5p1GZjK3zi.jpg' },
@@ -241,6 +245,7 @@ function previewSearch(query: string): AniListSearchResult[] {
 }
 
 function previewShow(slug: string, anilistId?: number, includeMetadata = true): SubsPleaseShowResponse {
+  const id = anilistId ?? previewId(slug);
   const scheduled = scheduleShows.find((show) => show.page === slug);
   const indexed = mockIndex.shows.find((show) => show.page === slug);
   const title = scheduled?.title ?? indexed?.title ?? slug.split('-').join(' ');
@@ -255,7 +260,7 @@ function previewShow(slug: string, anilistId?: number, includeMetadata = true): 
     ? {
         banner_image_url: undefined,
         trailer: { id: 'eRsGyueVLvQ', site: 'youtube' },
-        genres: ['Anime', 'Adventure'],
+        genres: previewSynopsis(slug)?.genres ?? ['Anime', 'Adventure'],
         year: 2026,
         season: 'SUMMER' as AnimeSeason,
         start_date: { year: 2026, month: 7, day: 6 },
@@ -279,7 +284,8 @@ function previewShow(slug: string, anilistId?: number, includeMetadata = true): 
           site: 'Crunchyroll'
         })),
         metadata_source: 'AniList',
-        metadata_id: anilistId ?? previewId(slug)
+        metadata_id: id,
+        mal_id: id ? id + 100_000 : undefined
       }
     : {};
 
@@ -290,7 +296,7 @@ function previewShow(slug: string, anilistId?: number, includeMetadata = true): 
       [...slug].reduce((total, character) => (total * 31 + character.charCodeAt(0)) | 0, 17)
     ),
     image_url: (metadata.metadata_id && previewCover(slug)) || scheduled?.image_url || '',
-    synopsis:
+    synopsis: previewSynopsis(slug)?.description ??
       'Representative browser-preview episodes use the legal Sintel torrent fixture and do not contact external providers.',
     batch: {},
     episode: Object.fromEntries(releases.map((release) => [`${title} - ${release.episode}`, release])),
@@ -416,12 +422,74 @@ const previewRoom = new PreviewRoom({
   quality: '1080'
 });
 
+function downloadRatings(ratings: MalRating[]): boolean {
+  if (typeof document === 'undefined') return false;
+  const xml = document.implementation.createDocument(null, 'myanimelist');
+  function append(parent: Element, name: string, value?: string | number) {
+    const node = xml.createElement(name);
+    if (value !== undefined) node.textContent = String(value);
+    parent.append(node);
+    return node;
+  }
+  const info = append(xml.documentElement, 'myinfo');
+  append(info, 'user_export_type', 1);
+  append(info, 'user_total_anime', ratings.length);
+  for (const row of ratings) {
+    const anime = append(xml.documentElement, 'anime');
+    append(anime, 'series_animedb_id', row.malId);
+    append(anime, 'series_title', row.title);
+    append(anime, 'series_episodes', row.episodes);
+    append(anime, 'my_watched_episodes', row.watched);
+    append(anime, 'my_status', row.listStatus);
+    append(anime, 'my_score', row.score);
+    append(anime, 'my_start_date', '0000-00-00');
+    append(anime, 'my_finish_date', '0000-00-00');
+    append(anime, 'update_on_import', 0);
+  }
+  const file = new Blob([new XMLSerializer().serializeToString(xml)], { type: 'application/xml' });
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'streamsplease-ratings.xml';
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  return true;
+}
+
 type PreviewHandlers = {
   [K in BackendCommand]: (args: BackendArgs<K>) => BackendResult<K>;
 };
 
+let demoLink: ProfileLink | null = null;
+let demoProfile = '';
+let demoRevision = 0;
+
 const previewHandlers: PreviewHandlers = {
+  mobile_events: () => undefined,
+  mobile_player: ({ action }) => action.type === 'buffering' ? false : action.type === 'position' ? 0 : null,
+  profile_status: () => demoLink,
+  profile_select: ({ initial }) => {
+    if (initial) {
+      demoProfile = initial;
+      demoRevision++;
+    }
+    if (!demoProfile) throw new Error('Create a preview profile first.');
+    demoLink = { id: JSON.parse(demoProfile).id, name: 'StreamsPlease.profile.json (preview)' };
+    return demoLink;
+  },
+  profile_read: ({ id }) => {
+    if (demoLink?.id !== id) throw new Error('The preview profile is disconnected.');
+    return { contents: demoProfile, revision: String(demoRevision) };
+  },
+  profile_write: ({ id, expected, contents }) => {
+    if (demoLink?.id !== id || expected !== String(demoRevision)) return false;
+    demoProfile = contents;
+    demoRevision++;
+    return true;
+  },
+  profile_disconnect: () => { demoLink = null; },
   runtime_info: () => ({
+    appVersion: `${manifest.version} (preview)`,
     engine: 'librqbit',
     engineVersion: '8.1.1-demo',
     streamPort: 42420,
@@ -524,10 +592,16 @@ const previewHandlers: PreviewHandlers = {
     return Array.from({ length: 12 }, (_, i) => i + 1);
   },
   catalog_media: ({ anilistId }) => {
+    if (['offline', 'anilist-offline'].includes(catalogPreviewMode() ?? '')) {
+      throw new Error('AniList is unavailable in this preview.');
+    }
     if (anilistId === previewNyaaSeries.id) return structuredClone(previewNyaaSeries);
     const show = mockIndex.shows.find((item) => previewId(item.page) === anilistId);
     if (!show) throw new Error('This series could not be found in the preview.');
-    return { id: anilistId, title: { romaji: show.title }, episodes: 12, format: 'TV' };
+    return {
+      id: anilistId, idMal: anilistId + 100_000, title: { romaji: show.title }, format: 'TV',
+      episodes: show.page === recentFinale ? 3 : 12, status: show.page === recentFinale ? 'FINISHED' : 'RELEASING'
+    };
   },
   subsplease_show: ({ slug, anilistId, includeMetadata }) =>
     previewShow(
@@ -544,6 +618,12 @@ const previewHandlers: PreviewHandlers = {
     ),
   export_library_file: () => false,
   import_library_file: () => null,
+  rating_mappings: ({ source, ids }) => {
+    const known = [previewNyaaSeries.id, ...mockIndex.shows.map((show) => previewId(show.page)!)];
+    return [...new Set(known)].filter((id) => id && ids.includes(source === 'anilist' ? id : id + 100_000))
+      .map((anilistId) => ({ anilistId, malId: anilistId + 100_000 }));
+  },
+  export_mal_ratings: ({ ratings }) => downloadRatings(ratings),
   social_profile: ({ onEvent }) => previewSocial.init(onEvent),
   social_update: () => undefined,
   social_online: () => previewSocial.online(),

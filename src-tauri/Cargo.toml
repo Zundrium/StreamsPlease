@@ -1,6 +1,6 @@
 [package]
 name = "streamsplease"
-version = "2.4.0"
+version = "2.5.0"
 description = "A local-first Tauri torrent media player powered by librqbit and mpv"
 authors = ["StreamsPlease contributors"]
 edition = "2021"
@@ -22,16 +22,24 @@ tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-librqbit = { version = "8.1.1", features = ["http-api", "tracing-subscriber-utils"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
-tauri-plugin-libmpv = "0.3.2"
 tauri-plugin-dialog = "2"
 regex = "1"
 quick-xml = { version = "0.37.5", features = ["serialize"] }
-reqwest = { version = "0.12", default-features = false, features = ["charset", "default-tls", "json"] }
 tempfile = "3"
-tauri-plugin-updater = "2.10.1"
+blake3 = "1"
 iroh = { version = "1.5", default-features = false, features = ["tls-ring"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+tauri-plugin-libmpv = "0.3.2"
+tauri-plugin-updater = "2.10.1"
+librqbit = { version = "8.1.1", features = ["http-api", "tracing-subscriber-utils"] }
+reqwest = { version = "0.12", default-features = false, features = ["charset", "default-tls", "json"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-streamsplease-mobile = { path = "mobile" }
+librqbit = { version = "8.1.1", default-features = false, features = ["rust-tls", "http-api", "tracing-subscriber-utils"] }
+reqwest = { version = "0.12", default-features = false, features = ["charset", "rustls-tls", "json"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = ["Security_Cryptography_DataProtection", "Storage_Streams"] }

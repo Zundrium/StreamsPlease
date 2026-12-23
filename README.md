@@ -6,11 +6,12 @@
 
 <p align="center">
   <b>Pick a show, press play, watch it with friends.</b><br>
-  A Windows desktop player that streams anime releases from SubsPlease and Nyaa.si over BitTorrent.
+  A Windows and Android player that streams anime releases from SubsPlease and Nyaa.si over BitTorrent.
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%20x64-111111?style=flat-square" alt="Platform: Windows x64">
+  <img src="https://img.shields.io/badge/platform-Android%208%2B-111111?style=flat-square" alt="Platform: Android 8 and later">
   <img src="https://img.shields.io/badge/Tauri-v2-111111?style=flat-square" alt="Tauri v2">
   <img src="https://img.shields.io/badge/player-libmpv-111111?style=flat-square" alt="Player: libmpv">
   <img src="https://img.shields.io/badge/torrents-librqbit-111111?style=flat-square" alt="Torrents: librqbit">
@@ -40,33 +41,37 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 
 ### Find a series and choose your sources
 
-- **The season at a glance.** Browse the full season on the AniList tab, including series without a SubsPlease release. A SubsPlease badge marks confirmed matches at the bottom left. Arched covers and numbered badges mark the season's top 10.
+- **The season at a glance.** Browse the full season on the AniList tab, including series without a SubsPlease release. A SubsPlease badge marks confirmed matches at the bottom left. Arched covers and numbered badges mark the season's top 10. Hover over a season poster with a mouse to see genres and the first two sentences of the synopsis. A tap opens the details directly.
 - **The full archive.** Every SubsPlease show and its older episodes stay reachable, also when the metadata providers are down.
 - **Rich show pages.** Artwork, synopsis, genres, and scores come from AniList, MyAnimeList, Jikan, or Kitsu, in the order you choose. If one fails, the next one or a saved result takes over.
 - **Search across seasons.** Search checks the enabled torrent providers alongside the metadata catalog. The results and episode rows show where releases were found.
-- **Set episode priority.** Under **Account settings → Preferences → Torrent providers**, turn each source on or off and change its position. Both start enabled. SubsPlease gets first choice by default and Nyaa.si fills gaps, including series missing from the archive.
+- **Set episode priority.** Under **Account settings → Torrent providers**, turn each source on or off and change its position. Both start enabled. SubsPlease gets first choice by default and Nyaa.si fills gaps, including series missing from the archive.
 - **Play season packs.** Pick one episode from a full-season torrent. StreamsPlease checks the file list and selects just that video. If a Nyaa.si release stalls, **Try another release** switches to an available alternative at the same quality.
 
-### A real player, not a browser tab
+### In-app playback
 
 - **Instant streaming.** Playback starts while the torrent downloads, and seeking jumps the download to the part you want.
-- **mpv inside.** MKV, 10-bit video, hardware decoding, styled ASS subtitles, and multiple audio tracks all work. You can add your own subtitle file too.
+- **mpv inside.** Both platforms use in-process libmpv for episodes, including embedded subtitles and multiple audio tracks. Hardware decoding depends on the device.
+- **Responsive controls.** Phones get bottom navigation in portrait, touch-sized player controls and a compact landscape layout. The same interface adapts to tablets and resizable desktop windows.
 - **Opening and ending markers.** Blue and gold bands on the timeline show the opening and ending from named chapters. Turn on [AniSkip](https://api.aniskip.com/docs) in Account settings to look up missing timings. Playback continues through both.
-- **Discord-friendly.** Video and audio stay in the StreamsPlease window, so screen sharing the app captures both.
+- **Discord-friendly on Windows.** Video and audio stay in the StreamsPlease window, so screen sharing the app captures both.
 - **Next episode.** The player offers the next episode when the current one ends.
-- **Trailers.** A show's trailer plays in the same player.
+- **Trailers.** Windows plays trailers in the same player. Android uses the trailer provider’s embed or watch page.
 
 ### A library that keeps track
 
 - **Watching, Backlog, Completed.** Airing shows come first in Watching. If you have episodes left, a series keeps its place for a week after the finale with a **Just finished airing** badge. Finish it sooner and it moves straight to Completed.
 - **Next episode countdown.** Once you've watched every available episode of an airing show, its library card shows how long until the next episode if a schedule is available.
 - **Resume where you stopped.** The position in an unfinished episode is saved, and an episode counts as watched at 80%.
+- **Personal ratings.** Rate a finished series from 1 to 10 and see up to four suggestions for what to watch next. Everyone in a room rates privately. Choose **?/10** on a card to rate later.
+- **MyAnimeList transfer.** Import ratings from a [MyAnimeList anime list export](https://myanimelist.net/panel.php?go=export) or save scores to XML under **Account settings → MyAnimeList transfer**. Turn off automatic prompts under **Rating prompt**.
 - **Backups.** Export the library to a file and import it again.
+- **Optional profile sync.** Create one private file in Google Drive and open it on your other device under **Account settings → Profile sync**. Library changes, episode progress, ratings and viewing preferences sync automatically. [Set up profile sync](docs/usage.md#sync-a-profile-with-google-drive).
 
 ### Discovery
 
 - **Airing.** Go through the season one trailer at a time and mark each show: love it, looks okay, or not for me.
-- **Your ratings.** A badge at the top left of each rated poster shows your choice in the library, search results and season catalog. Open the series to change or clear it.
+- **Taste badges.** A badge at the top left of each reviewed poster shows your Discovery choice in the library, search results and season catalog. Open the series to change or clear it. Your personal score is separate.
 - **Recommendations.** Suggestions based on the shows you loved. Discovery uses confirmed archive matches when SubsPlease is enabled and catalog suggestions when it is off.
 
 ### Fair seeding, small footprint
@@ -83,19 +88,25 @@ Once you have a friend, StreamsPlease goes online and opens a room by default. C
 - **Invite a group.** Right-click a series poster, choose **Watch together**, pick an episode and invite friends. Select **Watching with** on the poster next time to pick up where you left off.
 - **Control who joins.** Lock your room or go offline at any time. In **Account settings → Friends & profile**, you can turn off automatic startup or show your current episode in friends’ lists. That preview is off by default.
 - **One host and up to seven guests.** The host controls playback. The room waits for people who are loading or buffering. Everyone keeps their own audio and subtitle settings.
-- **Keep it local.** Your device stores your profile, contacts, and shared bookmarks. Each participant downloads the episode independently over BitTorrent. You can still invite guests with a room code.
+- **Device privacy.** Your device keeps its own friend code, contacts and shared bookmarks, even when you enable profile sync. Each participant downloads the episode independently over BitTorrent. You can still invite guests with a room code.
 
 Both people need to be online in StreamsPlease. First contact uses a public [iroh](https://www.iroh.computer/) relay and connected peers can see each other’s IP addresses. A friend code identifies your device across rooms. Room codes expire when the room closes. See [Watch together](docs/usage.md#watch-together) for the controls and privacy details.
 
 ## Install
 
-StreamsPlease runs on Windows (x64).
+Version 2.5.0 adds Android support, profile sync and personal ratings. Open **Account settings** to find **Profile sync** at the top and the running version at the bottom of the sidebar. On a phone, tap **Account settings** again to show the menu.
+
+### Windows x64
 
 1. Download `StreamsPlease_<version>_x64-setup.exe` from the [latest release](https://github.com/Zundrium/StreamsPlease/releases/latest).
 2. Run the installer and start StreamsPlease.
 3. Open **Search**, look up a series you are authorized to watch, and select an episode.
 
 The app checks for a signed update at startup and asks before it downloads one.
+
+### Android 8 or later
+
+Download `StreamsPlease-<version>-android-arm64.apk` from the [latest release](https://github.com/Zundrium/StreamsPlease/releases/latest) for a 64-bit ARM phone. If you are unsure which version to use, choose `StreamsPlease-<version>-android-universal.apk`. Open the APK on your device and confirm installation. Install a newer APK signed with the same key to keep app data. The Windows updater runs only on desktop.
 
 ## Build from source
 
@@ -109,6 +120,8 @@ npm run tauri dev
 ```
 
 `npm run dev` opens a browser preview of the interface with sample data and no native playback.
+
+For Android, follow the [toolchain setup](docs/development.md#android-apks), then run `npm run android` to create a signed ARM64 package in `artifacts/`.
 
 ## Documentation
 
@@ -133,4 +146,4 @@ StreamsPlease is a player. It hosts no media, ships with no media, and runs no s
 
 [MIT](LICENSE)
 
-The MIT license covers the StreamsPlease source code. The bundled libmpv (LGPL), yt-dlp, and Deno runtimes keep their own licenses.
+The MIT license covers the StreamsPlease source code. The Windows libmpv (LGPL), yt-dlp and Deno runtimes keep their own licenses. The Android package uses [libmpv-android 1.0.0](https://github.com/jarnedemeulemeester/libmpv-android/tree/v1.0.0) and its bundled native libraries. See the upstream project for its GPL license, sources and build instructions.

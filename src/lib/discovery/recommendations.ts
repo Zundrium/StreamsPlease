@@ -101,6 +101,7 @@ export function mergeRecommendationDetails(
     relations: recommendation.relations ?? details.relations,
     metadata_source: metadataSource ?? details.metadata_source,
     metadata_url: recommendation.siteUrl ?? details.metadata_url,
-    metadata_id: recommendation.id
+    metadata_id: recommendation.id,
+    mal_id: recommendation.idMal ?? (details.metadata_id === recommendation.id ? details.mal_id : undefined)
   };
 }

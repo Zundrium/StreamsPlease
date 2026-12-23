@@ -1,0 +1,2 @@
+-keep class app.streamsplease.bridge.** { *; }
+-keep class dev.jdtech.mpv.** { *; }

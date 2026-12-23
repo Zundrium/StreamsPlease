@@ -20,6 +20,7 @@
 <ActionMenu label="Watch together" onSelect={() => together.openPicker(series)} class={'group/social relative min-w-0 ' + className}>
   {@render children()}
   <button
+    data-series-action
     type="button"
     aria-label={'Watch ' + series.title + ' together'}
     title={names ? 'Watching with ' + names : 'Watch together'}

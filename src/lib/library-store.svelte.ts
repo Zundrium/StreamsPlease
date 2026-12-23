@@ -1,7 +1,9 @@
 import {
   applyDiscoveryVerdict,
+  findLibraryEntryIndex,
   followSharedSeries,
-  loadLibrary,
+  librarySection,
+  readLibraryState,
   mergeLibraryEntries,
   saveLibrary,
   setEpisodeProgress,
@@ -31,15 +33,30 @@ export type LibraryPersistence = {
 
 export type LibraryImportDeps = Omit<LibraryHydrationDeps, 'existing'>;
 
-const browserPersistence: LibraryPersistence = { load: loadLibrary, save: saveLibrary };
-
 export class LibraryStore {
   entries = $state<LibraryEntry[]>([]);
-  private readonly persistence: LibraryPersistence;
+  valid = true;
+  stored = true;
+  private readonly save: LibraryPersistence['save'];
 
-  constructor(persistence: LibraryPersistence = browserPersistence) {
-    this.persistence = persistence;
-    this.entries = persistence.load();
+  constructor(persistence?: LibraryPersistence) {
+    if (persistence) {
+      this.save = (entries) => persistence.save(entries);
+      this.entries = persistence.load();
+      return;
+    }
+    this.save = saveLibrary;
+    const state = readLibraryState();
+    this.entries = state.entries;
+    this.valid = state.valid;
+    this.stored = state.stored;
+  }
+
+  applyProfile(entries: LibraryEntry[]): void {
+    if (!this.save(entries)) throw new Error('Cannot save the synced library on this device.');
+    this.valid = true;
+    this.stored = true;
+    this.entries = entries;
   }
 
   syncShow = (details: SubsPleaseShowResponse, show: SubsPleaseScheduleShow, day?: DayName): void => {
@@ -70,16 +87,16 @@ export class LibraryStore {
     this.commit(applyDiscoveryVerdict(this.entries, details, show, day, verdict));
   };
 
-  setEpisodeWatched = (identity: LibraryIdentity, episode: string, watched: boolean): void => {
-    this.commit(setEpisodeWatched(this.entries, identity, episode, watched));
+  setEpisodeWatched = (identity: LibraryIdentity, episode: string, watched: boolean): LibraryEntry | undefined => {
+    return this.commitProgress(identity, setEpisodeWatched(this.entries, identity, episode, watched));
   };
 
-  toggleEpisodeWatched = (slug: string, episode: string): void => {
-    this.commit(toggleEpisodeWatched(this.entries, { slug }, episode));
+  toggleEpisodeWatched = (slug: string, episode: string): LibraryEntry | undefined => {
+    return this.commitProgress({ slug }, toggleEpisodeWatched(this.entries, { slug }, episode));
   };
 
-  setEpisodeProgress = (slug: string, progressCount: number): void => {
-    this.commit(setEpisodeProgress(this.entries, { slug }, progressCount));
+  setEpisodeProgress = (slug: string, progressCount: number): LibraryEntry | undefined => {
+    return this.commitProgress({ slug }, setEpisodeProgress(this.entries, { slug }, progressCount));
   };
 
   setResumePoint = (
@@ -100,9 +117,21 @@ export class LibraryStore {
     return { failed };
   };
 
+  private commitProgress(identity: LibraryIdentity, entries: LibraryEntry[]): LibraryEntry | undefined {
+    if (entries === this.entries) return;
+    const index = findLibraryEntryIndex(this.entries, identity.anilistId, identity.slug);
+    const previous = this.entries[index];
+    this.commit(entries);
+    if (previous && librarySection(previous) !== 'completed' && librarySection(entries[index]) === 'completed') {
+      return entries[index];
+    }
+  }
+
   private commit(entries: LibraryEntry[]): void {
     if (entries === this.entries) return;
-    if (!this.persistence.save(entries)) console.error('The library could not be saved to local storage.');
+    this.valid = this.save(entries);
+    if (this.valid) this.stored = true;
+    else console.error('The library could not be saved to local storage.');
     this.entries = entries;
   }
 }

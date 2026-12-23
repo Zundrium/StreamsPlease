@@ -8,6 +8,7 @@ use crate::torrent::TorrentState;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeInfo {
+    app_version: String,
     engine: &'static str,
     engine_version: &'static str,
     stream_port: u16,
@@ -38,6 +39,12 @@ fn runtime_search_dirs(app: Option<&tauri::AppHandle>) -> Vec<PathBuf> {
     search_dirs
 }
 
+#[cfg(target_os = "android")]
+fn libmpv_available(_: &tauri::AppHandle) -> bool {
+    true
+}
+
+#[cfg(desktop)]
 fn libmpv_available(app: &tauri::AppHandle) -> bool {
     runtime_search_dirs(Some(app)).into_iter().any(|directory| {
         #[cfg(target_os = "windows")]
@@ -65,6 +72,7 @@ fn trailer_runtime_dir(app: Option<&tauri::AppHandle>) -> Option<PathBuf> {
     })
 }
 
+#[cfg(desktop)]
 pub fn configure_bundled_media_tools() {
     let Some(directory) = trailer_runtime_dir(None) else {
         return;
@@ -83,6 +91,7 @@ pub async fn runtime_info(
     app: tauri::AppHandle,
     state: State<'_, TorrentState>,
 ) -> Result<RuntimeInfo, String> {
+    let app_version = app.package_info().version.to_string();
     let stream_port = state.stream_port();
     let download_dir = state.download_dir().to_string_lossy().into_owned();
     let (mpv_available, trailer_available) = tauri::async_runtime::spawn_blocking(move || {
@@ -95,6 +104,7 @@ pub async fn runtime_info(
     .map_err(|error| format!("The bundled runtimes could not be inspected: {error}"))?;
 
     Ok(RuntimeInfo {
+        app_version,
         engine: "librqbit",
         engine_version: librqbit::version(),
         stream_port,

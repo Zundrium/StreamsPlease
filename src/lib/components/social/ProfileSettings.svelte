@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { UserRound } from '@lucide/svelte';
   import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
@@ -21,7 +20,7 @@
 </script>
 
 <SettingsSection
-  id="friends-profile" title="Friends &amp; profile" icon={UserRound}
+  id="friends-profile" title="Friends &amp; profile"
   description="Your identity stays on this device. Changing your name keeps your friends."
 >
   <div class="overflow-hidden rounded-3xl bg-(--bg-elevated) [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-2 [&_button:focus-visible]:outline-chart-1">

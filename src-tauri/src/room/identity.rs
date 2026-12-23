@@ -14,8 +14,11 @@ use super::{invite::parse_friend, protocol::is_clean_name};
 
 const MAX_FRIENDS: usize = 128;
 const MAX_PROFILE_BYTES: u64 = 128 * 1024;
+#[cfg(windows)]
 const INVALID_PROFILE: &str =
     "The local friends profile is damaged or belongs to a different Windows user.";
+#[cfg(not(windows))]
+const INVALID_PROFILE: &str = "The local friends profile is damaged or unreadable on this device.";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]

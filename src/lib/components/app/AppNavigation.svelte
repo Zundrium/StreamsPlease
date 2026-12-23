@@ -5,7 +5,7 @@
   import TransferSpeeds from '$lib/components/app/TransferSpeeds.svelte';
   import WindowControls from '$lib/components/app/WindowControls.svelte';
   import logoUrl from '$lib/assets/logo.png';
-  import { isTauri } from '$lib/backend';
+  import { isDesktop } from '$lib/backend';
   import type { AppView } from '$lib/types';
 
   let { activeView, onNavigate, roomActive, roomParticipants, online, onOpenRoom }: {
@@ -26,19 +26,19 @@
   ] as const;
 </script>
 
-<header class="flex min-w-0 items-stretch gap-1 border-b border-(--text)/8 bg-(--bg) px-2 sm:gap-4 sm:px-4" data-tauri-drag-region>
-  <div class="hidden shrink-0 items-center px-2 md:flex" data-tauri-drag-region>
+<header class="flex min-w-0 items-stretch gap-1 border-b border-(--text)/8 bg-(--bg) px-2 xl:gap-4 xl:px-4" data-tauri-drag-region>
+  <div class="flex shrink-0 items-center px-1 sm:px-2" data-tauri-drag-region>
     <span class="pointer-events-none flex select-none items-center gap-2.5">
       <img src={logoUrl} alt="StreamsPlease" width="192" height="125" class="h-8 w-auto" draggable="false" />
-      <TransferSpeeds />
+      <span class={isDesktop() ? 'hidden xl:block' : 'hidden min-[22rem]:block'}><TransferSpeeds /></span>
     </span>
   </div>
-  <Tabs value={activeView} onValueChange={(value) => onNavigate(value as AppView)} class="h-full min-w-0">
+  <Tabs value={activeView} onValueChange={(value) => onNavigate(value as AppView)} class="main-navigation h-full min-w-0">
     <TabsList class="h-full gap-0 rounded-none bg-transparent p-0" aria-label="Main navigation">
       {#each views as view (view.id)}
         <TabsTrigger value={view.id} aria-label={view.label}
-          class="h-full gap-2 rounded-none border-b-2 border-transparent px-4 py-0 shadow-none data-[state=active]:border-(--text) data-[state=active]:bg-(--text)/4 data-[state=active]:shadow-none lg:px-5">
-          <view.icon class="size-4" /><span class="hidden sm:inline">{view.label}</span>
+          class="h-full gap-2 rounded-none border-b-2 border-transparent px-2.5 py-0 shadow-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-chart-1 data-[state=active]:border-(--text) data-[state=active]:bg-(--text)/4 data-[state=active]:shadow-none lg:px-4 xl:px-5">
+          <view.icon class="size-4" /><span class="hidden min-[55rem]:inline">{view.label}</span>
         </TabsTrigger>
       {/each}
     </TabsList>
@@ -62,5 +62,5 @@
     class={`my-auto shrink-0 ${activeView === 'account' ? 'bg-(--text)/10 text-(--text)' : ''}`}
     aria-label="Account settings" aria-current={activeView === 'account' ? 'page' : undefined}
     onclick={() => onNavigate('account')}><CircleUserRound class="size-5" /></Button>
-  {#if isTauri()}<WindowControls />{/if}
+  {#if isDesktop()}<WindowControls />{/if}
 </header>

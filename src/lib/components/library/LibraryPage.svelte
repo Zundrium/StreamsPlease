@@ -371,6 +371,7 @@
     title={entry.title}
     slug={entry.slug}
     anilistId={entry.anilistId}
+    {entry}
     {...posterSources(entry.imageUrl, scheduledProvider(entry.slug, schedule)?.show.image_url)}
     verdict={entry.discoveryVerdict}
     airing={librarySection(entry) === 'completed' ? undefined : libraryAiringBadge(entry, now, scheduledPages)}
@@ -392,7 +393,7 @@
             <Button
               size="icon"
               variant={playError ? 'destructive' : 'default'}
-              class="size-[clamp(1.625rem,14cqw,2.25rem)] rounded-full transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-chart-1
+              class="size-[clamp(1.625rem,14cqw,2.25rem)] rounded-full transition-colors max-sm:size-10 pointer-coarse:size-10 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-chart-1
                 {playError ? '' : 'enabled:hover:bg-chart-1 enabled:hover:text-white focus-visible:bg-chart-1 focus-visible:text-white'}"
               disabled={Boolean(quickPlaySlug)}
               aria-label={label}
@@ -411,7 +412,7 @@
               <span class="sr-only" role="alert">{entry.title}: {playError}</span>
             {/if}
           {:else}
-            <span class="grid size-[clamp(1.625rem,14cqw,2.25rem)] shrink-0 place-items-center rounded-full bg-emerald-600 text-white" aria-hidden="true">
+            <span class="grid size-[clamp(1.625rem,14cqw,2.25rem)] shrink-0 place-items-center rounded-full bg-emerald-600 text-white max-sm:size-10 pointer-coarse:size-10" aria-hidden="true">
               <Check class="size-1/2" strokeWidth={2.5} />
             </span>
           {/if}
@@ -421,11 +422,11 @@
             max={aired}
             step={1}
             aria-label={`Progress for ${entry.title}: ${watched} of ${aired} watched`}
-            class="h-7 min-w-0 flex-1 cursor-pointer [&_[data-slot=slider-track]]:h-1 [&_[data-slot=slider-range]]:bg-chart-1 [&_[data-slot=slider-thumb]]:size-2.5 [&_[data-slot=slider-thumb]]:bg-(--text)"
+            class="h-7 min-w-0 flex-1 cursor-pointer max-sm:h-10 pointer-coarse:h-10 [&_[data-slot=slider-track]]:h-1 [&_[data-slot=slider-range]]:bg-chart-1 [&_[data-slot=slider-thumb]]:size-2.5 [&_[data-slot=slider-thumb]]:bg-(--text)"
             onValueCommit={(value) => void commitProgress(entry, Number(value))}
           />
           {#if airingAt && countdown}
-            <time class="tracking-tight text-(--text)/80" role="timer" datetime={new Date(airingAt).toISOString()} title={new Date(airingAt).toLocaleString()}>Next in {countdown}</time>
+            <time class="tracking-tight text-(--text)/80" role="timer" datetime={new Date(airingAt).toISOString()} title={new Date(airingAt).toLocaleString()}><span class="@max-[12rem]:sr-only">Next in </span>{countdown}</time>
           {:else if caughtUp}
             <span class="text-(--text)/70">Up to date</span>
           {:else}
@@ -476,8 +477,8 @@
     {/key}
   {:else if !requestedEntry}
     <section class="h-full min-h-0 overflow-y-auto" aria-label="My library">
-      <ContextToolbar class="grid grid-cols-2 gap-4 sm:gap-8">
-        <div class="min-w-0 w-full max-w-sm">
+      <ContextToolbar class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-8">
+        <div class="min-w-0 w-full max-sm:absolute max-sm:inset-x-0 max-sm:bottom-0 max-sm:[&_.progress-track]:h-0.5 sm:max-w-sm">
           {#if totalAired}
             <AnimatedProgress
               value={totalWatched}
@@ -492,7 +493,7 @@
           {/if}
         </div>
 
-        <InputGroup class="min-w-0 w-full max-w-md justify-self-end">
+        <InputGroup class="min-w-0 w-full justify-self-end sm:max-w-md">
           <InputGroupAddon><Search class="size-4" /></InputGroupAddon>
           <InputGroupInput bind:value={query} placeholder="Search library and backlog" aria-label="Search library and backlog shows" />
           {#if query}

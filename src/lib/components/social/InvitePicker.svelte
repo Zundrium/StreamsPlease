@@ -100,8 +100,8 @@
 </script>
 
 <div class="flex items-center gap-4">
-  <span class="relative grid h-20 w-14 shrink-0 place-items-center overflow-hidden rounded-xl bg-(--text)/6">
-    {#if series.imageUrl}<RevealImage class="peer size-full object-cover" src={posterUrl(series.imageUrl)} alt="" />{/if}
+  <span class="poster-art grid w-14 shrink-0 place-items-center rounded-xl bg-(--text)/6">
+    {#if series.imageUrl}<RevealImage class="peer" src={posterUrl(series.imageUrl)} alt="" />{/if}
     <Film class="absolute size-5 text-(--text)/45 peer-data-[image-state=ready]:hidden" />
   </span>
   <div class="min-w-0 flex-1">

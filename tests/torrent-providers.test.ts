@@ -96,6 +96,17 @@ test('switches prevent disabled requests, including search, schedule, show and b
   assert.equal(calls.at(-1), 'subsplease/example');
 });
 
+test('a post-rating suggestion retains its details and identity if AniList is offline', async () => {
+  const { providers, sources } = fixture([]);
+  sources.loadMedia = async () => { throw new Error('offline'); };
+  providers.rememberMedia({ ...media, idMal: 82 }, 'Jikan');
+  const details = await providers.loadShow(catalogPage(media.id), 'UTC');
+  assert.equal(details.title, 'Example');
+  assert.equal(details.metadata_source, 'Jikan');
+  assert.equal(details.metadata_id, media.id);
+  assert.equal(details.mal_id, 82);
+});
+
 test('Nyaa-only details rehydrate by AniList ID and recover a confirmed archive page after preferences change', async () => {
   const slug = catalogPage(media.id);
   assert.equal(catalogPageId(slug), media.id);

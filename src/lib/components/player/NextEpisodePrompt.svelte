@@ -32,10 +32,10 @@
   aria-live="polite"
 >
   <Card class="gap-0 overflow-hidden bg-black/82 p-0 text-white shadow-2xl backdrop-blur-xl">
-    <div class="grid grid-cols-[5.75rem_minmax(0,1fr)]">
-      <div class="relative min-h-32 bg-white/6">
+    <div class="grid grid-cols-[minmax(0,1fr)] min-[26rem]:grid-cols-[5.75rem_minmax(0,1fr)]">
+      <div class="poster-art hidden w-full self-center bg-white/6 min-[26rem]:block">
         {#if imageUrl}
-          <RevealImage class="absolute inset-0 size-full object-cover" src={imageUrl} alt="" />
+          <RevealImage src={imageUrl} alt="" />
         {:else}
           <span class="grid size-full place-items-center"><Play class="size-6 text-white/28" /></span>
         {/if}
@@ -46,7 +46,7 @@
         <h2 id="next-episode-title" class="mt-1 truncate text-sm font-semibold">{title}</h2>
         <p class="mt-1 text-xs text-white/58">Episode {episode}</p>
 
-        <div class="mt-auto flex justify-end gap-2 pt-4">
+        <div class="mt-auto flex flex-wrap justify-end gap-2 pt-4">
           <Button
             variant="ghost"
             size="sm"
@@ -72,6 +72,15 @@
 <style>
   .next-episode-prompt {
     animation: next-episode-enter 240ms ease-out;
+    max-height: calc(100% - 6.5rem);
+    overflow: auto;
+  }
+
+  @media (height <= 30rem) {
+    .next-episode-prompt {
+      top: 0.5rem;
+      max-height: calc(100% - 1rem);
+    }
   }
 
   @keyframes next-episode-enter {

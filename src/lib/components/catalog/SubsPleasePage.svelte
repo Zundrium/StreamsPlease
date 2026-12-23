@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import { ArrowLeft, Search, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import {
@@ -76,6 +77,7 @@
   } = $props();
 
   const timezone = localTimezone();
+  const mouseHover = new MediaQuery('(hover: hover) and (pointer: fine)');
   const initialSeason = currentSeason();
   const seasonCatalog = createSeasonCatalog({
     loadSeason: (season, year) => loadSeason(season, year),
@@ -302,7 +304,11 @@
     title={preferredTitle(item.anime)}
     slug={item.page}
     anilistId={item.anime.id}
+    malId={item.anime.idMal}
+    episodes={item.anime.episodes}
+    {entry}
     {...matchPoster(item)}
+    hoverDetails={mouseHover.current ? item.anime : undefined}
     verdict={entry?.discoveryVerdict}
     airing={airingBadge(item.anime.status, airingDateTimestamp(item.anime.endDate), now)}
     subsplease={Boolean(item.match)}
@@ -456,6 +462,7 @@
                   title={provider.title}
                   slug={provider.page}
                   anilistId={entry?.anilistId}
+                  {entry}
                   {...archivePoster(provider, entry?.imageUrl)}
                   verdict={entry?.discoveryVerdict}
                   subsplease

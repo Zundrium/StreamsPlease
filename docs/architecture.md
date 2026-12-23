@@ -6,8 +6,9 @@ SvelteKit UI + Lily components (Tauri WebView)
   │                              └─ persistent cross-provider identity resolver
   ├─ torrent providers ──> SubsPlease archive and Nyaa.si RSS and torrent metadata
   ├─ Tauri commands ──> librqbit session ──> trackers / DHT / peers
-  ├─ player controls ─> in-process libmpv playback ──> episodes + trailers
-  ├─ trailer search ───> bundled yt-dlp + Deno ──> first YouTube result
+  ├─ player controls ─> in-process libmpv playback ──> episodes on Windows and Android
+  ├─ trailers ────────> Windows libmpv + yt-dlp + Deno / Android provider embed or link
+  ├─ profile sync ────> local journal + native file grant ──> optional synced document
   ├─ room session ────> host gate / guest follower ──> reconciler ──> player controls
   │                        └─ Tauri commands + channel ──> iroh QUIC endpoint <──> other participants
   └─ media URL ───────> 127.0.0.1:<random>/torrents/:id/stream/:file
@@ -16,6 +17,22 @@ SvelteKit UI + Lily components (Tauri WebView)
 The stream server binds exclusively to `127.0.0.1`, selects a random available port on every launch, and exposes read-only routes only. Mutations are handled through protected Tauri commands.
 
 The room endpoint is the only listener reachable from another machine. It serves the room ALPN and carries control messages. Each participant gets the video independently through librqbit. Playback stays in the existing in-process libmpv renderer.
+
+## Android
+
+The Android target shares the SvelteKit bundle, Rust catalog, torrent engine, room protocol and player state with Windows. `tauri.android.conf.json` excludes desktop runtimes and updater artifacts. The Android-only plugin in `src-tauri/mobile` supplies file pickers, system insets, Back handling, audio focus and an in-process libmpv surface behind the WebView.
+
+`MpvClient` sends Android controls through the typed `androidPlayer` adapter. Rust validates each action, including the active loopback port and torrent path for media loads. Kotlin observes property changes and publishes typed events to the main WebView channel. Track and chapter notifications trigger bounded reads of scalar fields. Neither platform uses a direct node getter. A destroyed player cannot send late position events to its replacement.
+
+When a paused player resizes, the Android plugin sends the new dimensions to mpv. Once the [surface texture timestamp](https://developer.android.com/reference/android/graphics/SurfaceTexture#getTimestamp()) changes, the plugin clears the size override so [mpv reads the native window dimensions](https://github.com/mpv-player/mpv/blob/v0.41.0/video/out/android_common.c#L84-L104) and redraws the same frame. This keeps rotation and full-screen changes independent of playback and room seeks.
+
+## Optional profile sync
+
+`ProfileSync` in `src/lib/sync` serializes file operations. A local change schedules a sync after 1.2 seconds. A visible app also polls once a minute and syncs on focus, connectivity and visibility changes. Each linked profile has a local IndexedDB journal. Edits are recorded before a remote read so they can be merged on a later attempt. Unlinked profiles do no cloud work.
+
+The versioned document includes a random profile identifier and timestamped changes for series, episodes, scores and individual preferences. Device-generated writer identifiers break time ties. Episode history tracks explicit unwatch operations. Deletions retain markers so an older copy cannot restore cleared scores. AniList IDs are canonical. Ambiguous provider identities fail validation. The app rejects mismatched IDs, malformed files and data above 8 MB.
+
+The backend stores the chosen path or Android document URI in app-private configuration. The WebView gets the file name and profile ID. Windows opens the selected JSON file exclusively during revision checks and writes. Android requests a persistent read/write grant through the [Storage Access Framework](https://developer.android.com/guide/topics/providers/document-provider) and releases it on disconnect. A stale revision triggers another read and merge. These checks cover changes visible to the device. Remote propagation, independent offline copies and conflict files remain under the cloud provider’s control.
 
 ## Friends and rooms
 
@@ -38,6 +55,7 @@ The room endpoint is the only listener reachable from another machine. It serves
 - `src/lib/catalog/`: typed request client, validated storage, title matching, presentation helpers, and cancellable page state.
 - `src/lib/discovery/`: recommendation and airing-candidate domain logic.
 - `src/lib/library.ts` and `src/lib/library-import.ts`: persisted library normalization, identity-safe reducers, and backup hydration.
+- `src/lib/ratings/` holds personal score validation, profile persistence, completion rules, recommendation filtering and MyAnimeList file parsing.
 - `src/lib/torrent/`: ordered release providers, torrent sessions, file selection, track normalization and piece ranges.
 - `src/lib/torrent/session.ts`: serialized torrent start/replace/release lifecycle.
 - `src/lib/torrent/seeding.ts`: seeding overview normalization and display helpers.
@@ -108,6 +126,14 @@ other episodes in the pack. The room protocol already carries the episode number
 When enabled, `episode_segments` resolves a numeric episode's AniList ID to a MyAnimeList ID through the native AniList metadata cache. The [AniSkip adapter](https://api.aniskip.com/docs) requests opening and ending intervals over HTTPS. It prefers the closest reported runtime within ten seconds, rejects overlapping intervals and caches results in memory for an hour. Each player ignores stale responses and preserves local chapters when the sources disagree. Timings stay local to each viewer and have no effect on seeks or room synchronization.
 
 In the browser preview, play episode 01 of **Black Torch** for named chapters and episode 02 for the optional lookup fixture.
+
+## Personal ratings
+
+The WebView stores a validated score list and prompt preference in `streamsplease.ratings.v1.<profile ID>`. Ratings use AniList IDs, with explicit MyAnimeList mappings and a provider slug fallback. The score index rejects conflicting numeric identities. Library JSON backups and room messages omit scores.
+
+Only progress changes can report a new library completion. Playback records that event at the normal watched threshold and defers the prompt to the end or exit. The current episode's metadata from next-episode planning also identifies a finale for room viewers without a complete library history. No extra mpv properties or room messages are used. Recommendations reuse the catalog coordinator with the completed series ID after the score has been saved.
+
+The file picker exposes the selected XML or gzip file to the WebView. The importer bounds the compressed and decoded input, rejects document type and entity declarations, and reads only the fields needed for ratings and list progress. The `rating_mappings` command uses the catalog identity resolver in batches of up to 200 IDs. The native `export_mal_ratings` command validates the rows, escapes XML and saves through the same platform-specific picker as library backups.
 
 ## Catalog providers and outage behavior
 

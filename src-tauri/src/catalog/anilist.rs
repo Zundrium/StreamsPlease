@@ -234,6 +234,8 @@ fn season_request(season: &str, year: i32) -> (&'static str, Value) {
                 idMal
                 title { romaji english native userPreferred }
                 synonyms
+                genres
+                description(asHtml: false)
                 coverImage { extraLarge large color }
                 season
                 seasonYear
@@ -826,6 +828,9 @@ mod tests {
         let (query, variables) = season_request("SUMMER", 2026);
         assert!(query.contains("query CatalogSeason"));
         assert!(query.contains("page3: Page(page: 3, perPage: 50)"));
+        let (_, card) = query.split_once("fragment SeasonCard on Media").unwrap();
+        assert!(card.contains("genres"));
+        assert!(card.contains("description(asHtml: false)"));
         assert_eq!(
             variables,
             serde_json::json!({ "season": "SUMMER", "year": 2026 })

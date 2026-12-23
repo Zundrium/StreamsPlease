@@ -71,7 +71,7 @@ function savedDetails(slug: string, entry?: LibraryEntry): SubsPleaseShowRespons
     slug, title: entry?.title ?? '', image_url: entry?.imageUrl ?? '', synopsis: entry?.synopsis ?? '',
     banner_image_url: entry?.bannerImageUrl, genres: entry?.genres, year: entry?.year,
     average_score: entry?.averageScore, trailer: entry?.trailer, metadata_id: entry?.anilistId,
-    episode_count: entry?.episodeCount, episode: {}, batch: {}
+    mal_id: entry?.malId, episode_count: entry?.episodeCount, episode: {}, batch: {}
   };
 }
 
@@ -82,16 +82,18 @@ export function createTorrentProviders(
 ) {
   const recent = new Map<number, { media: CatalogMedia; query: string; source?: string }>();
 
+  function rememberMedia(media: CatalogMedia, source?: string, query = preferredTitle(media)): void {
+    recent.delete(media.id);
+    recent.set(media.id, { media, query, source });
+    if (recent.size > 100) {
+      const oldest = recent.keys().next().value;
+      if (oldest !== undefined) recent.delete(oldest);
+    }
+  }
+
   async function loadSearch(query: string) {
     const response = await client.loadSearch(query);
-    for (const media of response.results) {
-      recent.delete(media.id);
-      recent.set(media.id, { media, query, source: response.provenance?.label });
-      if (recent.size > 100) {
-        const oldest = recent.keys().next().value;
-        if (oldest !== undefined) recent.delete(oldest);
-      }
-    }
+    for (const media of response.results) rememberMedia(media, response.provenance?.label, query);
     return response;
   }
 
@@ -203,5 +205,5 @@ export function createTorrentProviders(
     return { ...show, episode };
   }
 
-  return { loadSearch, loadIndex, loadSchedule, loadNyaa, loadShow, refreshLibraryShow };
+  return { rememberMedia, loadSearch, loadIndex, loadSchedule, loadNyaa, loadShow, refreshLibraryShow };
 }

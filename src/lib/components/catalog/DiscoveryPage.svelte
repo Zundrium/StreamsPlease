@@ -28,7 +28,7 @@
   import SeriesMenu from '$lib/components/social/SeriesMenu.svelte';
   import WatchingBadge from '$lib/components/social/WatchingBadge.svelte';
   import RevealImage from '$lib/components/shared/RevealImage.svelte';
-  import { isTauri } from '$lib/backend';
+  import { isDesktop, openTrailerPage } from '$lib/backend';
   import {
     currentSeason,
     decodeEntities,
@@ -66,7 +66,7 @@
   } from '$lib/discovery/recommendations';
   import { libraryEntryMatches } from '$lib/library';
   import { catalogPage } from '$lib/torrent/providers';
-  import { youtubeTrailerSearchPlaybackUrl } from '$lib/trailers';
+  import { youtubeTrailerSearchPageUrl, youtubeTrailerSearchPlaybackUrl } from '$lib/trailers';
   import {
     type AnimeSeason,
     type AniListSeasonResponse,
@@ -155,6 +155,7 @@
   let failedCandidateKey = $state('');
   let detailsRetry = $state(0);
   let trailerTheaterMode = $state(false);
+  let trailerSearchError = $state('');
   let autoplay = $state(false);
   let autoplayedCandidateKey = $state('');
   let autoplayingCandidateKey = $state('');
@@ -274,7 +275,7 @@
   );
   let trailerUrl = $derived.by(() => {
     if (!details) return '';
-    if (isTauri()) return youtubeTrailerSearchPlaybackUrl(details.title);
+    if (isDesktop()) return youtubeTrailerSearchPlaybackUrl(details.title);
     return trailerPlayback.watchUrl;
   });
   let trailerThumbnail = $derived.by(() => {
@@ -390,7 +391,7 @@
 
   $effect(() => {
     const key = presentedCandidateKey;
-    const desktop = isTauri();
+    const desktop = isDesktop();
     const generation = trailerLifecycleGeneration;
     if (
       !autoplay ||
@@ -492,6 +493,16 @@
     seasonCatalog.selectSeason(next.season, next.year);
   }
 
+  async function searchTrailer(title: string): Promise<void> {
+    trailerSearchError = '';
+    const key = presentedCandidateKey;
+    try {
+      await openTrailerPage(youtubeTrailerSearchPageUrl(title));
+    } catch {
+      trailerSearchError = key;
+    }
+  }
+
   async function decide(verdict: DiscoveryVerdict) {
     const candidate = presentedCandidate;
     const selectedDetails = details;
@@ -502,7 +513,7 @@
     try {
       await Promise.all([
         onDecide(selectedDetails, candidate.show, candidate.day, verdict),
-        !autoplay && isTauri() ? onCloseTrailer() : undefined
+        !autoplay && isDesktop() ? onCloseTrailer() : undefined
       ]);
     } finally {
       decisionPending = false;
@@ -577,7 +588,7 @@
     </Tabs>
   </ContextToolbar>
 
-  <div class="relative mx-auto flex min-h-[calc(100%_-_4rem)] max-w-[100rem] flex-col px-5 py-7 lg:px-10 lg:py-8">
+  <div class="relative mx-auto flex min-h-[calc(100%_-_4rem)] max-w-[100rem] flex-col px-3 py-2 sm:px-5 sm:py-7 lg:px-10 lg:py-8">
     {#if seasonCatalog.providerIndex?.cacheWarning}
       <CatalogNotice kind="warning" title="Saved archive" description={seasonCatalog.providerIndex.cacheWarning} class="mb-6" />
     {/if}
@@ -697,9 +708,9 @@
               in:receiveCandidate={{ key: 'candidate-header' }}
               out:sendCandidate={{ key: 'candidate-header' }}
             >
-              <SeriesMenu {series} compact class="media-placeholder aspect-[3/4] w-14 shrink-0 overflow-hidden rounded-lg sm:w-16">
+              <SeriesMenu {series} compact class="poster-art media-placeholder w-14 shrink-0 rounded-lg sm:w-16">
                 {#if details.image_url}
-                  <RevealImage class="size-full object-cover" src={posterUrl(details.image_url)} alt="" loading="eager" fetchpriority="high" reveal={mediaRevealReady} />
+                  <RevealImage src={posterUrl(details.image_url)} alt="" loading="eager" fetchpriority="high" reveal={mediaRevealReady} />
                 {:else}
                   <span class="grid size-full place-items-center"><Film class="size-5 text-(--text)/20" /></span>
                 {/if}
@@ -758,19 +769,19 @@
             class="size-full overflow-hidden bg-black text-white"
             aria-label={trailerTheaterMode ? 'Trailer theater mode' : 'Trailer'}
           >
-            {#if embedUrl && !isTauri()}
+            {#if embedUrl && !isDesktop()}
               <Button
                 variant="ghost"
                 size="icon"
                 class="absolute bottom-1.5 right-12 z-10 size-9 bg-black/45 text-white/85 shadow-lg backdrop-blur hover:bg-black/75 hover:text-white aria-pressed:bg-white/20"
                 aria-label={trailerTheaterMode ? 'Close trailer theater mode' : 'Open trailer theater mode'}
-                aria-pressed={trailerTheaterMode}
+                aria-pressed={trailerTheaterMode} data-mobile-back={trailerTheaterMode ? true : undefined}
                 onclick={() => (trailerTheaterMode = !trailerTheaterMode)}
               >
                 <RectangleHorizontal class="size-[1.15rem]" strokeWidth={trailerTheaterMode ? 2.8 : 2} />
               </Button>
             {/if}
-            {#if trailerUrl && isTauri()}
+            {#if trailerUrl && isDesktop()}
               <button
                 type="button"
                 class="group relative size-full overflow-hidden text-white"
@@ -804,7 +815,16 @@
               />
             {:else}
               <div class="grid size-full place-items-center px-8 text-center">
-                <div><span class="mx-auto grid size-14 place-items-center rounded-full bg-white/8"><Clapperboard class="size-6 text-white/45" /></span><h3 class="mt-4 font-medium">No trailer found</h3><p class="mt-2 text-sm leading-6 text-white/38">The desktop app can search YouTube for a subtitled trailer.</p></div>
+                <div class="grid justify-items-center gap-2">
+                  <Clapperboard class="size-6 text-white/55" />
+                  <h3 class="font-medium">No trailer found</h3>
+                  <Button size="sm" variant="ghost" onclick={() => void searchTrailer(details?.title ?? '')}>
+                    Search YouTube
+                  </Button>
+                  {#if trailerSearchError === presentedCandidateKey}
+                    <p class="text-xs text-white/70" role="alert">Couldn’t open YouTube.</p>
+                  {/if}
+                </div>
               </div>
             {/if}
           </section>
@@ -820,7 +840,7 @@
             onAction={() => (detailsRetry += 1)}
           />
         {:else}
-        <div class="mt-6 grid w-full grid-cols-1 gap-3 sm:grid-cols-3">
+        <div class="responses mt-4 grid w-full grid-cols-3 gap-2 sm:mt-6 sm:gap-3">
           <Button
             size="lg"
             class="reaction-button love-button group relative h-20 justify-start overflow-hidden rounded-full bg-emerald-500 px-5 text-white shadow-[0_18px_42px_-24px_rgba(16,185,129,0.95)] hover:bg-emerald-400 sm:h-[5.25rem] sm:px-6 dark:bg-emerald-500 dark:hover:bg-emerald-400"
@@ -874,6 +894,35 @@
 </main>
 
 <style>
+  @media (width < 46rem) {
+    .responses :global(.reaction-button) {
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 5rem;
+      gap: 0.3rem;
+      padding: 0;
+      border-radius: 1.25rem;
+    }
+
+    .responses :global(.reaction-button > span:first-child) {
+      width: 2rem;
+      height: 2rem;
+    }
+
+    .responses :global(.reaction-button > span:last-child) {
+      margin: 0;
+    }
+
+    .responses strong {
+      font-size: clamp(0.75rem, 3.5vw, 0.95rem);
+    }
+
+    .responses small, .responses .maybe-dots {
+      display: none;
+    }
+  }
+
   :global(.reaction-button) {
     isolation: isolate;
     transition:

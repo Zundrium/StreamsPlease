@@ -402,6 +402,7 @@ pub async fn subsplease_show(
         }
         for (source, target) in [
             ("id", "metadata_id"),
+            ("idMal", "mal_id"),
             ("trailer", "trailer"),
             ("bannerImage", "banner_image_url"),
             ("genres", "genres"),

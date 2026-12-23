@@ -13,6 +13,11 @@ dist
 dist-ssr
 *.local
 src-tauri/target
+/artifacts/
+*.jks
+*.keystore
+*.p12
+*.dpapi
 
 # Editor directories and files
 .vscode/*

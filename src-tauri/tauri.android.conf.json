@@ -1,0 +1,22 @@
+{
+  "identifier": "app.streamsplease.mobile",
+  "app": {
+    "windows": [
+      {
+        "title": "StreamsPlease",
+        "transparent": true,
+        "visible": true
+      }
+    ]
+  },
+  "bundle": {
+    "createUpdaterArtifacts": false,
+    "resources": [],
+    "android": {
+      "minSdkVersion": 26
+    }
+  },
+  "plugins": {
+    "updater": null
+  }
+}

@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { AlertCircle, ArrowUpFromLine, Check, Gauge, HardDrive, Share2, Trash2, Users } from '@lucide/svelte';
+  import { AlertCircle, Check, HardDrive, Trash2, Users } from '@lucide/svelte';
   import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
+  import { isTransferSection } from '$lib/components/settings/sections';
   import { Alert, AlertDescription, AlertTitle } from '$lib/components/ui/alert';
   import { Badge } from '$lib/components/ui/badge';
   import { Button } from '$lib/components/ui/button';
@@ -30,6 +31,9 @@
 
   const POLL_INTERVAL_MS = 2_000;
 
+  let { section }: { section: string } = $props();
+  const active = $derived(isTransferSection(section));
+
   let overview = $state<SeedingOverview | null>(null);
   let loadError = $state('');
   let actionError = $state('');
@@ -45,8 +49,13 @@
   let cachePercent = $derived(overview ? percentOf(overview.cacheUsedBytes, overview.cacheLimitBytes) : 0);
   let seedingCount = $derived(overview?.episodes.filter((episode) => episode.status === 'seeding').length ?? 0);
 
-  $effect(() =>
-    startPolling(async (isActive) => {
+  $effect(() => {
+    if (section !== 'seeding-episodes-title') confirmingRemoval = '';
+  });
+
+  $effect(() => {
+    if (!active) return;
+    return startPolling(async (isActive) => {
       try {
         const next = normalizeSeedingOverview(await callBackend('seeding_overview'));
         if (!isActive()) return false;
@@ -56,8 +65,8 @@
         if (!isActive()) return false;
         loadError = errorMessage(reason);
       }
-    }, POLL_INTERVAL_MS)
-  );
+    }, POLL_INTERVAL_MS);
+  });
 
   async function chooseRatio(ratio: number): Promise<void> {
     if (savingRatio !== null || overview?.targetRatio === ratio) return;
@@ -128,8 +137,16 @@
   }
 </script>
 
+{#if active && (loadError || actionError)}
+  <Alert variant="destructive" class="mb-5">
+    <AlertCircle />
+    <AlertTitle>{actionError ? 'Action failed' : 'Could not load seeding stats'}</AlertTitle>
+    <AlertDescription>{actionError || loadError}</AlertDescription>
+  </Alert>
+{/if}
+
 <SettingsSection
-  id="cache-title" title="Episode cache" icon={HardDrive}
+  id="cache-title" title="Episode cache"
   description="Downloaded episodes stay on this device while they seed. When the cache is full, the least recently watched episodes are removed first."
 >
   <div class="rounded-3xl bg-(--bg-elevated) p-5">
@@ -162,7 +179,7 @@
 </SettingsSection>
 
 <SettingsSection
-  id="seeding-ratio-title" title="Seeding ratio" icon={Share2}
+  id="seeding-ratio-title" title="Seeding ratio"
   description="Each fully downloaded episode keeps sharing until it has uploaded this multiple of its size, then it is removed."
 >
   <div class="overflow-hidden rounded-3xl bg-(--bg-elevated)" role="radiogroup" aria-label="Seeding ratio">
@@ -191,7 +208,7 @@
 </SettingsSection>
 
 <SettingsSection
-  id="upload-limit-title" title="Upload limit" icon={Gauge}
+  id="upload-limit-title" title="Upload limit"
   description="The most StreamsPlease sends to peers per second, across all episodes. Downloads are not limited."
 >
   <div class="rounded-3xl bg-(--bg-elevated) p-5">
@@ -241,25 +258,10 @@
 </SettingsSection>
 
 <SettingsSection
-  id="seeding-episodes-title" title="Cached episodes" icon={ArrowUpFromLine}
+  id="seeding-episodes-title" title="Cached episodes"
   description="Live sharing statistics for every episode on this device. Totals carry over between app launches."
 >
   <div class="min-w-0 space-y-3">
-    {#if loadError}
-      <Alert variant="destructive">
-        <AlertCircle />
-        <AlertTitle>Could not load seeding stats</AlertTitle>
-        <AlertDescription>{loadError}</AlertDescription>
-      </Alert>
-    {/if}
-    {#if actionError}
-      <Alert variant="destructive">
-        <AlertCircle />
-        <AlertTitle>Action failed</AlertTitle>
-        <AlertDescription>{actionError}</AlertDescription>
-      </Alert>
-    {/if}
-
     {#if !overview}
       {#if !loadError}
         <div class="flex items-center gap-3 rounded-3xl bg-(--bg-elevated) px-5 py-6 text-sm text-(--text)/45"><Spinner class="size-4" /> Loading episodes…</div>

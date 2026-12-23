@@ -32,7 +32,8 @@
   import { Generation } from '$lib/async/generation';
   import { OperationTracker } from '$lib/async/operation-tracker';
   import { startPolling } from '$lib/async/polling';
-  import { callBackend, isTauri } from '$lib/backend';
+  import { callBackend, connectMobileEvents, isAndroid, isDesktop, isTauri } from '$lib/backend';
+  import { androidPlayer } from '$lib/player/android';
   import { posterUrl } from '$lib/catalog';
   import { createCatalogClient } from '$lib/catalog/client';
   import { errorMessage } from '$lib/errors';
@@ -43,6 +44,11 @@
     resumePosition
   } from '$lib/library';
   import { LibraryStore } from '$lib/library-store.svelte';
+  import {
+    atPlaybackEnd, completedRatingSeries, playbackRatingSeries, type SeriesDetails, type WatchedPlayback
+  } from '$lib/ratings/completion';
+  import { RatingsStore, setRatings } from '$lib/ratings/store.svelte';
+  import { connectProfileSync } from '$lib/sync/connect.svelte';
   import { normalizeChapters, type EpisodeChapter } from '$lib/player/episode-segments';
   import { episodeMediaUrl, openEpisodeStream } from '$lib/player/episode-stream';
   import {
@@ -98,6 +104,7 @@
   import AccountSettingsPage from '$lib/components/settings/AccountSettingsPage.svelte';
   import DiscoveryPage from '$lib/components/catalog/DiscoveryPage.svelte';
   import LibraryPage from '$lib/components/library/LibraryPage.svelte';
+  import RatingDialog from '$lib/components/ratings/RatingDialog.svelte';
   import NextEpisodePrompt from '$lib/components/player/NextEpisodePrompt.svelte';
   import PlayerTransport from '$lib/components/player/PlayerTransport.svelte';
   import RoomPanel from '$lib/components/room/RoomPanel.svelte';
@@ -112,6 +119,7 @@
   import type {
     AppUpdateStatus,
     AppView,
+    CatalogMedia,
     CurrentTorrent,
     EpisodePlaybackRequest,
     LibraryBackupEntry,
@@ -192,14 +200,13 @@
   const {
     syncShow: syncLibraryShow,
     toggleShow: toggleLibraryShow,
-    setVerdict: setDiscoveryVerdict,
-    setEpisodeWatched,
-    toggleEpisodeWatched,
-    setEpisodeProgress
+    setVerdict: setDiscoveryVerdict
   } = library;
   const decideDiscoveryShow = setDiscoveryVerdict;
   let libraryEntries = $derived(library.entries);
   let playingEpisode = $state<EpisodePlaybackRequest | null>(null);
+  let playingDetails = $state.raw<SeriesDetails>();
+  let watchedPlayback = $state.raw<WatchedPlayback>();
   let openingEpisode = $state<EpisodePlaybackRequest | null>(null);
   let nextEpisode = $state<EpisodePlaybackRequest | null>(null);
   let nextEpisodeFromLibrary = $state(false);
@@ -244,7 +251,8 @@
   let trailerLoadedPath = $state('');
   let trailerOutgoingPath = '';
 
-  const mpv = new MpvClient(libmpv, {
+  const mobile = isAndroid() ? androidPlayer((action) => callBackend('mobile_player', { action })) : null;
+  const mpv = new MpvClient(mobile?.api ?? libmpv, {
     windowLabel: MPV_WINDOW_LABEL,
     observedProperties: OBSERVED_PROPERTIES,
     enabled: isTauri,
@@ -314,6 +322,17 @@
   };
   const room = new RoomSession({ port: playbackPort });
   const social = new SocialSession({ call: callBackend, channel: createRoomChannel });
+  const ratings = new RatingsStore();
+  setRatings(ratings);
+  connectProfileSync(library, ratings, social, (settings) => {
+    preferredQuality = settings.preferredQuality;
+    preferredSubtitleLanguage = settings.preferredSubtitleLanguage;
+    torrentProviders = settings.torrentProviders;
+  });
+  $effect(() => {
+    const profileId = social.id;
+    untrack(() => ratings.connect(profileId));
+  });
   const together = new WatchTogether({
     room, social,
     quality: () => preferredQuality,
@@ -328,6 +347,9 @@
   });
   setTogether(together);
   let roomPanelOpen = $derived(together.panel !== null);
+  const ratingDialog = $derived(
+    roomPanelOpen || trailerPlayback || (activeView === 'player' && queueOpen) ? null : ratings.dialog
+  );
 
   const trailerController = new TrailerPlayerController<TrailerSessionContext>(
     {
@@ -481,12 +503,19 @@
 
   onMount(() => {
     const settings = loadSettings();
+    if (mobile) {
+      void connectMobileEvents((message) => {
+        if (typeof message === 'object' && message && 'event' in message && message.event === 'back') {
+          void mobileBack();
+        } else mobile.receive(message);
+      }).catch((reason) => { error = errorMessage(reason); });
+    }
     preferredQuality = settings.preferredQuality;
     preferredSubtitleLanguage = settings.preferredSubtitleLanguage;
-    if (isTauri()) void getCurrentWindow().show().catch(() => undefined);
+    if (isDesktop()) void getCurrentWindow().show().catch(() => undefined);
     documentHidden = document.hidden;
     void room.leave().then(() => together.init());
-    startAppUpdate();
+    if (!isAndroid()) startAppUpdate();
     void callBackend('runtime_info')
       .then((nextRuntime) => (runtime = nextRuntime))
       .catch((reason) => (error = String(reason)));
@@ -494,7 +523,7 @@
     const onResize = () => {
       updateTrailerPlacement();
       void syncVideoViewport();
-      if (isTauri()) {
+      if (isDesktop()) {
         void getCurrentWindow()
           .isFullscreen()
           .then((nextFullscreenMode) => (fullscreenMode = nextFullscreenMode))
@@ -519,7 +548,7 @@
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || ratingDialog) return;
       const target = event.target;
       const shortcut = resolvePlayerShortcut(
         {
@@ -672,11 +701,21 @@
     const episode = playingEpisode;
     const duration = playback.duration;
     const time = playback.time;
-    if (!episode || duration <= 0 || time / duration < WATCHED_PROGRESS_RATIO) return;
+    if (!episode || phase !== 'ready' || trailerPlayback || duration <= 0 || time / duration < WATCHED_PROGRESS_RATIO) return;
     const key = episodePlaybackKey(episode);
     if (autoMarkedPlaybackKey === key) return;
     autoMarkedPlaybackKey = key;
-    setEpisodeWatched({ anilistId: episode.anilistId, slug: episode.slug }, episode.episode, true);
+    untrack(() => {
+      const alreadyWatched = playingEpisodeWatched;
+      const completed = library.setEpisodeWatched({ anilistId: episode.anilistId, slug: episode.slug }, episode.episode, true);
+      if (!alreadyWatched) watchedPlayback = { completed, shared: !soloPlayback };
+    });
+  });
+
+  $effect(() => {
+    if (!watchedPlayback || trailerPlayback || !ratings.ready) return;
+    if (activeView === 'player' && !atPlaybackEnd(playback.time, playback.duration)) return;
+    offerPlaybackRating();
   });
 
   $effect(() => {
@@ -714,6 +753,29 @@
     }, 250);
     return () => window.clearInterval(interval);
   });
+
+  async function mobileBack(): Promise<void> {
+    if (roomPanelOpen) return together.close();
+    if (ratingDialog) {
+      ratings.dialog = null;
+      return;
+    }
+    if (queueOpen) {
+      queueOpen = false;
+      return;
+    }
+    if (document.querySelector('[data-slot="select-trigger"][data-state="open"]')) {
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      return;
+    }
+    if (fullscreenMode) return toggleFullscreen(false);
+    if (theaterMode) return toggleTheater(false);
+    const back = document.querySelector<HTMLElement>('[data-mobile-back]');
+    if (back) return back.click();
+    if (activeView === 'player' && playingEpisode) return returnToShowDetails();
+    if (activeView !== 'library') return changeActiveView('library');
+    await callBackend('mobile_player', { action: { type: 'background' } });
+  }
 
   function runShortcut(shortcut: PlayerShortcut): void {
     const trailer = Boolean(trailerPlayback);
@@ -1104,6 +1166,8 @@
     episodeFrameShown = false;
     current = null;
     playingEpisode = null;
+    playingDetails = undefined;
+    watchedPlayback = undefined;
     stats = null;
     tracks = [];
     chapters = [];
@@ -1197,17 +1261,28 @@
   }
 
   async function prepareNextEpisode(request: EpisodePlaybackRequest, generation: number): Promise<void> {
-    if (!enabledProviders.length) return;
     const sourceKey = episodePlaybackKey(request);
+    const isCurrent = () => episodeRequests.isCurrent(generation) && playingEpisode !== null &&
+      episodePlaybackKey(playingEpisode) === sourceKey;
+    if (!enabledProviders.length) {
+      if (request.anilistId && !playingLibraryEntry?.episodeCount && ratings.prompt) {
+        const media = await catalogClient.loadMedia(request.anilistId).catch(() => undefined);
+        if (media && isCurrent()) {
+          playingDetails = {
+            slug: request.slug, title: request.title, metadata_id: media.id, mal_id: media.idMal,
+            episode_count: media.episodes, status: media.status
+          };
+        }
+      }
+      return;
+    }
     const plan = await planNextEpisode(request, {
       timezone: localTimezone(),
       preferredQuality,
       libraryEntries: () => library.entries,
       loadShow: releases.loadShow,
-      isCurrent: () =>
-        episodeRequests.isCurrent(generation) &&
-        playingEpisode !== null &&
-        episodePlaybackKey(playingEpisode) === sourceKey
+      isCurrent,
+      onSeries: (details) => (playingDetails = details)
     });
     if (!plan) return;
     nextEpisodeFromLibrary = plan.fromLibrary;
@@ -1269,6 +1344,9 @@
     if (activeView !== 'player' || !episodeRequests.isCurrent(generation)) return;
     episodeOriginView = originView;
     queueOpen = false;
+    if (playingEpisode && episodePlaybackKey(playingEpisode) !== episodePlaybackKey(request)) offerPlaybackRating();
+    watchedPlayback = undefined;
+    playingDetails = undefined;
     playingEpisode = null;
     openingEpisode = request;
     autoMarkedPlaybackKey = '';
@@ -1282,6 +1360,7 @@
 
   async function stopEpisode(): Promise<void> {
     flushResumePoint();
+    offerPlaybackRating();
     openingEpisode = null;
     const generation = episodeRequests.next();
     await torrents.stop();
@@ -1312,6 +1391,7 @@
 
   function returnToShowDetails() {
     if (!playingEpisode) return;
+    if (isAndroid() && fullscreenMode) void toggleFullscreen(false);
     const useCatalogId = !archiveEnabled || episodeOriginView === 'subsplease';
     requestedShowSlug = playingLibraryEntry?.slug ?? (useCatalogId && playingEpisode.anilistId
       ? catalogPage(playingEpisode.anilistId) : playingEpisode.slug);
@@ -1329,6 +1409,13 @@
 
   function consumeShowRequest() {
     requestedShowSlug = '';
+  }
+
+  async function openRecommendation(media: CatalogMedia, provider?: string): Promise<void> {
+    releases.rememberMedia(media, provider);
+    theaterMode = false;
+    await changeActiveView('search');
+    if (activeView === 'search') requestedShowSlug = catalogPage(media.id);
   }
 
   async function togglePlayback() {
@@ -1366,6 +1453,7 @@
   function concealPlayerUi(event: PointerEvent) {
     const surface = event.currentTarget;
     if (
+      event.pointerType === 'touch' ||
       event.buttons !== 0 ||
       !canConcealPlayerUi() ||
       (surface instanceof Element &&
@@ -1376,6 +1464,15 @@
     if (playerUiTimer !== null) clearTimeout(playerUiTimer);
     playerUiTimer = null;
     playerUiVisible = false;
+  }
+
+  function pressVideoSurface(event: MouseEvent) {
+    if (event instanceof PointerEvent && event.pointerType === 'touch') {
+      revealPlayerUi();
+      return;
+    }
+    if (trailerPlayback) void toggleTrailerPlayback();
+    else void togglePlayback();
   }
 
   function trackPlayerPointer(event: PointerEvent) {
@@ -1397,13 +1494,33 @@
     scheduleVideoViewportSync();
   }
 
+  function offerPlaybackRating(): void {
+    if (!playingEpisode || !watchedPlayback) return;
+    const series = playbackRatingSeries(playingEpisode, watchedPlayback, playingLibraryEntry, playingDetails);
+    if (!series) return;
+    watchedPlayback = undefined;
+    ratings.offer(series);
+  }
+
+  function toggleEpisodeWatched(slug: string, episode: string): void {
+    if (playingLibraryEntry?.slug === slug) watchedPlayback = undefined;
+    ratings.offer(completedRatingSeries(library.toggleEpisodeWatched(slug, episode)));
+  }
+
+  function setEpisodeProgress(slug: string, count: number): void {
+    if (playingLibraryEntry?.slug === slug) watchedPlayback = undefined;
+    ratings.offer(completedRatingSeries(library.setEpisodeProgress(slug, count)));
+  }
+
   function togglePlayingEpisodeWatched(watched: boolean) {
     if (!playingEpisode || !playingLibraryEntry || watched === playingEpisodeWatched) return;
-    setEpisodeWatched(
+    watchedPlayback = undefined;
+    const completed = library.setEpisodeWatched(
       { anilistId: playingEpisode.anilistId, slug: playingEpisode.slug },
       playingEpisode.episode,
       watched
     );
+    ratings.offer(completedRatingSeries(completed));
   }
 
   function scheduleSeek(time: number) {
@@ -1467,10 +1584,16 @@
 
   async function toggleFullscreen(force?: boolean) {
     if (!isTauri()) return;
-    const appWindow = getCurrentWindow();
-    const nextFullscreenMode = force ?? !(await appWindow.isFullscreen());
-    await appWindow.setFullscreen(nextFullscreenMode);
-    fullscreenMode = nextFullscreenMode;
+    if (isAndroid()) {
+      const value = force ?? !fullscreenMode;
+      await callBackend('mobile_player', { action: { type: 'fullscreen', value } });
+      fullscreenMode = value;
+    } else {
+      const appWindow = getCurrentWindow();
+      const nextFullscreenMode = force ?? !(await appWindow.isFullscreen());
+      await appWindow.setFullscreen(nextFullscreenMode);
+      fullscreenMode = nextFullscreenMode;
+    }
     revealPlayerUi();
     scheduleVideoViewportSync();
   }
@@ -1529,7 +1652,7 @@
   </div>
 {/snippet}
 
-<div inert={roomPanelOpen} class="grid h-screen min-h-0 grid-cols-[minmax(0,1fr)] overflow-hidden text-(--text) {immersiveMode ? 'grid-rows-[minmax(0,1fr)]' : 'grid-rows-[4rem_minmax(0,1fr)]'}">
+<div inert={roomPanelOpen} class="app-shell grid min-h-0 grid-cols-[minmax(0,1fr)] overflow-hidden text-(--text)" class:immersive={immersiveMode}>
   {#if !immersiveMode}
   <AppNavigation
     {activeView}
@@ -1626,6 +1749,7 @@
     />
   {:else if activeView === 'account'}
     <AccountSettingsPage
+      appVersion={runtime?.appVersion}
       {torrentProviders}
       onTorrentProvidersChange={updateTorrentProviders}
       {preferredQuality}
@@ -1709,24 +1833,24 @@
           {/if}
 
           {#if current}
-            <Button variant="ghost" class="absolute inset-0 z-0 h-auto w-full rounded-none bg-transparent hover:bg-transparent" aria-label={playback.paused ? 'Play' : 'Pause'} disabled={followsRoom} onclick={() => void togglePlayback()}></Button>
+            <Button variant="ghost" class="absolute inset-0 z-0 h-auto w-full rounded-none bg-transparent hover:bg-transparent" aria-label={playback.paused ? 'Play' : 'Pause'} disabled={followsRoom} onclick={pressVideoSurface}></Button>
             {#if playback.paused && phase === 'ready' && !followsRoom && !roomWaitingLabel}
               <Button size="icon" class="absolute left-1/2 top-1/2 z-10 size-16 -translate-x-1/2 -translate-y-1/2 shadow-xl transition-opacity duration-300 {playerUiVisible ? 'opacity-100' : 'pointer-events-none opacity-0'}" aria-label="Play" onclick={() => void togglePlayback()}><Play class="size-7" fill="currentColor" /></Button>
             {/if}
-            <div class="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-4 bg-gradient-to-b from-black/78 to-transparent p-5 text-white transition-opacity duration-300 {playerUiVisible ? 'opacity-100' : 'opacity-0'}">
+            <div class="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-wrap items-start gap-2 bg-gradient-to-b from-black/78 to-transparent p-3 text-white transition-opacity duration-300 sm:gap-4 sm:p-5 {playerUiVisible ? 'opacity-100' : 'opacity-0'}">
               {#if playingEpisode}
                 {@const playingVerdict = libraryEntries.find((entry) => libraryEntryMatches(entry, playingEpisode?.anilistId, playingEpisode?.slug))?.discoveryVerdict}
-                <div class="pointer-events-auto flex min-w-0 items-start gap-3 rounded-2xl p-1 pr-3">
-                  <button type="button" class="relative h-14 w-10 shrink-0 overflow-hidden rounded-lg bg-white/10 text-left hover:ring-2 hover:ring-white/25" aria-label={`Back to the details page for ${playingEpisode.title}`} onclick={returnToShowDetails}>
-                    {#if playingEpisode.imageUrl}<RevealImage class="size-full object-cover" src={posterUrl(playingEpisode.imageUrl)} alt="" />{/if}
+                <div class="pointer-events-auto flex min-w-0 flex-1 items-start gap-3 rounded-2xl p-1">
+                  <button type="button" class="poster-art w-10 shrink-0 rounded-lg bg-white/10 text-left hover:ring-2 hover:ring-white/25" aria-label={`Back to the details page for ${playingEpisode.title}`} onclick={returnToShowDetails}>
+                    {#if playingEpisode.imageUrl}<RevealImage src={posterUrl(playingEpisode.imageUrl)} alt="" />{/if}
                     <TasteIndicator verdict={playingVerdict} decorative class="absolute top-1 left-1 size-5 [&_svg]:size-3" />
                   </button>
                   <div class="min-w-0 pt-0.5">
-                    <button type="button" class="block min-w-0 text-left" aria-label={`Back to the details page for ${playingEpisode.title}`} onclick={returnToShowDetails}>
+                    <button type="button" class="block min-w-0 max-w-full text-left" aria-label={`Back to the details page for ${playingEpisode.title}`} onclick={returnToShowDetails}>
                       <span class="block text-[9px] font-medium uppercase tracking-[0.16em] text-white/48">Back to show</span>
                       <strong class="mt-0.5 block max-w-sm truncate text-sm font-medium">{playingEpisode.title}</strong>
                     </button>
-                    <div class="mt-1.5 flex items-center gap-3">
+                    <div class="mt-1.5 flex flex-wrap items-center gap-2 sm:gap-3">
                       <small class="text-[10px] text-white/55">Episode {playingEpisode.episode}</small>
                       {#if playingLibraryEntry}
                         <label class="inline-flex items-center gap-1.5 text-[10px] font-medium text-white/72">
@@ -1746,8 +1870,8 @@
                 <div class="min-w-0 flex-1"><span class="text-[10px] uppercase tracking-[0.16em] text-white/50">Now watching</span><h2 class="mt-1 max-w-xl truncate font-medium">{playback.mediaTitle || videoTitle}</h2></div>
               {/if}
 
-              <div class="ml-auto flex shrink-0 items-center gap-2">
-                <div class="flex h-7 items-center gap-2.5 rounded-full bg-white/10 px-3 text-[10px] font-medium text-white/62 backdrop-blur-sm" aria-label={phase === 'ready' ? `${torrentDownloaded ? 'Download complete' : `${livePeers} seeders, downloading at ${downloadSpeedLabel}`}, ${playingEpisode?.quality ? `${playingEpisode.quality}p` : 'automatic resolution'}, ${bitrateLabel}` : `${playingEpisode?.quality ? `${playingEpisode.quality}p` : 'automatic resolution'}, ${bitrateLabel}`}>
+              <div class="ml-auto flex shrink-0 items-center gap-2 max-sm:w-full">
+                <div class="flex min-h-7 flex-wrap items-center gap-1.5 rounded-full bg-white/10 px-3 text-[10px] font-medium text-white/70 backdrop-blur-sm sm:gap-2.5" aria-label={phase === 'ready' ? `${torrentDownloaded ? 'Download complete' : `${livePeers} seeders, downloading at ${downloadSpeedLabel}`}, ${playingEpisode?.quality ? `${playingEpisode.quality}p` : 'automatic resolution'}, ${bitrateLabel}` : `${playingEpisode?.quality ? `${playingEpisode.quality}p` : 'automatic resolution'}, ${bitrateLabel}`}>
                   {#if phase === 'ready'}
                     {#if torrentDownloaded}
                       <span class="flex items-center gap-1.5 text-white/82"><Check class="size-3.5 stroke-[2.5]" /> Downloaded</span>
@@ -1761,7 +1885,7 @@
                   <span class="text-white/90">{playingEpisode?.quality ? `${playingEpisode.quality}p` : 'Auto'} · {bitrateLabel}</span>
                 </div>
                 {#if theaterMode}
-                  <Button variant="ghost" size="icon" class="pointer-events-auto bg-black/25 text-white hover:bg-white/15 hover:text-white" aria-label="Close theater mode" onclick={() => toggleTheater(false)}><X class="size-4" /></Button>
+                  <Button variant="ghost" size="icon" class="pointer-events-auto bg-black/25 text-white hover:bg-white/15 hover:text-white max-sm:absolute max-sm:right-3 max-sm:top-3" aria-label="Close theater mode" onclick={() => toggleTheater(false)}><X class="size-4" /></Button>
                 {/if}
               </div>
             </div>
@@ -1789,13 +1913,13 @@
               >
                 <FileVideo2 class="size-4" />
               </Button>
-              <Button variant="ghost" size="sm" class="text-white hover:bg-white/10 hover:text-white" disabled={followsRoom} onclick={() => void cycleSpeed()}>{displayedSpeed}×</Button>
+              <Button variant="ghost" size="sm" class="px-2 text-white hover:bg-white/10 hover:text-white sm:px-3" aria-label={`Playback speed ${displayedSpeed}×`} disabled={followsRoom} onclick={() => void cycleSpeed()}>{displayedSpeed}×</Button>
               <Select type="single" value={String(selectedAudio?.id ?? '')} onValueChange={(value) => void selectTrack('aid', String(value))}>
-                <SelectTrigger class="hidden h-9 min-w-32 bg-white/10 text-white hover:bg-white/15 md:flex"><AudioLines class="size-4" /><span class="max-w-20 truncate">{selectedAudio?.title || selectedAudio?.lang || 'Audio'}</span></SelectTrigger>
+                <SelectTrigger aria-label="Audio track" class="player-track"><AudioLines class="size-4" /><span class="hidden max-w-20 truncate lg:block">{selectedAudio?.title || selectedAudio?.lang || 'Audio'}</span></SelectTrigger>
                 <SelectContent>{#each audioTracks as track (track.id)}<SelectItem value={String(track.id)}>{track.title || track.lang || `Track ${track.id}`}</SelectItem>{/each}</SelectContent>
               </Select>
               <Select type="single" value={String(selectedSubtitle?.id ?? 'no')} onValueChange={(value) => void selectTrack('sid', String(value))}>
-                <SelectTrigger class="hidden h-9 min-w-32 bg-white/10 text-white hover:bg-white/15 md:flex"><Languages class="size-4" /><span class="max-w-20 truncate">{selectedSubtitle?.title || selectedSubtitle?.lang || 'Off'}</span></SelectTrigger>
+                <SelectTrigger aria-label="Subtitle track" class="player-track"><Languages class="size-4" /><span class="hidden max-w-20 truncate lg:block">{selectedSubtitle?.title || selectedSubtitle?.lang || 'Off'}</span></SelectTrigger>
                 <SelectContent><SelectItem value="no">Off</SelectItem>{#each subtitleTracks as track (track.id)}<SelectItem value={String(track.id)}>{track.title || track.lang || `Track ${track.id}`}</SelectItem>{/each}</SelectContent>
               </Select>
             {/snippet}
@@ -1833,7 +1957,7 @@
                 if (event.target === event.currentTarget) queueOpen = false;
               }}
             >
-              <Card class="w-full max-w-lg bg-(--bg-elevated) text-(--text) shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="queue-title">
+              <Card class="max-h-full w-full min-w-0 max-w-lg overflow-auto bg-(--bg-elevated) text-(--text) shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="queue-title">
                 <div class="flex items-center justify-between border-b border-(--text)/8 px-5 py-4">
                   <div>
                     <span class="text-[10px] uppercase tracking-[0.16em] text-(--text)/35">1 episode</span>
@@ -1843,7 +1967,7 @@
                 </div>
                 <CardContent class="p-4">
                   <div class="flex items-center gap-3 rounded-2xl bg-(--text)/6 p-3">
-                    <span class="relative grid aspect-video w-24 shrink-0 place-items-center overflow-hidden rounded-xl bg-black text-white">
+                    <span class="relative hidden aspect-video w-24 shrink-0 place-items-center overflow-hidden rounded-xl bg-black text-white sm:grid">
                       <Play class="size-5" fill="currentColor" />
                       <small class="absolute left-2 top-1.5 text-[8px] tracking-widest text-white/55">NOW</small>
                     </span>
@@ -1884,7 +2008,7 @@
             variant="ghost"
             class="absolute inset-0 z-0 h-auto w-full rounded-none bg-transparent hover:bg-transparent"
             aria-label={trailerPlayback.paused ? 'Play trailer' : 'Pause trailer'}
-            onclick={() => void toggleTrailerPlayback()}
+            onclick={pressVideoSurface}
           ></Button>
         {/if}
 
@@ -1952,6 +2076,17 @@
   <RoomPanel />
 {:else}
   <SocialNotices />
+{/if}
+
+{#if ratingDialog}
+  {#key ratingDialog}
+    <RatingDialog
+      {...ratingDialog}
+      {libraryEntries}
+      loadRecommendations={loadCatalogRecommendations}
+      onOpen={openRecommendation}
+    />
+  {/key}
 {/if}
 
 {#if updateStatus}

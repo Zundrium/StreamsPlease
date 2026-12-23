@@ -233,7 +233,7 @@
             {@const slug = result.match && result.match.confidence >= CONFIRMED_MATCH_CONFIDENCE
               ? result.match.provider.page : undefined}
             <SearchResultCard anime={result.anime} match={result.match}
-              verdict={savedEntry(result.anime.id, slug)?.discoveryVerdict}
+              entry={savedEntry(result.anime.id, slug)}
               {providers} nyaa={result.nyaa} verified={!search.providerError && !search.nyaaError} {checking}
               onOpen={() => openResult(result.anime, result.match, result.nyaa)} />
           {/each}
@@ -247,7 +247,7 @@
             {#each search.archiveResults as provider (provider.page)}
               {@const saved = savedEntry(undefined, provider.page)}
               <AnimePosterCard subsplease title={provider.title} slug={provider.page} anilistId={saved?.anilistId} imageUrl={posterUrl(saved?.imageUrl ?? '')}
-                verdict={saved?.discoveryVerdict} notice="Identity unverified" onOpen={() => openProvider(provider)} />
+                entry={saved} verdict={saved?.discoveryVerdict} notice="Identity unverified" onOpen={() => openProvider(provider)} />
             {/each}
           </div>
         </section>

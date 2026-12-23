@@ -1,0 +1,18 @@
+beforeProject { project ->
+    if (!project.rootProject.file('tauri.settings.gradle').isFile()) return
+    if (project.parent == null) {
+        project.buildscript.configurations.classpath.resolutionStrategy.eachDependency { dependency ->
+            if (dependency.requested.group == 'org.jetbrains.kotlin' && dependency.requested.name == 'kotlin-gradle-plugin') {
+                dependency.useVersion('2.2.10')
+            }
+        }
+    }
+    project.pluginManager.withPlugin('com.android.application') {
+        def overlay = project.rootProject.file('../../mobile/ApplicationManifest.xml')
+        project.androidComponents.finalizeDsl { android ->
+            ['release', 'debug'].each { name ->
+                android.sourceSets.getByName(name).manifest.srcFile(overlay)
+            }
+        }
+    }
+}

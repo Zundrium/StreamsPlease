@@ -327,6 +327,30 @@ test('cache keeps working with unwritable storage and bounds retained queries', 
   assert.equal(JSON.parse(storage.getItem('streamsplease.catalog-results.v1')!).length, 48);
 });
 
+test('season cards cached before poster previews refresh once and remain available offline', async () => {
+  const storage = new MemoryStorage();
+  const options = { storage, now: () => initialTime };
+  const original = response('anilist', true);
+  createCatalogResultCache(options).save(seasonRequest, original);
+  const offline = createCatalogCoordinator(backend(() => { throw new Error('offline'); }), options);
+  const fallback = await offline.load(seasonRequest);
+  assert.equal(fallback.provenance.cache, 'stale');
+  assert.deepEqual(fallback.data.items, items);
+
+  let requests = 0;
+  const service = backend(() => {
+    requests++;
+    return { ...original, items: [{ ...items[0], description: 'First. Second.', genres: ['Drama'] }] };
+  });
+  const refreshed = await createCatalogCoordinator(service, options).load(seasonRequest);
+  assert.equal(refreshed.provenance.cache, 'none');
+  assert.equal(refreshed.data.items[0].description, 'First. Second.');
+  const cached = await createCatalogCoordinator(service, options).load(seasonRequest);
+  assert.equal(cached.provenance.cache, 'fresh');
+  assert.deepEqual(cached.data.items[0].genres, ['Drama']);
+  assert.equal(requests, 1);
+});
+
 test('legacy saved seasons remain usable without being re-dated', async () => {
   const storage = new MemoryStorage();
   storage.setItem('streamsplease.season-cache.v1', JSON.stringify({ entries: {

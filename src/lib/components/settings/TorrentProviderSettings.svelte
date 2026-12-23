@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronDown, ChevronUp, GripVertical, ListVideo } from '@lucide/svelte';
+  import { ChevronDown, ChevronUp, GripVertical } from '@lucide/svelte';
   import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
   import { Button } from '$lib/components/ui/button';
   import { Switch } from '$lib/components/ui/switch';
@@ -24,15 +24,15 @@
 </script>
 
 <SettingsSection
-  id="torrent-providers-title" title="Torrent providers" icon={ListVideo}
+  id="torrent-providers-title" title="Torrent providers"
   description="Choose where to search for episodes. Drag or use the arrows to set which provider gets first choice for each episode."
 >
   <div>
-    <ol class="overflow-hidden rounded-3xl bg-(--bg-elevated)" aria-label="Torrent provider order">
+    <ol class="@container overflow-hidden rounded-3xl bg-(--bg-elevated)" aria-label="Torrent provider order">
       {#each providers as preference, index (preference.id)}
         {@const provider = TORRENT_PROVIDERS[preference.id]}
         <li
-          class="flex items-center gap-3 px-4 py-4 {index ? 'border-t border-(--text)/8' : ''} {dragging === preference.id ? 'opacity-50' : ''}"
+          class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-4 @min-[22rem]:flex {index ? 'border-t border-(--text)/8' : ''} {dragging === preference.id ? 'opacity-50' : ''}"
           draggable="true"
           ondragstart={(event) => {
             dragging = preference.id;
@@ -47,11 +47,11 @@
           }}
         >
           <GripVertical class="size-4 shrink-0 cursor-grab text-(--text)/35" aria-hidden="true" />
-          <span class="min-w-0 flex-1">
+          <span class="col-span-2 min-w-0 flex-1 wrap-anywhere">
             <strong class="block text-sm {preference.enabled ? '' : 'text-(--text)/50'}">{provider.label}</strong>
             <small class="mt-0.5 block text-(--text)/45">{provider.description}</small>
           </span>
-          <span class="flex shrink-0 gap-1">
+          <span class="col-start-2 flex shrink-0 gap-1">
             <Button variant="ghost" size="icon" class="size-9 rounded-full"
               aria-label={`Move ${provider.label} up`} title={`Move ${provider.label} up`}
               disabled={index === 0} onclick={() => move(preference.id, index - 1)}>

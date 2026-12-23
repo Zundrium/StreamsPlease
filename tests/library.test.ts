@@ -4,6 +4,7 @@ import {
   createLibraryExport,
   findLibraryEntryIndex,
   loadLibrary,
+  readLibraryState,
   mergeLibraryEntries,
   firstUnwatchedEpisode,
   isCaughtUp,
@@ -106,6 +107,19 @@ function details(slug: string, anilistId?: number, episodes = ['01', '02', '03']
 function scheduleShow(slug: string, anilistId?: number): SubsPleaseScheduleShow {
   return { title: `Title ${slug}`, page: slug, image_url: 'img', time: '12:00', anilist_id: anilistId };
 }
+
+test('a missing library, an explicitly cleared library and damaged storage are distinct during sync', () => {
+  const storage = new MemoryStorage();
+  const read = () => withStorage(storage, readLibraryState);
+  assert.deepEqual(read(), { entries: [], valid: true, stored: false });
+  storage.values.set('streamsplease.library.v2', '[]');
+  assert.deepEqual(read(), { entries: [], valid: true, stored: true });
+  for (const raw of ['{', '{}', JSON.stringify([entry(), null])]) {
+    storage.values.set('streamsplease.library.v2', raw);
+    assert.equal(read().valid, false);
+    assert.equal(storage.values.get('streamsplease.library.v2'), raw);
+  }
+});
 
 test('loadLibrary migrates legacy metadataId and drops malformed entries', () => {
   const storage = new MemoryStorage();

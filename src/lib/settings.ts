@@ -77,7 +77,7 @@ export function normalizeCatalogProviderOrder(value: unknown): CatalogProviderId
   return [...new Set(selected), ...DEFAULT_SETTINGS.catalogProviderOrder.filter((provider) => !selected.includes(provider))];
 }
 
-function normalizeSettings(value: unknown): AppSettings {
+export function normalizeSettings(value: unknown): AppSettings {
   const settings = value && typeof value === 'object' && !Array.isArray(value)
     ? value as Partial<AppSettings>
     : {};
@@ -106,20 +106,28 @@ function normalizeSettings(value: unknown): AppSettings {
   };
 }
 
-export function loadSettings(): AppSettings {
-  if (typeof window === 'undefined') return normalizeSettings({});
+export function readSettings(): AppSettings | undefined {
   try {
-    return normalizeSettings(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}'));
+    const raw: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}');
+    return isRecord(raw) ? normalizeSettings(raw) : undefined;
   } catch {
-    return normalizeSettings({});
+    return undefined;
   }
 }
 
-export function saveSettings(settings: Partial<AppSettings>): void {
-  if (typeof window === 'undefined') return;
+export function loadSettings(): AppSettings {
+  return readSettings() ?? normalizeSettings({});
+}
+
+export const SETTINGS_SAVED = 'streamsplease:settings-saved';
+
+export function saveSettings(settings: Partial<AppSettings>): boolean {
+  if (typeof window === 'undefined') return false;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(normalizeSettings({ ...loadSettings(), ...settings })));
+    window.dispatchEvent?.(new Event(SETTINGS_SAVED));
+    return true;
   } catch {
-    return;
+    return false;
   }
 }

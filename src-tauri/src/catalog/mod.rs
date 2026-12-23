@@ -18,6 +18,7 @@ mod jikan;
 mod kitsu;
 mod myanimelist;
 pub mod nyaa;
+pub mod ratings;
 pub mod subsplease;
 
 use identity::IdentityResolver;

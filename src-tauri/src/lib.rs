@@ -2,37 +2,61 @@ use tauri::Manager;
 
 mod catalog;
 mod library_file;
+#[cfg(any(target_os = "android", test))]
+mod mobile;
+mod profile_sync;
 mod room;
 mod runtime;
 mod seeding;
 mod torrent;
+#[cfg(desktop)]
 mod updates;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(desktop)]
     runtime::configure_bundled_media_tools();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_opener::init());
+    #[cfg(desktop)]
+    let builder = builder
         .plugin(tauri_plugin_libmpv::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_streamsplease_mobile::init());
+    builder
         .setup(|app| {
             let torrent_state = torrent::TorrentState::new(app.handle())
                 .map_err(|error| format!("initializing torrent engine: {error}"))?;
             let catalog_state = catalog::CatalogState::new()
                 .map_err(|error| format!("initializing catalog providers: {error}"))?;
-            let update_state = updates::UpdateState::new()
-                .map_err(|error| format!("initializing app updates: {error}"))?;
+            #[cfg(desktop)]
+            app.manage(
+                updates::UpdateState::new()
+                    .map_err(|error| format!("initializing app updates: {error}"))?,
+            );
             app.manage(torrent_state);
             app.manage(catalog_state);
-            app.manage(update_state);
+            app.manage(profile_sync::ProfileSync::default());
             app.manage(room::RoomService::new());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             runtime::runtime_info,
+            #[cfg(target_os = "android")]
+            mobile::mobile_events,
+            #[cfg(target_os = "android")]
+            mobile::mobile_player,
+            #[cfg(desktop)]
             updates::check_for_update,
+            #[cfg(desktop)]
             updates::install_update,
+            profile_sync::profile_status,
+            profile_sync::profile_select,
+            profile_sync::profile_read,
+            profile_sync::profile_write,
+            profile_sync::profile_disconnect,
             torrent::add_magnet,
             torrent::torrent_status,
             torrent::stream_url,
@@ -44,6 +68,8 @@ pub fn run() {
             seeding::remove_torrent,
             library_file::export_library_file,
             library_file::import_library_file,
+            catalog::ratings::rating_mappings,
+            catalog::ratings::export_mal_ratings,
             room::friends::social_profile,
             room::friends::social_update,
             room::friends::social_online,

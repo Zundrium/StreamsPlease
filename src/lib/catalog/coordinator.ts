@@ -99,7 +99,10 @@ export function createCatalogCoordinator(call: BackendCall, options: CatalogCach
       const secondary = index > 0;
       const age = secondary ? Math.min(freshAge(request), FALLBACK_MAX_FRESH_AGE) : freshAge(request);
       const fresh = cache.load(provider.id, request, age);
-      if (fresh) return result(fresh, provider, 'fresh', errors, secondary);
+      const needsPosterMetadata = provider.id === 'anilist' && request.kind === 'season'
+        && fresh?.data.items.length
+        && fresh.data.items.every((item) => item.genres === undefined && item.description === undefined);
+      if (fresh && !needsPosterMetadata) return result(fresh, provider, 'fresh', errors, secondary);
       const failure = provider.id !== 'myanimelist' || configuration === myAnimeListConfiguration
         ? failures.get(provider.id) : undefined;
       if (failure && failure.until > now()) {

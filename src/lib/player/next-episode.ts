@@ -19,6 +19,7 @@ export type NextEpisodeDeps = {
   preferredQuality: PlaybackQuality;
   libraryEntries: () => readonly LibraryEntry[];
   loadShow: (slug: string, timezone: string, anilistId?: number) => Promise<SubsPleaseShowResponse>;
+  onSeries?: (details: SubsPleaseShowResponse) => void;
   isCurrent: () => boolean;
 };
 
@@ -132,6 +133,7 @@ export async function planNextEpisode(
   try {
     const details = await deps.loadShow(request.slug, deps.timezone, request.anilistId);
     if (!deps.isCurrent()) return undefined;
+    deps.onSeries?.(details);
 
     const release = nextRelease(details, request.episode);
     const download = release

@@ -23,6 +23,24 @@ const details = {
 } as SubsPleaseShowResponse;
 const schedule: SubsPleaseScheduleShow = { title: 'Show', page: 'show', image_url: '', time: '' };
 
+test('only a new transition to completed reports a series for rating', () => {
+  const { persistence } = memory();
+  const store = new LibraryStore(persistence);
+  const identity = { slug: 'show', anilistId: 5 };
+  store.toggleShow({ ...details, status: 'RELEASING', episode_count: 2 }, schedule);
+  assert.equal(store.setEpisodeProgress('show', 1), undefined);
+  store.syncShow({ ...details, status: 'FINISHED', episode_count: 1, mal_id: 17 }, schedule);
+  assert.equal(store.setEpisodeWatched(identity, '01', true), undefined);
+  assert.equal(store.toggleEpisodeWatched('show', '01'), undefined);
+  assert.equal(store.toggleEpisodeWatched('show', '01')?.malId, 17);
+  assert.equal(store.setEpisodeProgress('show', 1), undefined);
+  assert.equal(store.setEpisodeProgress('show', 0), undefined);
+  assert.equal(store.setEpisodeProgress('show', 1)?.slug, 'show');
+  assert.equal(store.setEpisodeWatched(identity, '01', false), undefined);
+  assert.equal(store.setEpisodeWatched(identity, '01', true)?.anilistId, 5);
+  assert.equal(store.setEpisodeWatched(identity, '01', true), undefined);
+});
+
 test('mutations persist new entries and skip writes when nothing changes', () => {
   const { persistence, saves } = memory();
   const store = new LibraryStore(persistence);

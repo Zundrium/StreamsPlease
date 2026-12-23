@@ -1,0 +1,12 @@
+[package]
+name = "tauri-plugin-streamsplease-mobile"
+version = "0.1.0"
+edition = "2021"
+links = "tauri-plugin-streamsplease-mobile"
+
+[dependencies]
+tauri = { version = "2", default-features = false, features = ["wry"] }
+serde = "1"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }
