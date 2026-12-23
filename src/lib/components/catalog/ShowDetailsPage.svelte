@@ -1,7 +1,6 @@
 <script lang="ts">
   import {
     ArrowLeft,
-    ArrowRight,
     BookMarked,
     BookmarkPlus,
     CheckCircle2,
@@ -10,6 +9,7 @@
     ExternalLink,
     Film,
     Heart,
+    Milestone,
     Meh,
     Play,
     Search,
@@ -41,16 +41,21 @@
   import SectionHeader from '$lib/components/shared/SectionHeader.svelte';
   import AiringBar, { airingNow, timeUntilAiring } from '$lib/components/catalog/AiringBar.svelte';
   import AnimePosterCard from '$lib/components/catalog/AnimePosterCard.svelte';
+  import SeriesTimeline from '$lib/components/catalog/SeriesTimeline.svelte';
   import PersonalScoreButton from '$lib/components/ratings/PersonalScoreButton.svelte';
   import CatalogLoading from '$lib/components/catalog/CatalogLoading.svelte';
   import CatalogNotice from '$lib/components/catalog/CatalogNotice.svelte';
   import { isDesktop, openTrailerPage } from '$lib/backend';
-  import { decodeEntities, errorMessage, metadataLabel, posterSources, posterUrl, preferredTitle } from '$lib/catalog';
+  import { decodeEntities, errorMessage, metadataLabel, posterSources, posterUrl } from '$lib/catalog';
+  import type { MarkSeriesWatched } from '$lib/catalog/contracts';
+  import { seriesDate, seriesListing, seriesStart, type LoadSeriesLinks } from '$lib/catalog/series';
+  import { createSeriesNavigation } from '$lib/catalog/series.svelte';
   import { airingBadge, airingDateTimestamp, nextAiringTime } from '$lib/catalog/airing';
   import { playbackSource, preferredDownload, trailerLinks } from '$lib/catalog/media';
   import { TORRENT_PROVIDERS } from '$lib/settings';
   import { buildEpisodeSupplements, episodeNumberKey } from '$lib/episodeMetadata';
-  import { firstUnwatchedEpisode, isSeriesComplete, resumePosition } from '$lib/library';
+  import { canMarkSeriesWatched, firstUnwatchedEpisode, isSeriesComplete, librarySection, resumePosition } from '$lib/library';
+  import { getRatings } from '$lib/ratings/store.svelte';
   import { formatPlaybackTime } from '$lib/player/playback-state';
   import {
     youtubeTrailerSearchPageUrl,
@@ -79,6 +84,8 @@
     fallbackImageUrl,
     day,
     libraryEntry,
+    libraryEntries,
+    loadSeriesLinks,
     discoveryVerdict,
     loadShow,
     onBack,
@@ -87,6 +94,7 @@
     onToggleLibrary,
     onSetDiscoveryVerdict,
     onToggleWatched,
+    onMarkSeriesWatched,
     onShowLoaded,
     onOpenRelation,
     preferredQuality
@@ -95,6 +103,8 @@
     fallbackImageUrl?: string;
     day?: DayName;
     libraryEntry?: LibraryEntry;
+    libraryEntries: LibraryEntry[];
+    loadSeriesLinks: LoadSeriesLinks;
     discoveryVerdict?: DiscoveryVerdict;
     loadShow: (
       slug: string,
@@ -116,6 +126,7 @@
       verdict?: DiscoveryVerdict
     ) => void;
     onToggleWatched: (slug: string, episode: string) => void;
+    onMarkSeriesWatched: MarkSeriesWatched;
     onShowLoaded: (
       details: SubsPleaseShowResponse,
       show: SubsPleaseScheduleShow,
@@ -126,6 +137,9 @@
   } = $props();
 
   const timezone = localTimezone();
+  const ratings = getRatings();
+  const navigation = createSeriesNavigation((ids) => loadSeriesLinks(ids));
+  let page: HTMLElement;
   const calendarDayFormatter = new Intl.DateTimeFormat('en-US', {
     day: '2-digit',
     month: '2-digit',
@@ -143,8 +157,7 @@
   let episodeLimit = $state(18);
   let playingKey = $state('');
   let trailerError = $state('');
-  let relationNavigationId = $state<number | null>(null);
-  let relationError = $state('');
+  let watchError = $state('');
   let detailsReady = $derived(
     !detailsLoading && loadedShowPage === show.page && details !== null
   );
@@ -225,26 +238,51 @@
   let trailerTargetUrl = $derived(
     exactTrailerUrl || youtubeTrailerSearchPageUrl(details?.title || show.title)
   );
-  let prequelRelations = $derived.by(() =>
-    (details?.relations?.edges ?? []).flatMap((edge) =>
-      edge.relationType === 'PREQUEL' && edge.node?.type === 'ANIME'
-        ? [edge.node]
-        : []
-    )
-  );
-  let sequelRelations = $derived.by(() =>
-    (details?.relations?.edges ?? []).flatMap((edge) =>
-      edge.relationType === 'SEQUEL' && edge.node?.type === 'ANIME'
-        ? [edge.node]
-        : []
-    )
-  );
+  const selectedId = $derived((detailsReady && details ? details.metadata_id : undefined) ?? show.anilist_id);
+  let timelineOpen = $state(false);
+  const timeline = $derived.by(() => {
+    if (!detailsReady || !details) return;
+    if (!details.relations?.edges) return navigation.parts.find((part) => part.id === selectedId);
+    return seriesStart(details, show)?.current;
+  });
+  const premiere = $derived(timeline?.status === 'NOT_YET_RELEASED' ? seriesDate(timeline) : undefined);
+  const canMarkCurrent = $derived.by(() => {
+    if (!detailsReady || !details || !selectedId) return false;
+    if (libraryEntry && librarySection(libraryEntry) === 'completed') return false;
+    const rating = ratings.index.find({ anilistId: selectedId, malId: details.mal_id, slug: details.slug });
+    if (!libraryEntry && rating?.listStatus === 'Completed') return false;
+    return canMarkSeriesWatched(details.status ?? libraryEntry?.status,
+      details.episode_count ?? libraryEntry?.episodeCount, Object.keys(details.episode).length);
+  });
+
+  function openTimeline() {
+    if (!details || !timeline) return;
+    watchError = '';
+    void navigation.select(details, show);
+    timelineOpen = true;
+  }
+
+  function markWatched(part?: AniListRelationNode) {
+    watchError = '';
+    try {
+      if (part && part.id !== selectedId) {
+        const other = seriesListing(part, libraryEntries.find((entry) => entry.anilistId === part.id));
+        onMarkSeriesWatched(other.details, other.show);
+      } else if (canMarkCurrent && details) {
+        onMarkSeriesWatched(details, show, day);
+      }
+    } catch (reason) {
+      watchError = errorMessage(reason);
+    }
+  }
 
   $effect(() => {
     const activeShow = show;
     const activeDay = day;
     detailsRetry;
     let cancelled = false;
+    timelineOpen = false;
+    page.scrollTop = 0;
     details = null;
     loadedShowPage = '';
     detailsLoading = true;
@@ -252,8 +290,7 @@
     episodeQuery = '';
     episodeLimit = 18;
     trailerError = '';
-    relationNavigationId = null;
-    relationError = '';
+    watchError = '';
     loadShow(activeShow.page, timezone, activeShow.anilist_id)
       .then((nextDetails) => {
         if (cancelled) return;
@@ -367,18 +404,6 @@
     return !Number.isNaN(date.getTime()) && calendarDayFormatter.format(date) === todayCalendarDay;
   }
 
-  async function openRelatedShow(media: AniListRelationNode): Promise<void> {
-    relationNavigationId = media.id;
-    relationError = '';
-    try {
-      await onOpenRelation(media);
-    } catch (reason) {
-      relationError = errorMessage(reason);
-    } finally {
-      relationNavigationId = null;
-    }
-  }
-
   function isWatched(episode: string): boolean {
     return libraryEntry?.watchedEpisodes.includes(episode) ?? false;
   }
@@ -441,10 +466,16 @@
 </script>
 
 <section
+  bind:this={page}
   class="section-page h-full min-h-0 overflow-y-auto bg-(--bg) text-(--text)"
   data-content-state={detailsReady ? mediaRevealReady ? 'media-enabled' : 'text-ready' : detailsError ? 'error' : 'loading'}
   aria-label={`${show.title} details`}
 >
+  {#if timelineOpen && timeline}
+    <SeriesTimeline {navigation} currentId={timeline.id} currentSlug={details?.slug || show.page} entries={libraryEntries}
+      currentEntry={libraryEntry} onOpen={onOpenRelation} {canMarkCurrent} onMarkWatched={markWatched}
+      {watchError} onClose={() => timelineOpen = false} />
+  {/if}
   <ContextToolbar overlay class="justify-start">
     <Button data-mobile-back variant="ghost" size="sm" class="gap-2 bg-(--bg-elevated)/60" onclick={() => void onBack()}>
       <ArrowLeft class="size-4" /> Back
@@ -488,8 +519,7 @@
 
     <div class="mx-auto flex min-h-[42rem] max-w-7xl items-end px-4 pb-40 pt-16 sm:px-6 sm:pt-24 md:pt-36 lg:min-h-[52rem] lg:px-12 lg:pb-64">
       <div class="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] items-end gap-4 sm:gap-7 md:grid-cols-[11rem_minmax(0,1fr)] lg:grid-cols-[13rem_minmax(0,1fr)]">
-        <div class="mx-auto w-40 rounded-xl shadow-2xl shadow-black/35 md:w-full" class:bg-black={upcoming}>
-          {#if airingAt}<AiringBar {airingAt} />{/if}
+        <div class="mx-auto w-40 rounded-xl shadow-2xl shadow-black/35 md:w-full">
           <AnimePosterCard
             {...series}
             fallbackImageUrl={poster.fallbackImageUrl}
@@ -501,50 +531,7 @@
           />
         </div>
         <div class="min-w-0 pb-2 drop-shadow-sm max-sm:[&_button]:max-w-full max-sm:[&_button]:whitespace-normal">
-          {#if prequelRelations.length || sequelRelations.length}
-            <div class="text-reveal mb-3 flex flex-wrap items-center gap-2" aria-label="Series order">
-              {#each prequelRelations as media (media.id)}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  class="h-8 gap-1.5 rounded-full bg-black/18 px-3 text-xs text-white/68 backdrop-blur hover:bg-white/10 hover:text-white"
-                  disabled={relationNavigationId !== null}
-                  aria-label={`Open prequel ${preferredTitle(media)}`}
-                  title={preferredTitle(media)}
-                  onclick={() => void openRelatedShow(media)}
-                >
-                  {#if relationNavigationId === media.id}
-                    <Spinner class="size-3.5" />
-                  {:else}
-                    <ArrowLeft class="size-3.5 opacity-65" />
-                  {/if}
-                  Prequel
-                </Button>
-              {/each}
-              {#each sequelRelations as media (media.id)}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  class="h-8 gap-1.5 rounded-full bg-black/18 px-3 text-xs text-white/68 backdrop-blur hover:bg-white/10 hover:text-white"
-                  disabled={relationNavigationId !== null}
-                  aria-label={`Open sequel ${preferredTitle(media)}`}
-                  title={preferredTitle(media)}
-                  onclick={() => void openRelatedShow(media)}
-                >
-                  Sequel
-                  {#if relationNavigationId === media.id}
-                    <Spinner class="size-3.5" />
-                  {:else}
-                    <ArrowRight class="size-3.5 opacity-65" />
-                  {/if}
-                </Button>
-              {/each}
-            </div>
-          {/if}
-          {#if relationError}
-            <p class="text-reveal mb-3 text-sm text-red-400" role="alert">{relationError}</p>
-          {/if}
-          <h1 class:text-reveal={Boolean(details)} class="max-w-4xl text-4xl font-semibold leading-[0.98] tracking-[-0.06em] sm:text-5xl lg:text-7xl">
+          <h1 class:text-reveal={Boolean(details)} class="max-w-4xl text-4xl font-semibold leading-[0.98] tracking-[-0.06em] wrap-anywhere sm:text-5xl lg:text-7xl">
             {decodeEntities(details.title)}
           </h1>
           <div class:text-reveal={Boolean(details)} class="mt-5 flex flex-wrap gap-2" aria-label="Show tags and details">
@@ -601,6 +588,19 @@
               entry={libraryEntry}
               detail
             />
+            {#if timeline}
+              <Button variant="ghost" size="lg" class="gap-2 bg-(--bg-elevated)/72 backdrop-blur focus-visible:outline-2 focus-visible:outline-chart-1"
+                aria-haspopup="dialog" onclick={openTimeline}>
+                <Milestone class="size-4" /> Timeline
+              </Button>
+            {/if}
+            {#if airingAt}<AiringBar {airingAt} />{/if}
+            {#if canMarkCurrent}
+              <Button variant="ghost" size="lg" class="gap-2 bg-(--bg-elevated)/72 backdrop-blur focus-visible:outline-2 focus-visible:outline-chart-1"
+                onclick={() => markWatched()}>
+                <CheckCircle2 class="size-4" /> Mark as watched
+              </Button>
+            {/if}
             {#if sources.length || libraryEntry || details.subsplease_id || details.metadata_id}
             <Select
               type="single"
@@ -642,6 +642,7 @@
             {/if}
           </div>
           {#if trailerError}<p class="text-reveal mt-3 text-sm text-red-500">{trailerError}</p>{/if}
+          {#if !timelineOpen && watchError}<p class="mt-3 text-sm text-red-400" role="alert">{watchError}</p>{/if}
         </div>
       </div>
     </div>
@@ -688,7 +689,10 @@
     {/if}
     <section class="mt-10" aria-labelledby="episodes-title">
       <SectionHeader id="episodes-title" title="Episodes" />
-      {#if !sources.length}
+      {#if !sources.length && premiere}
+        <CatalogNotice centered title={premiere === 'TBA' ? 'Premiere date to be announced' : `Premieres ${premiere}`}
+          description="This title has not aired yet." />
+      {:else if !sources.length}
         <CatalogNotice
           centered
           title="No playable episodes found"

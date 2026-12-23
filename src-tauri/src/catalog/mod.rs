@@ -19,6 +19,7 @@ mod kitsu;
 mod myanimelist;
 pub mod nyaa;
 pub mod ratings;
+pub mod series;
 pub mod subsplease;
 
 use identity::IdentityResolver;

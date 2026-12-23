@@ -10,7 +10,7 @@ import type {
   SubsPleaseIndexResponse,
   SubsPleaseIndexShow
 } from '$lib/types';
-import { isRecord } from '$lib/catalog/guards';
+import { isRecord, validCatalogId } from '$lib/catalog/guards';
 
 const PROVIDER_INDEX_CACHE_KEY = 'streamsplease.provider-index.v1';
 const MAX_INDEX_SHOWS = 3_000;
@@ -140,10 +140,15 @@ function normalizeDate(value: unknown): AniListDate | undefined | Invalid {
   return date;
 }
 
-function normalizeRelationNode(value: unknown): AniListRelationNode | undefined {
+export function normalizeRelationNode(value: unknown): AniListRelationNode | undefined {
   if (!isRecord(value)) return undefined;
   const id = value.id;
-  if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) return undefined;
+  if (!validCatalogId(id)) return undefined;
+  const idMal = value.idMal ?? undefined;
+  if (idMal !== undefined && !validCatalogId(idMal)) return undefined;
+  const episodes = optionalInteger(value.episodes);
+  if (episodes === INVALID || (episodes !== undefined && episodes > 100_000)) return undefined;
+  const startDate = normalizeDate(value.startDate);
   const title = normalizeTitle(value.title);
   const synonyms = optionalStringArray(value.synonyms, MAX_SYNONYMS, 500);
   const type = optionalString(value.type, 100);
@@ -159,11 +164,14 @@ function normalizeRelationNode(value: unknown): AniListRelationNode | undefined 
   const siteUrl = optionalString(value.siteUrl, 2_000);
   if (
     !title ||
-    [synonyms, type, format, status, season, seasonYear, coverImage, siteUrl].some((item) => item === INVALID)
+    [startDate, synonyms, type, format, status, season, seasonYear, coverImage, siteUrl].some((item) => item === INVALID)
   ) {
     return undefined;
   }
   const node: AniListRelationNode = { id, title };
+  if (typeof idMal === 'number') node.idMal = idMal;
+  if (episodes !== undefined) node.episodes = episodes;
+  if (startDate && startDate !== INVALID) node.startDate = startDate;
   if (Array.isArray(synonyms)) node.synonyms = synonyms;
   if (typeof type === 'string') node.type = type;
   if (typeof format === 'string') node.format = format;
@@ -289,20 +297,17 @@ export function normalizeSearchResponse(value: unknown): AniListSearchResult[] |
   for (const item of value) {
     const media = normalizeRelationNode(item);
     if (!media || !isRecord(item)) return undefined;
-    const idMal = optionalInteger(item.idMal, 1);
     const description = optionalString(item.description, 100_000);
     const bannerImage = optionalString(item.bannerImage, 2_000);
     const genres = optionalStringArray(item.genres, MAX_GENRES, 100);
-    const startDate = normalizeDate(item.startDate);
     const endDate = normalizeDate(item.endDate);
-    const episodes = optionalInteger(item.episodes);
     const duration = optionalInteger(item.duration);
     const averageScore = optionalInteger(item.averageScore);
     const popularity = optionalInteger(item.popularity);
     const relations = normalizeRelations(item.relations);
     if (
       [
-        idMal, description, bannerImage, genres, startDate, endDate, episodes, duration,
+        description, bannerImage, genres, endDate, duration,
         averageScore, popularity, relations
       ].some((field) => field === INVALID)
     ) {
@@ -340,14 +345,11 @@ export function normalizeSearchResponse(value: unknown): AniListSearchResult[] |
 
     results.set(media.id, {
       ...media,
-      ...(typeof idMal === 'number' ? { idMal } : {}),
       ...(typeof description === 'string' ? { description } : {}),
       ...(trailer ? { trailer } : {}),
       ...(typeof bannerImage === 'string' ? { bannerImage } : {}),
       ...(Array.isArray(genres) ? { genres } : {}),
-      ...(startDate && startDate !== INVALID ? { startDate } : {}),
       ...(endDate && endDate !== INVALID ? { endDate } : {}),
-      ...(typeof episodes === 'number' ? { episodes } : {}),
       ...(typeof duration === 'number' ? { duration } : {}),
       ...(typeof averageScore === 'number' ? { averageScore } : {}),
       ...(typeof popularity === 'number' ? { popularity } : {}),

@@ -3,6 +3,7 @@ import {
   findLibraryEntryIndex,
   followSharedSeries,
   librarySection,
+  markSeriesWatched,
   readLibraryState,
   mergeLibraryEntries,
   saveLibrary,
@@ -53,7 +54,11 @@ export class LibraryStore {
   }
 
   applyProfile(entries: LibraryEntry[]): void {
-    if (!this.save(entries)) throw new Error('Cannot save the synced library on this device.');
+    this.persist(entries, 'Cannot save the synced library on this device.');
+  }
+
+  private persist(entries: LibraryEntry[], failure: string): void {
+    if (!this.save(entries)) throw new Error(failure);
     this.valid = true;
     this.stored = true;
     this.entries = entries;
@@ -97,6 +102,15 @@ export class LibraryStore {
 
   setEpisodeProgress = (slug: string, progressCount: number): LibraryEntry | undefined => {
     return this.commitProgress({ slug }, setEpisodeProgress(this.entries, { slug }, progressCount));
+  };
+
+  markSeriesWatched = (
+    details: SubsPleaseShowResponse, show: SubsPleaseScheduleShow, day?: DayName
+  ): LibraryEntry | undefined => {
+    const next = markSeriesWatched(this.entries, details, show, day);
+    if (next === this.entries) return;
+    this.persist(next, 'Could not save your progress. Check the available storage and try again.');
+    return next[findLibraryEntryIndex(next, details.metadata_id ?? show.anilist_id, details.slug || show.page)];
   };
 
   setResumePoint = (

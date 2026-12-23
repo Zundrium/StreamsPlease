@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { LibraryStore } from '../src/lib/library-store.svelte.ts';
+import { canMarkSeriesWatched, libraryProgress, librarySection } from '../src/lib/library.ts';
+import { completedRatingSeries } from '../src/lib/ratings/completion.ts';
 import type { LibraryEntry, SubsPleaseScheduleShow, SubsPleaseShowResponse } from '../src/lib/types.ts';
 
 function memory(initial: LibraryEntry[] = [], saveResult = true) {
@@ -22,6 +24,68 @@ const details = {
   episode: { a: { episode: '01', show: 'Show', time: '', release_date: '', downloads: [] } }
 } as SubsPleaseShowResponse;
 const schedule: SubsPleaseScheduleShow = { title: 'Show', page: 'show', image_url: '', time: '' };
+const finished = { ...details, status: 'FINISHED', episode_count: 3, episode: {} };
+
+test('mark as watched completes catalog-only titles once without adding playable releases', () => {
+  const { persistence, saves } = memory();
+  const store = new LibraryStore(persistence);
+  const entry = store.markSeriesWatched(finished, schedule);
+  assert.ok(entry?.following);
+  assert.deepEqual(entry.availableEpisodes, []);
+  assert.deepEqual(entry.watchedEpisodes, ['1', '2', '3']);
+  assert.equal(librarySection(entry), 'completed');
+  assert.equal(completedRatingSeries(entry)?.listStatus, 'Completed');
+  assert.equal(store.markSeriesWatched(finished, schedule), undefined);
+  assert.equal(saves.length, 1);
+  const partial = { ...entry, availableEpisodes: ['01', '02'], watchedEpisodes: ['01'] };
+  assert.deepEqual(libraryProgress([entry, partial, { ...entry, following: false }]),
+    { watched: 4, remaining: 1, total: 5 });
+});
+
+test('mark as watched retains existing releases, padded episode labels and taste, and clears resume', () => {
+  const { persistence } = memory();
+  const store = new LibraryStore(persistence);
+  store.setVerdict({ ...finished, image_url: '/poster.jpg', episode: details.episode }, schedule, undefined, 'love');
+  store.setResumePoint({ anilistId: 5, slug: 'show' }, '01', 95, 1400);
+  assert.equal(store.entries[0].resumePoint?.position, 95);
+  const entry = store.markSeriesWatched(finished, schedule);
+  assert.ok(entry);
+  assert.equal(store.entries.length, 1);
+  assert.deepEqual(entry.availableEpisodes, ['01']);
+  assert.deepEqual(entry.watchedEpisodes, ['01', '2', '3']);
+  assert.equal(entry.discoveryVerdict, 'love');
+  assert.equal(entry.imageUrl, '/poster.jpg');
+  assert.equal(entry.resumePoint, undefined);
+  assert.equal(librarySection(entry), 'completed');
+});
+
+test('mark as watched rejects unreleased, incomplete and oversized seasons or mismatched identities', () => {
+  const { persistence, saves } = memory();
+  const store = new LibraryStore(persistence);
+  assert.equal(canMarkSeriesWatched('FINISHED', 0), false);
+  assert.equal(canMarkSeriesWatched('FINISHED', undefined), false);
+  assert.equal(canMarkSeriesWatched('FINISHED', 1.1), false);
+  assert.equal(canMarkSeriesWatched('RELEASING', 3, 3), true);
+  assert.equal(canMarkSeriesWatched('RELEASING', 3, 2), false);
+  for (const invalid of [
+    { status: 'NOT_YET_RELEASED' }, { status: 'RELEASING' }, { episode_count: 10_001 },
+    { metadata_id: 0 }, { slug: '../show' }
+  ]) {
+    assert.throws(() => store.markSeriesWatched({ ...finished, ...invalid }, schedule));
+  }
+  assert.throws(() => store.markSeriesWatched(finished, { ...schedule, anilist_id: 6 }), /identity/);
+  assert.equal(saves.length, 0);
+  store.toggleShow(details, schedule);
+  assert.throws(() => store.markSeriesWatched({ ...finished, metadata_id: 6 }, schedule), /different series/);
+  assert.deepEqual(store.entries[0].watchedEpisodes, []);
+  assert.equal(saves.length, 1);
+});
+
+test('unsaved series completion leaves local progress unchanged', () => {
+  const store = new LibraryStore(memory([], false).persistence);
+  assert.throws(() => store.markSeriesWatched(finished, schedule), /save your progress/);
+  assert.deepEqual(store.entries, []);
+});
 
 test('only a new transition to completed reports a series for rating', () => {
   const { persistence } = memory();

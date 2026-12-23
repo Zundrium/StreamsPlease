@@ -1,4 +1,6 @@
 import { airingBadge, airingDateTimestamp, airingTimestamp } from '$lib/catalog/airing';
+import { validCatalogId } from '$lib/catalog/guards';
+import { episodeNumberKey } from '$lib/episodeMetadata';
 import {
   DAY_ORDER,
   type AniListDate,
@@ -638,6 +640,17 @@ export function watchedCount(entry: LibraryEntry): number {
   return entry.watchedEpisodes.filter((episode) => available.has(episode)).length;
 }
 
+export function libraryProgress(entries: readonly LibraryEntry[]) {
+  let watched = 0;
+  let remaining = 0;
+  for (const entry of entries) {
+    if (!entry.following) continue;
+    watched += entry.watchedEpisodes.length;
+    remaining += entry.availableEpisodes.length - watchedCount(entry);
+  }
+  return { watched, remaining, total: watched + remaining };
+}
+
 export function firstUnwatchedEpisode(
   availableEpisodes: string[],
   watchedEpisodes: readonly string[] = []
@@ -653,6 +666,12 @@ export function nextUnwatchedEpisode(entry: LibraryEntry): string | undefined {
 export function isSeriesComplete(entry: Pick<LibraryEntry, 'status' | 'episodeCount' | 'availableEpisodes'>): boolean {
   return entry.status === 'FINISHED' || entry.status === 'CANCELLED' ||
     Boolean(entry.episodeCount && entry.availableEpisodes.length >= entry.episodeCount);
+}
+
+export function canMarkSeriesWatched(status: string | undefined, count: number | undefined, available = 0): boolean {
+  const total = count ?? available;
+  if (!Number.isSafeInteger(total) || total < 1 || total > MAX_EPISODES_PER_ENTRY) return false;
+  return status === 'FINISHED' || (status === 'RELEASING' && !!count && available >= count);
 }
 
 export type LibrarySection = 'watching' | 'backlog' | 'completed';
@@ -882,6 +901,54 @@ export function setEpisodeWatched(
     ? [...entry.watchedEpisodes, episode]
     : entry.watchedEpisodes.filter((value) => value !== episode);
   return replaceAt(entries, index, withWatchedEpisodes(entry, watchedEpisodes, now));
+}
+
+export function markSeriesWatched(
+  entries: LibraryEntry[],
+  details: SubsPleaseShowResponse,
+  show: SubsPleaseScheduleShow,
+  day?: DayName,
+  now = new Date().toISOString()
+): LibraryEntry[] {
+  const { anilistId, slug } = showIdentity(details, show);
+  if (!validCatalogId(anilistId) || !subspleaseSlug(slug) || (show.anilist_id && anilistId !== show.anilist_id)) {
+    throw new Error('The identity of this series could not be verified.');
+  }
+  const index = findLibraryEntryIndex(entries, anilistId, slug);
+  const previous = entries[index];
+  if (previous?.anilistId && previous.anilistId !== anilistId) {
+    throw new Error('A different series in your library uses this provider page.');
+  }
+  if (previous && librarySection(previous) === 'completed') return entries;
+  if (!previous && entries.length >= MAX_LIBRARY_ENTRIES) throw new Error('Your library is full.');
+
+  const entry = entryFromShow(details, show, day, previous, now);
+  if (!entry.imageUrl && previous) entry.imageUrl = previous.imageUrl;
+  if (!entry.availableEpisodes.length && previous) entry.availableEpisodes = previous.availableEpisodes;
+  if (!canMarkSeriesWatched(entry.status, entry.episodeCount, entry.availableEpisodes.length)) {
+    throw new Error('The full episode list is not yet known for this series.');
+  }
+  const watched = new Map<string, string>();
+  for (const label of [...entry.watchedEpisodes, ...entry.availableEpisodes]) {
+    watched.set(episodeNumberKey(label), label);
+  }
+  const count = entry.episodeCount ?? 0;
+  if (entry.availableEpisodes.length < count) {
+    for (let episode = 1; episode <= count; episode++) {
+      const key = String(episode);
+      if (!watched.has(key)) watched.set(key, key);
+    }
+  }
+  if (watched.size > MAX_EPISODES_PER_ENTRY) throw new Error('This series has too many episodes to save.');
+  const completed: LibraryEntry = {
+    ...entry,
+    following: true,
+    libraryDismissed: false,
+    watchedEpisodes: sortEpisodeNumbers([...watched.values()]),
+    resumePoint: undefined
+  };
+  if (!previous) return [...entries, completed];
+  return replaceAt(entries, index, keepIdentity(entries, index, completed));
 }
 
 function withWatchedEpisodes(

@@ -27,6 +27,8 @@
   } from '$lib/catalog';
   import { AIRING_GRACE_MS, airingCountdown, nextAiringTime } from '$lib/catalog/airing';
   import type { LoadSeasonCatalog } from '$lib/catalog/season.svelte';
+  import type { LoadSeriesLinks } from '$lib/catalog/series';
+  import type { MarkSeriesWatched } from '$lib/catalog/contracts';
   import { playbackSource, preferredDownload, scheduledProvider } from '$lib/catalog/media';
   import { catalogPage } from '$lib/torrent/providers';
   import {
@@ -34,6 +36,7 @@
     isSeriesComplete,
     libraryAiringBadge,
     libraryEntryMatches,
+    libraryProgress,
     librarySection,
     nextUnwatchedEpisode,
     resumePosition,
@@ -70,6 +73,7 @@
     loadIndex,
     loadSchedule,
     loadShow,
+    loadSeriesLinks,
     refreshLibraryShow,
     onPlay,
     onPlayTrailer,
@@ -77,6 +81,7 @@
     onToggleLibrary,
     onSetDiscoveryVerdict,
     onToggleWatched,
+    onMarkSeriesWatched,
     onSetProgress,
     onShowLoaded,
     preferredQuality,
@@ -85,6 +90,7 @@
   }: {
     entries: LibraryEntry[];
     loadSeason: LoadSeasonCatalog;
+    loadSeriesLinks: LoadSeriesLinks;
     onSeasonLoaded: (shows: AniListSeasonShow[]) => void;
     loadIndex: () => Promise<SubsPleaseIndexResponse>;
     loadSchedule: (timezone: string) => Promise<SubsPleaseScheduleResponse>;
@@ -110,6 +116,7 @@
       verdict?: DiscoveryVerdict
     ) => void;
     onToggleWatched: (slug: string, episode: string) => void;
+    onMarkSeriesWatched: MarkSeriesWatched;
     onSetProgress: (slug: string, watchedCount: number) => void;
     onShowLoaded: (
       details: SubsPleaseShowResponse,
@@ -169,8 +176,7 @@
         )?.discoveryVerdict
       : undefined
   );
-  let totalAired = $derived(libraryShows.reduce((total, entry) => total + entry.availableEpisodes.length, 0));
-  let totalWatched = $derived(libraryShows.reduce((total, entry) => total + watchedCount(entry), 0));
+  const progress = $derived(libraryProgress(entries));
 
   onDestroy(() => {
     disposed = true;
@@ -466,9 +472,10 @@
 
 <main class="h-full min-h-0 overflow-hidden bg-(--bg) text-(--text)">
   {#if selectedShow}
-    {#key selectedShow.page}
     <ShowDetailsPage
       show={selectedShow}
+      {loadSeriesLinks}
+      libraryEntries={entries}
       fallbackImageUrl={scheduledProvider(selectedShow.page, schedule)?.show.image_url}
       day={selectedDay}
       libraryEntry={selectedLibraryEntry}
@@ -480,20 +487,20 @@
       {onToggleLibrary}
       {onSetDiscoveryVerdict}
       {onToggleWatched}
+      {onMarkSeriesWatched}
       {onShowLoaded}
       onOpenRelation={openRelatedShow}
       {preferredQuality}
     />
-    {/key}
   {:else if !requestedEntry}
     <section class="h-full min-h-0 overflow-y-auto" aria-label="My library">
       <ContextToolbar class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-8">
         <div class="min-w-0 w-full max-sm:absolute max-sm:inset-x-0 max-sm:bottom-0 max-sm:[&_.progress-track]:h-0.5 sm:max-w-sm">
-          {#if totalAired}
+          {#if progress.total}
             <AnimatedProgress
-              value={totalWatched}
-              max={totalAired}
-              remaining={Math.max(0, totalAired - totalWatched)}
+              value={progress.watched}
+              max={progress.total}
+              remaining={progress.remaining}
               valueLabel="watched"
               color="var(--chart-1)"
               loading={refreshing}

@@ -311,11 +311,14 @@ export interface CatalogMedia extends AniListMatchableMedia {
 export type AniListSearchResult = CatalogMedia;
 
 export interface AniListRelationNode extends AniListMatchableMedia {
+  idMal?: number;
   type?: string;
   format?: string;
   status?: string;
+  episodes?: number;
   season?: AnimeSeason;
   seasonYear?: number;
+  startDate?: AniListDate;
   coverImage?: {
     extraLarge?: string;
     large?: string;
@@ -327,6 +330,11 @@ export interface AniListRelationNode extends AniListMatchableMedia {
 export interface AniListRelationEdge {
   relationType?: string;
   node?: AniListRelationNode;
+}
+
+export interface SeriesLinks {
+  id: number;
+  edges: Array<{ relationType: 'PREQUEL' | 'SEQUEL'; node: AniListRelationNode }>;
 }
 
 export interface CatalogSeasonMedia extends CatalogMedia {

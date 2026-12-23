@@ -89,6 +89,16 @@ Each RSS search checks up to 75 releases. If a full page leaves gaps in a finish
 
 If a torrent stalls or cannot start, use **Try another release** when available. It keeps the episode and quality and tries a different torrent from the same provider. **Watch next** keeps using the working pack when it also contains the next episode. In a watch room, the host chooses the shared release.
 
+## Series timeline
+
+Open a title from Search, the season catalog, the archive or your library. If AniList links it to an anime prequel or sequel, choose **Timeline** next to **Your rating**. The blue year and poster border show the title you opened. Choose **First title** to find the beginning. Read from left to right, alternating above and below the line. Select a poster to open its details. Use **Back** to retrace your steps.
+
+The order follows AniList’s prequel and sequel links, so a prequel can come first even if it aired later. Release dates break ties between branches. The timeline leaves out manga, adaptations and side stories. Upcoming titles show the month, season or year when available. **TBA** means there is no confirmed year. When the next episode has an airing time, a separate countdown appears beside the detail page controls.
+
+Drag, swipe or use the arrow buttons to see more titles. With a poster focused, use **Left**, **Right**, **Home** or **End** to move and **Enter** to open it. **Escape** closes the overlay. If AniList cannot load the whole timeline, you can still open the titles already shown or select **Retry**.
+
+Hover over a poster or focus it with the keyboard to see your progress and your grade for a completed title. Choose **Mark as watched** on a poster or the detail page to add that installment to **Completed**. If rating prompts are enabled and you haven't rated it yet, you can give it a score or choose **Not now**. Either choice returns you to the same view without showing recommendations.
+
 ## Catalog metadata
 
 AniList is preferred by default. Reorder AniList, official MyAnimeList, Jikan, and Kitsu in **Account settings → Providers → Catalog provider order** separately from torrent priority.

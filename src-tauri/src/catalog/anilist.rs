@@ -75,11 +75,14 @@ const METADATA_FRAGMENT: &str = r#"
                 relationType
                 node {
                     id
+                    idMal
                     type
                     format
                     status
+                    episodes
                     season
                     seasonYear
+                    startDate { year month day }
                     title { romaji english native userPreferred }
                     synonyms
                     coverImage { extraLarge large color }
@@ -124,7 +127,7 @@ impl AniListClient {
         }
     }
 
-    async fn request(&self, query: &str, variables: Value) -> Result<Value, String> {
+    pub(super) async fn request(&self, query: &str, variables: Value) -> Result<Value, String> {
         let endpoint = Url::parse(ANILIST_ENDPOINT)
             .map_err(|error| format!("The AniList endpoint is invalid: {error}"))?;
         let body = serde_json::json!({ "query": query, "variables": variables });

@@ -85,6 +85,7 @@ pub fn run() {
             catalog::catalog_providers,
             catalog::catalog_request,
             catalog::catalog_media,
+            catalog::series::catalog_series_links,
             catalog::aniskip::episode_segments,
             catalog::nyaa::nyaa_search,
             torrent::nyaa_pack_episodes,

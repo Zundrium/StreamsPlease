@@ -8,11 +8,11 @@ import {
 } from '$lib/ratings/model';
 import type { MalRating, RatingMapping } from '$lib/types';
 
-type RatingDialog = { series: RatingSeries; completed: boolean };
+type RatingDialog = { series: RatingSeries; completed: boolean; recommendations?: boolean };
 
 export class RatingsStore {
   private storage: LocalDataStorage | undefined;
-  private pending: RatingSeries | undefined;
+  private pending: RatingDialog | undefined;
   private profile = $state.raw<RatingsProfile>({ prompt: true, ratings: [] });
   private key = $state('');
   readonly ratings = $derived(this.profile.ratings);
@@ -50,7 +50,7 @@ export class RatingsStore {
         this.stored = true;
       }
       this.key = key;
-      this.offer(pending);
+      if (pending) this.offer(pending.series, { recommendations: pending.recommendations });
     } catch {
       this.loadError = 'Your ratings could not be read. The saved data has been left in place.';
     }
@@ -84,12 +84,13 @@ export class RatingsStore {
     if (this.ready) this.dialog = { series, completed };
   }
 
-  offer(series: RatingSeries | undefined): void {
+  offer(series: RatingSeries | undefined, { recommendations = true } = {}): void {
+    const prompt = series && { series, completed: true, recommendations };
     if (!this.ready) {
-      if (!this.loadError) this.pending = series;
+      if (!this.loadError) this.pending = prompt;
       return;
     }
-    if (series && this.prompt && !this.dialog && !this.index.find(series)) this.open(series, true);
+    if (prompt && this.prompt && !this.dialog && !this.index.find(prompt.series)) this.dialog = prompt;
   }
 
   rate(series: RatingSeries, score: number | undefined): void {

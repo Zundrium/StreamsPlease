@@ -200,7 +200,8 @@ export function createTorrentProviders(
   async function refreshLibraryShow(entry: LibraryEntry, timezone: string) {
     if (!enabled().includes('subsplease') || catalogPageId(entry.slug)) return;
     const show = await client.loadShow(entry.slug, timezone, entry.anilistId, false);
-    const episode = mergeEpisodes(['subsplease'], { subsplease: subsPleaseReleases(show) }, entry.availableEpisodes);
+    const episode = mergeEpisodes(['subsplease'], { subsplease: subsPleaseReleases(show) },
+      [...entry.availableEpisodes, ...entry.watchedEpisodes]);
     if (!Object.keys(episode).length || entry.availableEpisodes.some((number) => !episode[episodeKey(number)])) return;
     return { ...show, episode };
   }

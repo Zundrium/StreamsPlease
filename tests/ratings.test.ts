@@ -167,6 +167,25 @@ test('a completion during startup waits for saved preferences and skips previous
   }
 });
 
+test('manual completion offers an unrated title without suggestions and respects preferences and existing scores', () => {
+  const store = new RatingsStore({ getItem: () => null, setItem() {} });
+  const offer = () => store.offer({ ...show, ...mapping }, { recommendations: false });
+  offer();
+  store.connect('b'.repeat(52));
+  assert.equal(store.dialog?.recommendations, false);
+  assert.equal(store.dialog?.completed, true);
+  store.dialog = null;
+  store.setPrompt(false);
+  offer();
+  assert.equal(store.dialog, null);
+  store.applyProfile({ prompt: true, ratings: [imported] });
+  offer();
+  assert.equal(store.dialog, null);
+  store.applyProfile({ prompt: true, ratings: [] });
+  store.offer(show);
+  assert.deepEqual(store.dialog, { series: show, completed: true, recommendations: true });
+});
+
 test('remote scores and opt-outs dismiss unanswered prompts without closing recommendations or manual edits', () => {
   const store = new RatingsStore({ getItem: () => null, setItem() {} });
   store.connect('b'.repeat(52));

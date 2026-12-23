@@ -16,12 +16,15 @@ import type {
   AniListSeasonResponse,
   CatalogMedia,
   NyaaRelease,
+  SeriesLinks,
   SubsPleaseIndexResponse,
   SubsPleaseScheduleResponse,
   SubsPleaseShowResponse
 } from '$lib/types';
 
 import { createCatalogCoordinator } from '$lib/catalog/coordinator';
+import { normalizeSeriesBatch, validSeriesIds } from '$lib/catalog/series';
+import { validCatalogId } from '$lib/catalog/guards';
 import { seasonItems, validSearchQuery, type CatalogSearchResponse } from '$lib/catalog/providers';
 import { normalizeNyaaReleases, validNyaaId } from '$lib/torrent/nyaa';
 import { errorMessage } from '$lib/errors';
@@ -72,6 +75,7 @@ export function createCatalogClient(
     scope: options.cacheScope ?? cacheScope(), storage: options.storage, now
   });
   const requests = new Map<string, RequestEntry<unknown>>();
+  const seriesCache = new Map<number, { links: SeriesLinks; expiresAt: number }>();
   const maxConcurrent = boundedOption(
     options.maxConcurrentRequests,
     DEFAULT_MAX_CONCURRENT_REQUESTS,
@@ -159,12 +163,35 @@ export function createCatalogClient(
   }
 
   function recommendationIds(ids: number[]): number[] | undefined {
-    if (ids.length < 1 || ids.length > 10
-      || ids.some((id) => !Number.isSafeInteger(id) || id <= 0 || id > 2_147_483_647)) return undefined;
+    if (ids.length < 1 || ids.length > 10 || !ids.every(validCatalogId)) return undefined;
     return [...new Set(ids)].sort((left, right) => left - right);
   }
 
   return {
+    async loadSeriesLinks(ids: number[]): Promise<SeriesLinks[]> {
+      if (!validSeriesIds(ids)) throw new Error('Invalid series timeline IDs.');
+      const found = new Map<number, SeriesLinks>();
+      for (const id of ids) {
+        const cached = seriesCache.get(id);
+        if (cached && cached.expiresAt > now()) found.set(id, cached.links);
+      }
+      const missing = ids.filter((id) => !found.has(id)).sort((a, b) => a - b);
+      if (missing.length) {
+        const received = await request(`series:${missing.join(',')}`, 0, async () => {
+          const raw: unknown = await call('catalog_series_links', { ids: missing });
+          const rows = normalizeSeriesBatch(raw, missing);
+          const expiresAt = now() + 5 * 60 * 1000;
+          for (const [id, links] of rows) {
+            seriesCache.delete(id);
+            seriesCache.set(id, { links, expiresAt });
+          }
+          while (seriesCache.size > maxEntries) seriesCache.delete(seriesCache.keys().next().value!);
+          return rows;
+        });
+        for (const [id, links] of received) found.set(id, links);
+      }
+      return ids.flatMap((id) => found.get(id) ?? []);
+    },
     loadNyaa(query: string): Promise<NyaaRelease[]> {
       if (!validSearchQuery(query)) return Promise.reject(new Error('Invalid Nyaa.si search.'));
       return request(`nyaa:${normalizedKey(query)}`, 5 * 60 * 1000, async () =>
@@ -184,7 +211,7 @@ export function createCatalogClient(
       });
     },
     loadMedia(anilistId: number): Promise<CatalogMedia> {
-      if (!Number.isSafeInteger(anilistId) || anilistId < 1 || anilistId > 2_147_483_647) {
+      if (!validCatalogId(anilistId)) {
         return Promise.reject(new Error('Invalid AniList ID.'));
       }
       return request(`media:${anilistId}`, 5 * 60 * 1000, async () => {

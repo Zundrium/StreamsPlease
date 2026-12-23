@@ -12,9 +12,10 @@
   import { getRatings } from '$lib/ratings/store.svelte';
   import type { CatalogMedia, LibraryEntry } from '$lib/types';
 
-  let { series, completed, libraryEntries, loadRecommendations, onOpen }: {
+  let { series, completed, recommendations = true, libraryEntries, loadRecommendations, onOpen }: {
     series: RatingSeries;
     completed: boolean;
+    recommendations?: boolean;
     libraryEntries: LibraryEntry[];
     loadRecommendations: (ids: number[]) => Promise<CatalogSearchResponse>;
     onOpen: (media: CatalogMedia, provider?: string) => void;
@@ -53,7 +54,7 @@
       error = errorMessage(reason);
       return;
     }
-    if (!score || !completed) return close();
+    if (!score || !completed || !recommendations) return close();
     saved = true;
     void recommend();
     void tick().then(() => done?.focus({ preventScroll: true }));

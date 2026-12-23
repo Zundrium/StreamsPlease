@@ -59,12 +59,14 @@
     loadIndex,
     loadSchedule,
     loadShow,
+    loadSeriesLinks,
     onPlay,
     onPlayTrailer,
     libraryEntries,
     onToggleLibrary,
     onSetDiscoveryVerdict,
     onToggleWatched,
+    onMarkSeriesWatched,
     onShowLoaded,
     preferredQuality,
     openSlug = '',
@@ -318,6 +320,8 @@
 {#if selectedShow}
   <ShowDetailsPage
     show={selectedShow}
+    {loadSeriesLinks}
+    {libraryEntries}
     fallbackImageUrl={archivePoster(selectedShow, selectedLibraryEntry?.imageUrl).fallbackImageUrl}
     day={selectedDay}
     loadShow={loadSeasonShow}
@@ -328,6 +332,7 @@
     {onToggleLibrary}
     {onSetDiscoveryVerdict}
     {onToggleWatched}
+    {onMarkSeriesWatched}
     {onShowLoaded}
     onOpenRelation={openRelatedShow}
     {preferredQuality}

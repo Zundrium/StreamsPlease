@@ -20,6 +20,7 @@ import type {
   RoomJoinResult,
   RuntimeInfo,
   SeedingOverview,
+  SeriesLinks,
   SubsPleaseScheduleResponse,
   SubsPleaseShowResponse,
   TorrentStats,
@@ -57,6 +58,7 @@ export type BackendCommands = {
   export_mal_ratings: Command<{ ratings: MalRating[] }, boolean>;
   catalog_providers: Command<NoArgs, unknown>;
   catalog_media: Command<{ anilistId: number }, CatalogMedia>;
+  catalog_series_links: Command<{ ids: number[] }, SeriesLinks[]>;
   episode_segments: Command<{ anilistId: number; episode: number; duration: number }, EpisodeSegment[]>;
   nyaa_search: Command<{ query: string }, NyaaRelease[]>;
   nyaa_pack_episodes: Command<{ torrentId: number; infoHash: string }, number[]>;

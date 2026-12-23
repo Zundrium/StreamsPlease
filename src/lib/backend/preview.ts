@@ -1,7 +1,9 @@
 import manifest from '../../../package.json' with { type: 'json' };
+import { seriesLinks, validSeriesIds } from '$lib/catalog/series';
 import { currentSeason } from '$lib/catalog/presentation';
 import { validCatalogRequest, type CatalogProvider, type CatalogRequest } from '$lib/catalog/providers';
 import { PreviewSocial } from '$lib/backend/preview-social';
+import { previewJoJo, previewSeries } from '$lib/backend/preview-series';
 import { previewSynopsis } from '$lib/backend/preview-synopses';
 import { PreviewRoom } from '$lib/backend/preview-room';
 import { normalizeMyAnimeListClientId } from '$lib/settings';
@@ -135,6 +137,8 @@ function previewId(slug: string): number | undefined {
   return index < 0 ? undefined : 900_000 + index;
 }
 
+const series = previewSeries(previewId);
+
 function seasonIndex(season: AnimeSeason, year: number): number {
   return year * 4 + ['WINTER', 'SPRING', 'SUMMER', 'FALL'].indexOf(season);
 }
@@ -229,6 +233,7 @@ function previewSearch(query: string): AniListSearchResult[] {
   const current = currentSeason();
   const candidates = [
     previewNyaaSeries,
+    ...previewJoJo,
     ...previewSeason(current.season, current.year).shows,
     ...mockIndex.shows.map((show) => ({
       id: previewId(show.page)!,
@@ -246,6 +251,7 @@ function previewSearch(query: string): AniListSearchResult[] {
 
 function previewShow(slug: string, anilistId?: number, includeMetadata = true): SubsPleaseShowResponse {
   const id = anilistId ?? previewId(slug);
+  const part = id && includeMetadata ? series.get(id) : undefined;
   const scheduled = scheduleShows.find((show) => show.page === slug);
   const indexed = mockIndex.shows.find((show) => show.page === slug);
   const title = scheduled?.title ?? indexed?.title ?? slug.split('-').join(' ');
@@ -258,16 +264,17 @@ function previewShow(slug: string, anilistId?: number, includeMetadata = true): 
   }));
   const metadata = includeMetadata && !['offline', 'anilist-offline'].includes(catalogPreviewMode() ?? '')
     ? {
-        banner_image_url: undefined,
+        banner_image_url: part?.bannerImage,
+        relations: part?.relations,
         trailer: { id: 'eRsGyueVLvQ', site: 'youtube' },
         genres: previewSynopsis(slug)?.genres ?? ['Anime', 'Adventure'],
-        year: 2026,
-        season: 'SUMMER' as AnimeSeason,
-        start_date: { year: 2026, month: 7, day: 6 },
+        year: part?.seasonYear ?? 2026,
+        season: (part?.startDate?.month === 1 ? 'WINTER' : 'SUMMER') as AnimeSeason,
+        start_date: part?.startDate ?? { year: 2026, month: 7, day: 6 },
         format: 'TV',
-        status: slug === recentFinale ? 'FINISHED' : 'RELEASING',
+        status: part?.status ?? (slug === recentFinale ? 'FINISHED' : 'RELEASING'),
         end_date: slug === recentFinale ? previewEndDate : undefined,
-        episode_count: slug === recentFinale ? 3 : 12,
+        episode_count: part?.episodes ?? (slug === recentFinale ? 3 : 12),
         duration: 24,
         average_score: 78,
         popularity: 24_800,
@@ -295,7 +302,7 @@ function previewShow(slug: string, anilistId?: number, includeMetadata = true): 
     subsplease_id: Math.abs(
       [...slug].reduce((total, character) => (total * 31 + character.charCodeAt(0)) | 0, 17)
     ),
-    image_url: (metadata.metadata_id && previewCover(slug)) || scheduled?.image_url || '',
+    image_url: (metadata.metadata_id && (part?.coverImage?.extraLarge ?? previewCover(slug))) || scheduled?.image_url || '',
     synopsis: previewSynopsis(slug)?.description ??
       'Representative browser-preview episodes use the legal Sintel torrent fixture and do not contact external providers.',
     batch: {},
@@ -596,12 +603,27 @@ const previewHandlers: PreviewHandlers = {
       throw new Error('AniList is unavailable in this preview.');
     }
     if (anilistId === previewNyaaSeries.id) return structuredClone(previewNyaaSeries);
+    const part = series.get(anilistId);
+    if (part) return structuredClone(part);
     const show = mockIndex.shows.find((item) => previewId(item.page) === anilistId);
     if (!show) throw new Error('This series could not be found in the preview.');
     return {
       id: anilistId, idMal: anilistId + 100_000, title: { romaji: show.title }, format: 'TV',
       episodes: show.page === recentFinale ? 3 : 12, status: show.page === recentFinale ? 'FINISHED' : 'RELEASING'
     };
+  },
+  catalog_series_links: ({ ids }) => {
+    if (!validSeriesIds(ids)) throw new Error('Invalid series timeline IDs.');
+    if (['offline', 'anilist-offline', 'series-offline'].includes(catalogPreviewMode() ?? '')) {
+      throw new Error('AniList is unavailable in this preview.');
+    }
+    const selected = new Set(ids);
+    for (const id of ids) {
+      for (const edge of series.get(id)?.relations?.edges ?? []) {
+        if (edge.node) selected.add(edge.node.id);
+      }
+    }
+    return [...selected].flatMap((id) => seriesLinks(id, series.get(id)?.relations?.edges) ?? []);
   },
   subsplease_show: ({ slug, anilistId, includeMetadata }) =>
     previewShow(
@@ -619,7 +641,7 @@ const previewHandlers: PreviewHandlers = {
   export_library_file: () => false,
   import_library_file: () => null,
   rating_mappings: ({ source, ids }) => {
-    const known = [previewNyaaSeries.id, ...mockIndex.shows.map((show) => previewId(show.page)!)];
+    const known = [previewNyaaSeries.id, ...series.keys(), ...mockIndex.shows.map((show) => previewId(show.page)!)];
     return [...new Set(known)].filter((id) => id && ids.includes(source === 'anilist' ? id : id + 100_000))
       .map((anilistId) => ({ anilistId, malId: anilistId + 100_000 }));
   },

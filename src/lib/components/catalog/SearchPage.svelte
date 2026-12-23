@@ -27,8 +27,8 @@
   } from '$lib/types';
 
   let {
-    loadSearch, loadIndex, loadNyaa, providers, loadShow, onPlay, onPlayTrailer, libraryEntries,
-    onToggleLibrary, onSetDiscoveryVerdict, onToggleWatched, onShowLoaded,
+    loadSearch, loadIndex, loadNyaa, providers, loadShow, loadSeriesLinks, onPlay, onPlayTrailer, libraryEntries,
+    onToggleLibrary, onSetDiscoveryVerdict, onToggleWatched, onMarkSeriesWatched, onShowLoaded,
     preferredQuality, openSlug = '', onOpenConsumed = () => undefined
   }: CatalogDetailsActions & {
     loadSearch: (query: string) => Promise<CatalogSearchResponse>;
@@ -168,11 +168,12 @@
 {#if selectedShow}
   <ShowDetailsPage
     show={selectedShow}
+    {loadSeriesLinks} {libraryEntries}
     fallbackImageUrl={search.results.find((anime) => anime.id === selectedShow?.anilist_id)?.coverImage?.large}
     {loadShow} {onPlay} {onPlayTrailer}
     onBack={closeDetails}
     discoveryVerdict={selectedEntry?.discoveryVerdict}
-    {onToggleLibrary} {onSetDiscoveryVerdict} {onToggleWatched} {onShowLoaded}
+    {onToggleLibrary} {onSetDiscoveryVerdict} {onToggleWatched} {onMarkSeriesWatched} {onShowLoaded}
     onOpenRelation={openRelatedShow}
     {preferredQuality}
     libraryEntry={selectedEntry?.following ? selectedEntry : undefined}

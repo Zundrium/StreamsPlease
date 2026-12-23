@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createTorrentProviders, catalogPage, catalogPageId, mergeEpisodes } from '../src/lib/torrent/providers.ts';
-import { entryFromShow } from '../src/lib/library.ts';
+import { entryFromShow, librarySection, markSeriesWatched, syncLibraryShow } from '../src/lib/library.ts';
 import type { CatalogMedia, LibraryEntry, NyaaRelease, SubsPleaseRelease, TorrentProviderId } from '../src/lib/types.ts';
 
 const media: CatalogMedia = {
@@ -49,6 +49,17 @@ test('episode priority follows preferences, preserves previous labels and skips 
   assert.equal(mergeEpisodes(['subsplease'], sources)['2'], undefined);
   assert.deepEqual(mergeEpisodes([], sources), {});
   assert.equal(sources.subsplease[0].episode, '1');
+});
+
+test('a provider refresh preserves manual completion when padded release labels become available', async () => {
+  const entries = markSeriesWatched([], { ...archive, status: 'FINISHED', episode: {} }, schedule);
+  const { providers } = fixture(['subsplease'], entries);
+  const refreshed = await providers.refreshLibraryShow(entries[0], 'UTC');
+  assert.ok(refreshed);
+  const [entry] = syncLibraryShow(entries, refreshed, schedule);
+  assert.deepEqual(entry.availableEpisodes, ['1', '2']);
+  assert.deepEqual(entry.watchedEpisodes, ['1', '2', '3']);
+  assert.equal(librarySection(entry), 'completed');
 });
 
 test('sequential show lookup only fills missing episodes and lets the user reverse the order', async () => {

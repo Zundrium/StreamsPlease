@@ -36,6 +36,7 @@
   import { androidPlayer } from '$lib/player/android';
   import { posterUrl } from '$lib/catalog';
   import { createCatalogClient } from '$lib/catalog/client';
+  import type { MarkSeriesWatched } from '$lib/catalog/contracts';
   import { errorMessage } from '$lib/errors';
   import {
     WATCHED_PROGRESS_RATIO,
@@ -1512,6 +1513,13 @@
     ratings.offer(completedRatingSeries(library.toggleEpisodeWatched(slug, episode)));
   }
 
+  const markSeriesWatched: MarkSeriesWatched = (details, show, day) => {
+    const completed = library.markSeriesWatched(details, show, day);
+    if (!completed) return;
+    if (playingLibraryEntry?.slug === completed.slug) watchedPlayback = undefined;
+    ratings.offer(completedRatingSeries(completed), { recommendations: false });
+  };
+
   function setEpisodeProgress(slug: string, count: number): void {
     if (playingLibraryEntry?.slug === slug) watchedPlayback = undefined;
     ratings.offer(completedRatingSeries(library.setEpisodeProgress(slug, count)));
@@ -1684,6 +1692,7 @@
   {#if activeView === 'library'}
     <LibraryPage
       entries={libraryEntries}
+      loadSeriesLinks={catalogClient.loadSeriesLinks}
       loadSeason={loadAniListSeason}
       onSeasonLoaded={library.syncSeason}
       loadIndex={releases.loadIndex}
@@ -1696,6 +1705,7 @@
       onToggleLibrary={toggleLibraryShow}
       onSetDiscoveryVerdict={setDiscoveryVerdict}
       onToggleWatched={toggleEpisodeWatched}
+      onMarkSeriesWatched={markSeriesWatched}
       onSetProgress={setEpisodeProgress}
       onShowLoaded={syncLibraryShow}
       {preferredQuality}
@@ -1705,6 +1715,7 @@
   {:else if activeView === 'search'}
     <SearchPage
       loadSearch={releases.loadSearch}
+      loadSeriesLinks={catalogClient.loadSeriesLinks}
       loadIndex={releases.loadIndex}
       loadNyaa={releases.loadNyaa}
       providers={enabledProviders}
@@ -1715,6 +1726,7 @@
       onToggleLibrary={toggleLibraryShow}
       onSetDiscoveryVerdict={setDiscoveryVerdict}
       onToggleWatched={toggleEpisodeWatched}
+      onMarkSeriesWatched={markSeriesWatched}
       onShowLoaded={syncLibraryShow}
       {preferredQuality}
       openSlug={requestedShowSlug}
@@ -1737,6 +1749,7 @@
   {:else if activeView === 'subsplease'}
     <SubsPleasePage
       {archiveEnabled}
+      loadSeriesLinks={catalogClient.loadSeriesLinks}
       loadSeason={loadAniListSeason}
       loadIndex={releases.loadIndex}
       loadSchedule={releases.loadSchedule}
@@ -1747,6 +1760,7 @@
       onToggleLibrary={toggleLibraryShow}
       onSetDiscoveryVerdict={setDiscoveryVerdict}
       onToggleWatched={toggleEpisodeWatched}
+      onMarkSeriesWatched={markSeriesWatched}
       onShowLoaded={syncLibraryShow}
       {preferredQuality}
       openSlug={requestedShowSlug}
