@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import {
     CalendarClock, ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, Film, Star, X
   } from '@lucide/svelte';
@@ -49,6 +49,8 @@
   const earlier = $derived(left > 1);
   const later = $derived(left + width < trackWidth - 1);
   const index = $derived(parts.findIndex((part) => part.id === currentId));
+  const initialIndex = untrack(() => index);
+  const rowOffset = $derived(parts.length && navigation.isLoading(parts[0].id) ? initialIndex - index : 0);
   const library = $derived(new Map(entries.map((entry) => [entry.anilistId, entry])));
 
   onMount(() => {
@@ -153,7 +155,7 @@
       <div class="flex items-center gap-2 sm:gap-3">
         <h2 id="timeline-title" class="text-base font-semibold tracking-tight sm:text-xl">Series timeline</h2>
         {#if loadState === 'loading'}
-          <Spinner class="size-3.5" aria-label="Finding related titles" />
+          <Spinner class="size-3.5 motion-reduce:animate-none" aria-label="Finding related titles" />
         {:else if loadState === 'complete'}
           <span class="text-xs whitespace-nowrap text-white/70 tabular-nums sm:text-sm">{index + 1} of {parts.length}</span>
         {/if}
@@ -196,9 +198,11 @@
         left = event.currentTarget.scrollLeft;
         if (Math.abs(left - centeredAt) > 1) browsingWidth = width;
       }}>
-      <ol class="track" bind:offsetWidth={trackWidth}>
+      <ol class="track" aria-busy={loadState === 'loading'} bind:offsetWidth={trackWidth}>
         {#each parts as part, position (part.id)}
           {@const current = part.id === currentId}
+          {@const loading = navigation.isLoading(part.id)}
+          {@const busy = loading || opening === part.id}
           {@const title = decodeEntities(preferredTitle(part))}
           {@const entry = library.get(part.id) ?? (current && !currentEntry?.anilistId ? currentEntry : undefined)}
           {@const poster = posterSources(part.coverImage?.large, part.coverImage?.extraLarge, entry?.imageUrl)}
@@ -208,8 +212,9 @@
           {@const date = seriesDate(part)}
           {@const canMark = current ? canMarkCurrent : !completed &&
             canMarkSeriesWatched(part.status ?? entry?.status, part.episodes ?? entry?.episodeCount, entry?.availableEpisodes.length)}
-          <li class:below={position % 2 === 1} class:current>
+          <li class:below={(position + rowOffset) % 2 !== 0} class:current>
             <button type="button" class="open-title"
+              aria-busy={busy}
               aria-current={current ? 'page' : undefined} aria-disabled={current || !!opening}
               aria-label={`${current ? 'Selected' : 'Open'} ${title}, ${upcoming ? 'Upcoming ' : ''}${date}, ${progress.status}${completed && progress.score ? `, your rating ${progress.score} out of 10` : ''}`}
               {title} onclick={(event) => { if (!dragged || !event.detail) void open(part); }}
@@ -221,35 +226,45 @@
                 </span>
                 <span class="cover poster-art media-placeholder shadow-xl shadow-black/40">
                   {#if poster.imageUrl}
-                    <RevealImage class="peer" src={poster.imageUrl} fallbackSrc={poster.fallbackImageUrl} loading="lazy" draggable={false} />
+                    <RevealImage class="peer" src={poster.imageUrl} fallbackSrc={poster.fallbackImageUrl}
+                      reveal={!loading} loading="lazy" draggable={false} />
                   {/if}
-                  <span class="absolute inset-0 grid place-items-center peer-data-[image-state=ready]:hidden">
-                    <Film class="size-6 text-white/40" />
-                  </span>
-                  <span class="status" class:raised={canMark} class:started={progress.status !== 'Not started'}>
-                    {progress.status}
-                    {#if completed && progress.score}
-                      <span class="inline-flex items-center gap-1 font-semibold tabular-nums">
-                        <Star class="size-3 fill-chart-3 text-chart-3" />{progress.score}/10
-                      </span>
-                    {/if}
-                  </span>
                   {#if opening === part.id}
-                    <span class="absolute inset-0 grid place-items-center bg-black/50"><Spinner aria-label="Opening" /></span>
-                  {:else if loadState === 'complete'}
-                    <span class="label">
-                      {#if !position}Start here
-                      {:else}{String(position + 1).padStart(2, '0')}{#if part.format} · {metadataLabel(part.format)}{/if}
+                    <span class="absolute inset-0 grid place-items-center bg-black/50">
+                      <Spinner class="size-6 motion-reduce:animate-none" aria-label="Opening" />
+                    </span>
+                  {:else}
+                    <span aria-hidden="true" class="absolute inset-0 place-items-center bg-white/5 {loading ? 'grid' : 'hidden peer-data-[image-state=loading]:grid'}">
+                      <Spinner class="size-6 border-white/20 border-t-white motion-reduce:animate-none" />
+                    </span>
+                  {/if}
+                  {#if !busy}
+                    <span class="absolute inset-0 place-items-center {poster.imageUrl ? 'hidden peer-data-[image-state=error]:grid' : 'grid'}">
+                      <Film class="size-6 text-white/40" />
+                    </span>
+                    <span class="status" class:raised={canMark} class:started={progress.status !== 'Not started'}>
+                      {progress.status}
+                      {#if completed && progress.score}
+                        <span class="inline-flex items-center gap-1 font-semibold tabular-nums">
+                          <Star class="size-3 fill-chart-3 text-chart-3" />{progress.score}/10
+                        </span>
                       {/if}
                     </span>
+                    {#if loadState === 'complete'}
+                      <span class="label text-reveal">
+                        {#if !position}Start here
+                        {:else}{String(position + 1).padStart(2, '0')}{#if part.format} · {metadataLabel(part.format)}{/if}
+                        {/if}
+                      </span>
+                    {/if}
                   {/if}
                 </span>
               </span>
               <span class="stem"></span>
               <span class="date">{#if upcoming}<CalendarClock class="size-3.5" />{/if}{date}</span>
             </button>
-            {#if canMark}
-              <button type="button" class="mark" aria-label={`Mark as watched, ${title}`}
+            {#if canMark && !busy}
+              <button type="button" class="mark text-reveal" aria-label={`Mark as watched, ${title}`}
                 onfocus={(event) => showFocused(event.currentTarget)}
                 onclick={(event) => markWatched(event, part)}>Mark as watched</button>
             {/if}

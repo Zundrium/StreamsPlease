@@ -228,6 +228,29 @@ test('requested links survive cache eviction and an omitted refresh does not res
   await assert.rejects(client.loadSeriesLinks([2]), /Invalid series/);
 });
 
+test('only installments in the current request show a loading placeholder', async () => {
+  const first = Promise.withResolvers<SeriesLinks[]>();
+  const next = Promise.withResolvers<SeriesLinks[]>();
+  const secondRequest = Promise.withResolvers<void>();
+  const navigation = createSeriesNavigation((ids) => {
+    if (ids.includes(1)) return first.promise;
+    secondRequest.resolve();
+    return next.promise;
+  });
+  const pending = () => navigation.parts.filter((part) => navigation.isLoading(part.id)).map((part) => part.id);
+  const loading = navigation.select({ ...details, relations: start.links }, show);
+  assert.deepEqual(pending(), [1, 3]);
+  first.resolve([sequence(1, undefined, 2), sequence(3, 2, 4)]);
+  await secondRequest.promise;
+  assert.deepEqual(pending(), [4]);
+  next.resolve([sequence(4, 3)]);
+  await loading;
+  assert.equal(navigation.status, 'complete');
+  assert.deepEqual(pending(), []);
+  await navigation.select({ ...details, relations: start.links }, show);
+  assert.deepEqual(pending(), []);
+});
+
 test('switching installments reuses the order and fills in release details, even after a partial response', async () => {
   let calls = 0;
   const navigation = createSeriesNavigation(async () => {
@@ -237,7 +260,11 @@ test('switching installments reuses the order and fills in release details, even
   await navigation.select({ ...details, relations: start.links }, show);
   assert.equal(navigation.status, 'partial');
   assert.deepEqual(navigation.parts.map((part) => part.id), [1, 2, 3]);
-  await navigation.retry();
+  assert.equal(navigation.isLoading(1), false);
+  const retry = navigation.retry();
+  assert.equal(navigation.isLoading(1), true);
+  await retry;
+  assert.equal(navigation.isLoading(1), false);
   assert.equal(navigation.status, 'complete');
   const selected = { ...show, anilist_id: 3 };
   const future = { ...details, metadata_id: 3, status: 'NOT_YET_RELEASED', start_date: { year: 2027, month: 1 } };
@@ -261,6 +288,7 @@ test('late results cannot replace a standalone page or continue after disposal',
     const loading = navigation.select({ ...details, relations: start.links }, show);
     if (dispose) navigation.dispose();
     else await navigation.select({ ...details, relations: { edges: [] } }, show);
+    assert.equal(navigation.isLoading(1), false);
     pending.resolve([sequence(1), sequence(3, 2, 4)]);
     await loading;
     assert.deepEqual(navigation.parts.map((part) => part.id), dispose ? [1, 2, 3] : []);
@@ -271,15 +299,21 @@ test('late results cannot replace a standalone page or continue after disposal',
 test('reopening a dismissed overlay resumes expansion and ignores the earlier response', async () => {
   let calls = 0;
   const first = Promise.withResolvers<SeriesLinks[]>();
-  const navigation = createSeriesNavigation(async () => ++calls === 1
-    ? first.promise : [sequence(1, undefined, 2), sequence(3, 2)]);
+  const second = Promise.withResolvers<SeriesLinks[]>();
+  const navigation = createSeriesNavigation(() => ++calls === 1 ? first.promise : second.promise);
   const current = { ...details, relations: start.links };
   const dismissed = navigation.select(current, show);
   navigation.dispose();
-  await navigation.select(current, show);
-  assert.equal(navigation.status, 'complete');
+  await navigation.select(details, show);
+  assert.equal(navigation.status, 'partial');
+  const reopened = navigation.select(current, show);
   first.resolve([sequence(1), sequence(3, 2, 4)]);
   await dismissed;
+  assert.equal(navigation.isLoading(1), true);
+  second.resolve([sequence(1, undefined, 2), sequence(3, 2)]);
+  await reopened;
+  assert.equal(navigation.isLoading(1), false);
+  assert.equal(navigation.status, 'complete');
   assert.equal(calls, 2);
   assert.deepEqual(navigation.parts.map((part) => part.id), [1, 2, 3]);
 });
