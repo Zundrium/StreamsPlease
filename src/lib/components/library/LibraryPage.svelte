@@ -133,6 +133,7 @@
     (entry.status === undefined || entry.status === 'RELEASING')));
   const scheduledPages = $derived(new Set(Object.values(schedule?.schedule ?? {})
     .flatMap((shows) => Array.isArray(shows) ? shows.map((show) => show?.page) : [])));
+  const requestedEntry = $derived(openSlug ? entries.find((item) => item.slug === openSlug) : undefined);
   const now = $derived(airingNow());
   let backlogShows = $derived.by(() =>
     entries
@@ -215,11 +216,8 @@
   });
 
   $effect(() => {
-    const slug = openSlug;
-    if (!slug) return;
-    const entry = entries.find((item) => item.slug === slug);
-    if (!entry) return;
-    openEntry(entry);
+    if (!requestedEntry) return;
+    openEntry(requestedEntry);
     onOpenConsumed();
   });
 
@@ -476,7 +474,7 @@
       {preferredQuality}
     />
     {/key}
-  {:else}
+  {:else if !requestedEntry}
     <section class="h-full min-h-0 overflow-y-auto" aria-label="My library">
       <ContextToolbar class="grid grid-cols-2 gap-4 sm:gap-8">
         <div class="min-w-0 w-full max-w-sm">

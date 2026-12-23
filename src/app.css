@@ -244,6 +244,7 @@ select {
 
 @utility section-page {
 	container-type: inline-size;
+	overflow-x: hidden;
 
 	& [data-slot='section-header'] {
 		margin-inline: calc(50% - 50cqw);
