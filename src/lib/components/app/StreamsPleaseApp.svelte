@@ -96,7 +96,6 @@
   import { isSupportedTrailerUrl } from '$lib/trailers';
   import AccountSettingsPage from '$lib/components/settings/AccountSettingsPage.svelte';
   import DiscoveryPage from '$lib/components/catalog/DiscoveryPage.svelte';
-  import CatalogNotice from '$lib/components/catalog/CatalogNotice.svelte';
   import LibraryPage from '$lib/components/library/LibraryPage.svelte';
   import NextEpisodePrompt from '$lib/components/player/NextEpisodePrompt.svelte';
   import PlayerTransport from '$lib/components/player/PlayerTransport.svelte';
@@ -1538,6 +1537,8 @@
   {#if activeView === 'library'}
     <LibraryPage
       entries={libraryEntries}
+      loadSeason={loadAniListSeason}
+      onSeasonLoaded={library.syncSeason}
       loadIndex={releases.loadIndex}
       loadSchedule={releases.loadSchedule}
       loadShow={releases.loadShow}
@@ -1586,12 +1587,9 @@
       onPlayTrailer={playTrailer}
       onCloseTrailer={closeTrailer}
     />
-  {:else if activeView === 'subsplease' && !archiveEnabled}
-    <CatalogNotice centered title="SubsPlease is turned off"
-      description="Enable SubsPlease in Account settings to browse its archive and weekly schedule."
-      actionLabel="Search all series" onAction={() => void changeActiveView('search')} />
   {:else if activeView === 'subsplease'}
     <SubsPleasePage
+      {archiveEnabled}
       loadSeason={loadAniListSeason}
       loadIndex={releases.loadIndex}
       loadSchedule={releases.loadSchedule}

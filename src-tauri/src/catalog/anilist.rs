@@ -270,6 +270,7 @@ fn search_request(query: &str) -> (&'static str, Value) {
                         coverImage { extraLarge large color }
                         season
                         seasonYear
+                        endDate { year month day }
                         format
                         status
                         episodes

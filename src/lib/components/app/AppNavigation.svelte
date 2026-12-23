@@ -22,7 +22,7 @@
     { id: 'library', label: 'Library', icon: BookOpen },
     { id: 'search', label: 'Search', icon: Search },
     { id: 'discovery', label: 'Discovery', icon: Sparkles },
-    { id: 'subsplease', label: 'SubsPlease', icon: CalendarDays }
+    { id: 'subsplease', label: 'AniList', icon: CalendarDays }
   ] as const;
 </script>
 

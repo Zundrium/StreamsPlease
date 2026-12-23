@@ -139,6 +139,12 @@ function normalizeTitle(value: string): string {
   return value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
+const recentFinale = 'sora-wa-akai-kawa-no-hotori';
+const finaleDate = new Date(Date.now() - 2 * 86_400_000);
+const previewEndDate = {
+  year: finaleDate.getFullYear(), month: finaleDate.getMonth() + 1, day: finaleDate.getDate()
+};
+
 function previewSeason(season: AnimeSeason, year: number): AniListSeasonResponse {
   const current = currentSeason();
   const offset = seasonIndex(season, year) - seasonIndex(current.season, current.year);
@@ -148,7 +154,7 @@ function previewSeason(season: AnimeSeason, year: number): AniListSeasonResponse
     offset === 0
       ? scheduleShows
       : scheduleShows.filter((_, index) => index % 2 === (offset === -1 ? 0 : 1));
-  return {
+  const result: AniListSeasonResponse = {
     season,
     year,
     shows: selection.map((show, index) => ({
@@ -162,12 +168,15 @@ function previewSeason(season: AnimeSeason, year: number): AniListSeasonResponse
       season,
       seasonYear: year,
       format: 'TV',
-      status: offset === 1 ? 'NOT_YET_RELEASED' : offset === -1 ? 'FINISHED' : 'RELEASING',
-      episodes: 12,
+      status: offset === 1 ? 'NOT_YET_RELEASED' : offset === -1 || show.page === recentFinale ? 'FINISHED' : 'RELEASING',
+      endDate: !offset && show.page === recentFinale ? previewEndDate : undefined,
+      episodes: show.page === recentFinale ? 3 : 12,
       averageScore: 60 + ((index * 7) % 31),
       popularity: 1_000 - index
     }))
   };
+  if (!offset) result.shows.push({ ...previewNyaaSeries, season, seasonYear: year });
+  return result;
 }
 
 function previewRecommendations(ids: number[]): AniListSearchResult[] {
@@ -251,8 +260,9 @@ function previewShow(slug: string, anilistId?: number, includeMetadata = true): 
         season: 'SUMMER' as AnimeSeason,
         start_date: { year: 2026, month: 7, day: 6 },
         format: 'TV',
-        status: 'RELEASING',
-        episode_count: 12,
+        status: slug === recentFinale ? 'FINISHED' : 'RELEASING',
+        end_date: slug === recentFinale ? previewEndDate : undefined,
+        episode_count: slug === recentFinale ? 3 : 12,
         duration: 24,
         average_score: 78,
         popularity: 24_800,
@@ -499,7 +509,10 @@ const previewHandlers: PreviewHandlers = {
     return previewSeedingOverview();
   },
   subsplease_schedule: ({ timezone }) => ({ tz: String(timezone ?? 'Europe/Amsterdam'), schedule }),
-  subsplease_index: () => mockIndex,
+  subsplease_index: () => {
+    if (catalogPreviewMode() === 'subsplease-offline') throw new Error('SubsPlease is unavailable in this preview.');
+    return mockIndex;
+  },
   nyaa_search: ({ query }) => previewNyaa(query),
   nyaa_pack_episodes: ({ torrentId, infoHash }) => {
     if (!(torrentId === previewPackId && infoHash === previewPackHash)

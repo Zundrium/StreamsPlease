@@ -32,7 +32,7 @@ The room endpoint is the only listener reachable from another machine. It serves
 ## Source organization
 
 - `src/lib/components/app/`: app orchestration (wiring the player, torrent, and library modules to the UI), navigation, window controls, and updates.
-- `src/lib/components/catalog/`: Search, Discovery, SubsPlease, show details, and shared catalog components.
+- `src/lib/components/catalog/`: Search, Discovery, season browsing, the SubsPlease archive, show details, and shared catalog components.
 - `src/lib/components/{library,player,settings,shared}/`: feature UI and reusable presentation.
 - `src/lib/components/ui/`: locally owned Lily primitives.
 - `src/lib/catalog/`: typed request client, validated storage, title matching, presentation helpers, and cancellable page state.
@@ -77,8 +77,10 @@ The native `nyaa_search` command queries the fixed HTTPS RSS endpoint in anime c
 `1_2`. It validates the XML and v1 info hashes and extracts a numeric ID only from canonical
 Nyaa.si download links. RSS requests are paced and cached for five minutes. A full RSS page
 can trigger more specific searches for a batch, a season number or a complete release.
-No Nyaa.si WebView permissions are required. The background Library refresh uses only known
-SubsPlease pages and avoids replacing complementary episode lists.
+No Nyaa.si WebView permissions are required. The background Library refresh checks known
+SubsPlease pages for episodes and preserves complementary episode lists. It also checks the
+current season catalog for airing status and finale dates, including the previous season
+during the first week of a new season. Matching happens locally by AniList ID.
 
 On a series page, `nyaa_pack_episodes` can inspect up to three candidate packs to fill gaps.
 The backend fetches a size-limited torrent file over HTTPS without redirects, checks the

@@ -246,7 +246,7 @@
           <div class="poster-grid mt-5 xl:grid-cols-6">
             {#each search.archiveResults as provider (provider.page)}
               {@const saved = savedEntry(undefined, provider.page)}
-              <AnimePosterCard title={provider.title} slug={provider.page} anilistId={saved?.anilistId} imageUrl={posterUrl(saved?.imageUrl ?? '')}
+              <AnimePosterCard subsplease title={provider.title} slug={provider.page} anilistId={saved?.anilistId} imageUrl={posterUrl(saved?.imageUrl ?? '')}
                 verdict={saved?.discoveryVerdict} notice="Identity unverified" onOpen={() => openProvider(provider)} />
             {/each}
           </div>

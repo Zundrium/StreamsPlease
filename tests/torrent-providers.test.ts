@@ -148,6 +148,19 @@ test('opening the library never submits a list of saved series to Nyaa or discar
   assert.deepEqual(calls, ['subsplease/example']);
 });
 
+test('a season listing can supply details and episode aliases even when the archive and AniList details are offline', async () => {
+  const { sources, providers } = fixture();
+  sources.loadIndex = async () => { throw new Error('Archive offline'); };
+  sources.loadMedia = async () => { throw new Error('AniList offline'); };
+  sources.loadNyaa = async (term) => term === 'Rei' ? [{ ...item('02'), title: 'Rei - 02 [720p]' }] : [];
+  const page = catalogPage(media.id);
+  const show = await providers.loadShow(page, 'UTC', media.id, true, { media, source: 'Jikan' });
+  assert.equal(show.metadata_source, 'Jikan');
+  assert.equal(show.episode[2].provider, 'nyaa');
+  assert.equal(show.slug, page);
+  await assert.rejects(providers.loadShow(page, 'UTC', media.id, true, { media: { ...media, id: 999 } }), /AniList offline/);
+});
+
 test('a full RSS page with gaps prompts a batch lookup for finished seasons and preserves partial results on failure', async () => {
   const { calls, sources, providers } = fixture(['nyaa']);
   const full = Array.from({ length: 75 }, () => item('03'));

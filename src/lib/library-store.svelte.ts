@@ -7,6 +7,7 @@ import {
   setEpisodeProgress,
   setEpisodeWatched,
   setResumePoint,
+  syncLibrarySeason,
   syncLibraryShow,
   toggleEpisodeWatched,
   toggleLibraryShow,
@@ -14,6 +15,7 @@ import {
 } from '$lib/library';
 import { hydrateLibraryBackups, type LibraryHydrationDeps } from '$lib/library-import';
 import type {
+  AniListSeasonShow,
   DayName,
   DiscoveryVerdict,
   LibraryBackupEntry,
@@ -42,6 +44,10 @@ export class LibraryStore {
 
   syncShow = (details: SubsPleaseShowResponse, show: SubsPleaseScheduleShow, day?: DayName): void => {
     this.commit(syncLibraryShow(this.entries, details, show, day));
+  };
+
+  syncSeason = (shows: AniListSeasonShow[]): void => {
+    this.commit(syncLibrarySeason(this.entries, shows));
   };
 
   followShared = (

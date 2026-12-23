@@ -1,9 +1,26 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { airingCountdown, nextAiringTime } from '../src/lib/catalog/airing.ts';
+import { airingBadge, airingCountdown, airingDateTimestamp, nextAiringTime } from '../src/lib/catalog/airing.ts';
 
 const friday = { day: 'Friday', time: '17:00' } as const;
 const now = new Date(2026, 11, 25, 16, 59, 30).getTime();
+
+test('airing badges use seven days from a real calendar date and ignore planned or incomplete dates', () => {
+  const end = airingDateTimestamp({ year: 2026, month: 12, day: 25 })!;
+  assert.equal(end * 1000, new Date(2026, 11, 25).getTime());
+  assert.equal(airingBadge('RELEASING', end, now), 'Airing');
+  assert.equal(airingBadge('FINISHED', end, end * 1000 - 1), undefined);
+  assert.equal(airingBadge('FINISHED', end, end * 1000), 'Just finished airing');
+  assert.equal(airingBadge('FINISHED', end, end * 1000 + 604_799_999), 'Just finished airing');
+  assert.equal(airingBadge('FINISHED', end, end * 1000 + 604_800_000), undefined);
+  for (const status of [undefined, 'HIATUS', 'NOT_YET_RELEASED', 'CANCELLED']) {
+    assert.equal(airingBadge(status, end, now), undefined);
+  }
+  for (const value of [undefined, {}, { year: 2026, month: 12 }, { year: 2026, month: 2, day: 29 },
+    { year: 2026, month: 13, day: 1 }, { year: 2026, month: 10, day: 1.5 }]) {
+    assert.equal(airingDateTimestamp(value), undefined);
+  }
+});
 
 test('only active releases can use the next episode or weekly slot', () => {
   const airingAt = now / 1000 + 90;

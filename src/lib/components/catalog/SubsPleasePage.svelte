@@ -8,6 +8,8 @@
     InputGroupInput
   } from '$lib/components/ui/input-group';
   import AnimePosterCard from '$lib/components/catalog/AnimePosterCard.svelte';
+  import { airingNow } from '$lib/components/catalog/AiringBar.svelte';
+  import { airingBadge, airingDateTimestamp } from '$lib/catalog/airing';
   import CatalogLoading from '$lib/components/catalog/CatalogLoading.svelte';
   import CatalogNotice from '$lib/components/catalog/CatalogNotice.svelte';
   import SeasonNavigator from '$lib/components/catalog/SeasonNavigator.svelte';
@@ -27,7 +29,7 @@
   } from '$lib/catalog';
   import {
     createSeasonCatalog,
-    type SeasonCatalogMatch
+    type SeasonTitle
   } from '$lib/catalog/season.svelte';
   import { scheduledProvider as scheduledProviderIn } from '$lib/catalog/media';
   import { catalogPage } from '$lib/torrent/providers';
@@ -51,6 +53,7 @@
   type CatalogMode = 'season' | 'archive';
 
   let {
+    archiveEnabled,
     loadSeason,
     loadIndex,
     loadSchedule,
@@ -66,6 +69,7 @@
     openSlug = '',
     onOpenConsumed = () => undefined
   }: CatalogDetailsActions & {
+    archiveEnabled: boolean;
     loadSeason: (season: AnimeSeason, year: number) => Promise<AniListSeasonResponse>;
     loadIndex: () => Promise<SubsPleaseIndexResponse>;
     loadSchedule: (timezone: string) => Promise<SubsPleaseScheduleResponse>;
@@ -94,16 +98,17 @@
   let selectedIsCurrentSeason = $derived(
     seasonCatalog.season === initialSeason.season && seasonCatalog.year === initialSeason.year
   );
-  let availableShows = $derived(byRating(seasonCatalog.seasonMatches));
+  const now = $derived(airingNow());
+  let availableShows = $derived(byRating(seasonCatalog.seasonTitles));
   let topShows = $derived(
-    topRanked(seasonCatalog.seasonMatches.filter(({ anime }) => !hasSeriesPrequel(anime)))
+    topRanked(seasonCatalog.seasonTitles.filter(({ anime }) => !hasSeriesPrequel(anime)))
   );
   let filteredShows = $derived.by(() => {
     const term = normalizeCatalogTitle(query);
     if (!term) return availableShows;
-    return availableShows.filter(({ anime, provider }) =>
+    return availableShows.filter(({ anime, match }) =>
       [
-        provider.title,
+        match?.provider.title,
         anime.title.userPreferred,
         anime.title.english,
         anime.title.romaji,
@@ -195,9 +200,9 @@
     seasonCatalog.moveSeason(amount);
   }
 
-  function matchPoster(show: SeasonCatalogMatch) {
+  function matchPoster(show: SeasonTitle) {
     const cover = show.anime.coverImage;
-    return posterSources(cover?.extraLarge, cover?.large, show.schedule?.image_url);
+    return posterSources(cover?.extraLarge, cover?.large, show.match?.schedule?.image_url);
   }
 
   function archivePoster(show: SubsPleaseIndexShow, savedImage?: string) {
@@ -205,21 +210,25 @@
     return posterSources(cover?.extraLarge, cover?.large, savedImage, scheduledProvider(show.page)?.show.image_url);
   }
 
-  function openAvailableShow(item: SeasonCatalogMatch): void {
+  function loadSeasonShow(slug: string, timezone: string, id?: number) {
+    const catalog = seasonCatalog.catalog;
+    const media = catalog?.shows.find((anime) => anime.id === id);
+    return loadShow(slug, timezone, id, true, media ? { media, source: catalog?.provenance?.label } : undefined);
+  }
+
+  function openSeasonShow(item: SeasonTitle): void {
     navigationGeneration += 1;
-    if (item.confidence >= CONFIRMED_MATCH_CONFIDENCE) {
-      saveProviderMapping(item.anime.id, item.provider.page);
-    }
+    if (item.match) saveProviderMapping(item.anime.id, item.page);
     requestedShowError = '';
     detailHistory = [];
-    selectedDay = item.day;
+    selectedDay = item.match?.day;
     selectedShow = {
       title: preferredTitle(item.anime),
-      page: item.provider.page,
+      page: item.page,
       image_url: matchPoster(item).imageUrl,
-      time: item.schedule?.time ?? '',
+      time: item.match?.schedule?.time ?? '',
       anilist_id: item.anime.id,
-      subsplease_id: item.schedule?.subsplease_id
+      subsplease_id: item.match?.schedule?.subsplease_id
     };
   }
 
@@ -275,19 +284,21 @@
   }
 </script>
 
-{#snippet seasonCard(item: SeasonCatalogMatch, rank?: number)}
+{#snippet seasonCard(item: SeasonTitle, rank?: number)}
   {@const entry = libraryEntries.find((candidate) =>
-    libraryEntryMatches(candidate, item.anime.id, item.provider.page)
+    libraryEntryMatches(candidate, item.anime.id, item.page)
   )}
   <AnimePosterCard
     title={preferredTitle(item.anime)}
-    slug={item.provider.page}
+    slug={item.page}
     anilistId={item.anime.id}
     {...matchPoster(item)}
     verdict={entry?.discoveryVerdict}
+    airing={airingBadge(item.anime.status, airingDateTimestamp(item.anime.endDate), now)}
+    subsplease={Boolean(item.match)}
     {rank}
     score={item.anime.averageScore}
-    onOpen={() => openAvailableShow(item)}
+    onOpen={() => openSeasonShow(item)}
   />
 {/snippet}
 
@@ -296,7 +307,7 @@
     show={selectedShow}
     fallbackImageUrl={archivePoster(selectedShow, selectedLibraryEntry?.imageUrl).fallbackImageUrl}
     day={selectedDay}
-    {loadShow}
+    loadShow={loadSeasonShow}
     {onPlay}
     {onPlayTrailer}
     onBack={closeDetails}
@@ -332,7 +343,7 @@
             season={seasonCatalog.season}
             year={seasonCatalog.year}
             current={selectedIsCurrentSeason}
-            ariaLabel="SubsPlease season"
+            ariaLabel="AniList season"
             onPrevious={() => moveSeason(-1)}
             onNext={() => moveSeason(1)}
           />
@@ -437,6 +448,8 @@
                   anilistId={entry?.anilistId}
                   {...archivePoster(provider, entry?.imageUrl)}
                   verdict={entry?.discoveryVerdict}
+                  subsplease
+                  airing={airingBadge(entry?.status, entry?.finishedAt, now)}
                   score={entry?.averageScore}
                   onOpen={() => openArchiveShow(provider)}
                 />
@@ -459,10 +472,13 @@
         {/if}
       {:else}
         <p class="flex flex-wrap items-center gap-2 text-xs text-(--text)/42" role="status">
-          {#if seasonCatalog.catalogLoading || seasonCatalog.providerLoading}
-            Loading confirmed season matches…
-          {:else}
-            <span>{filteredShows.length} confirmed of {seasonCatalog.catalog?.shows.length ?? 0} season titles</span>
+          {#if seasonCatalog.catalogLoading}
+            Loading season catalog…
+          {:else if seasonCatalog.catalog}
+            <span>{filteredShows.length} {filteredShows.length === 1 ? 'title' : 'titles'} · {seasonCatalog.catalog.provenance?.label ?? 'AniList'}</span>
+            {#if archiveEnabled && seasonCatalog.providerLoading}
+              <span>Checking SubsPlease…</span>
+            {/if}
             <CatalogStatusBadge provenance={seasonCatalog.catalog?.provenance} warning={seasonCatalog.catalog?.cacheWarning} />
           {/if}
         </p>
@@ -485,7 +501,7 @@
             title="Season catalog unavailable"
             description={seasonCatalog.catalogError}
             actionLabel="Retry catalog"
-            secondaryActionLabel="Browse the archive"
+            secondaryActionLabel={archiveEnabled ? 'Browse the archive' : ''}
             onAction={() => void seasonCatalog.refreshSeason()}
             onSecondaryAction={() => selectMode('archive')}
           />
@@ -499,28 +515,14 @@
               onAction={() => void seasonCatalog.refreshProvider()}
             />
           {/if}
-        {:else if seasonCatalog.providerError && !seasonCatalog.providerIndex}
-          <CatalogNotice
-            kind="error"
-            class="mt-8"
-            title="SubsPlease archive unavailable"
-            description={seasonCatalog.providerError}
-            actionLabel="Retry archive"
-            onAction={() => void seasonCatalog.refreshProvider()}
-          />
-        {:else if seasonCatalog.catalogLoading ||
-          (seasonCatalog.providerLoading && !seasonCatalog.providerIndex)}
-          <CatalogLoading
-            label={seasonCatalog.catalogLoading
-              ? 'Loading season catalog'
-              : 'Loading SubsPlease availability'}
-          />
+        {:else if seasonCatalog.catalogLoading}
+          <CatalogLoading label="Loading season catalog" />
         {:else}
           {#if seasonCatalog.providerError}
             <CatalogNotice
               kind="warning"
               class="mt-5"
-              title="The archive could not be refreshed"
+              title="SubsPlease availability could not be checked"
               description={seasonCatalog.providerError}
               actionLabel="Retry archive"
               onAction={() => void seasonCatalog.refreshProvider()}
@@ -554,10 +556,10 @@
           {:else if !showTopShows}
             <CatalogNotice
               centered
-              title={query ? 'No season titles match' : 'No confirmed SubsPlease matches found'}
+              title={query ? 'No season titles match' : 'No titles this season'}
               description={query
-                ? 'No confirmed seasonal title matches this search.'
-                : 'The season catalog loaded, but no title could be confidently matched to the SubsPlease archive.'}
+                ? 'Try another title or spelling.'
+                : 'Choose another season to browse more series.'}
             />
           {/if}
         {/if}

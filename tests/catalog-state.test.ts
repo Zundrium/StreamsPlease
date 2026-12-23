@@ -147,6 +147,52 @@ test('finished season matches keep provider artwork without advertising a weekly
   catalog.dispose();
 });
 
+test('season browsing includes all AniList titles before the archive arrives and only badges confirmed matches', async () => {
+  const pending = deferred<SubsPleaseIndexResponse>();
+  const catalog = createSeasonCatalog({
+    loadSeason: async (season, year) => ({
+      season, year, shows: [
+        { ...anime, season, seasonYear: year },
+        { id: 2, season, seasonYear: year, title: { romaji: 'Other Series' } },
+        { id: 3, season, seasonYear: year, title: { romaji: 'Black Torch Special' } }
+      ]
+    }),
+    loadIndex: () => pending.promise,
+    loadSchedule: async () => ({ tz: 'UTC', schedule: {} }),
+    timezone: 'UTC'
+  });
+  const loading = catalog.load();
+  await catalog.refreshSeason();
+  assert.equal(catalog.providerLoading, true);
+  assert.deepEqual(catalog.seasonTitles.map(({ page }) => page), ['anilist-1', 'anilist-2', 'anilist-3']);
+  pending.resolve(index);
+  await loading;
+  assert.deepEqual(catalog.seasonTitles.map(({ page }) => page), ['black-torch', 'anilist-2', 'anilist-3']);
+  assert.deepEqual(catalog.seasonTitles.map(({ match }) => Boolean(match)), [true, false, false]);
+  assert.equal(catalog.seasonMatches.length, 1);
+  catalog.dispose();
+});
+
+test('an archive outage leaves the season catalog browsable and a retry fills in the badges', async () => {
+  let offline = true;
+  const catalog = createSeasonCatalog({
+    loadSeason: async (season, year) => ({ season, year, shows: [{ ...anime, season, seasonYear: year }] }),
+    loadIndex: async () => {
+      if (offline) throw new Error('Archive down');
+      return index;
+    },
+    loadSchedule: async () => ({ tz: 'UTC', schedule: {} }),
+    timezone: 'UTC'
+  });
+  await catalog.load();
+  assert.equal(catalog.providerError, 'Archive down');
+  assert.equal(catalog.seasonTitles[0].page, 'anilist-1');
+  offline = false;
+  await catalog.refreshProvider();
+  assert.equal(catalog.seasonTitles[0].page, 'black-torch');
+  catalog.dispose();
+});
+
 test('provider schedule failure is independent of catalog and can be retried', async () => {
   let fail = true;
   const catalog = createSeasonCatalog({

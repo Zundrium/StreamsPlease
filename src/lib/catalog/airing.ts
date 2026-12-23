@@ -1,4 +1,7 @@
-import { DAY_ORDER, type DayName } from '$lib/types';
+import { DAY_ORDER, type AniListDate, type DayName } from '$lib/types';
+
+export type AiringBadge = 'Airing' | 'Just finished airing';
+export const AIRING_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 
 interface AiringInfo {
   status?: string;
@@ -11,6 +14,21 @@ export function airingTimestamp(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value < 10_000_000_000
     ? value
     : undefined;
+}
+
+export function airingDateTimestamp(value?: AniListDate): number | undefined {
+  const { year, month, day } = value ?? {};
+  if (!year || !month || !day || ![year, month, day].every(Number.isInteger)) return;
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return;
+  return airingTimestamp(date.getTime() / 1000);
+}
+
+export function airingBadge(status?: string, finishedAt?: number, now = Date.now()): AiringBadge | undefined {
+  if (status === 'RELEASING') return 'Airing';
+  if (status !== 'FINISHED' || !finishedAt) return;
+  const elapsed = now - finishedAt * 1000;
+  if (elapsed >= 0 && elapsed < AIRING_GRACE_MS) return 'Just finished airing';
 }
 
 export function nextAiringTime(

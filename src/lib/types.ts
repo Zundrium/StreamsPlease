@@ -463,6 +463,7 @@ export interface LibraryEntry {
   airingTime?: string;
   status?: string;
   nextAiringAt?: number;
+  finishedAt?: number;
   episodeCount?: number;
   availableEpisodes: string[];
   watchedEpisodes: string[];

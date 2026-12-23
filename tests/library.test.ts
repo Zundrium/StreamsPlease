@@ -8,6 +8,7 @@ import {
   firstUnwatchedEpisode,
   isCaughtUp,
   isSeriesComplete,
+  libraryAiringBadge,
   librarySection,
   nextUnwatchedEpisode,
   parseLibraryExport,
@@ -16,11 +17,13 @@ import {
   setEpisodeProgress,
   setEpisodeWatched,
   setResumePoint,
+  syncLibrarySeason,
   syncLibraryShow,
   toggleEpisodeWatched,
   toggleLibraryShow,
   applyDiscoveryVerdict,
-  watchedCount
+  watchedCount,
+  watchingShows
 } from '../src/lib/library.ts';
 import type {
   LibraryEntry,
@@ -255,7 +258,7 @@ test('isSeriesComplete falls back to the released episode count when status is u
   assert.equal(isSeriesComplete(entry({ episodeCount: 0, availableEpisodes: [] })), false);
 });
 
-test('finished titles leave Airing even when a weekly time survives a provider refresh', () => {
+test('finished titles lose their countdown even when a weekly time survives a provider refresh', () => {
   const show = details('show-a', 1);
   const schedule = scheduleShow('show-a', 1);
   const next = { episode: 4, airingAt: 1_800_000_000 };
@@ -270,7 +273,8 @@ test('finished titles leave Airing even when a weekly time survives a provider r
   assert.equal(saved.nextAiringAt, next.airingAt);
   const refreshed = syncLibraryShow([saved], show, schedule);
   assert.equal(refreshed[0].nextAiringAt, next.airingAt);
-  assert.equal(librarySection(refreshed[0]), 'airing');
+  assert.equal(librarySection(refreshed[0]), 'watching');
+  assert.equal(libraryAiringBadge(refreshed[0]), 'Airing');
 
   const [finished] = syncLibraryShow(refreshed, { ...show, status: 'FINISHED', next_airing_episode: next }, schedule);
   assert.equal(finished.nextAiringAt, undefined);
@@ -282,10 +286,10 @@ test('finished titles leave Airing even when a weekly time survives a provider r
   assert.equal(librarySection({ ...saved, episodeCount: 3 }), 'watching');
 });
 
-test('librarySection separates airing, watching, backlog, and completed shows', () => {
+test('librarySection groups ongoing and unfinished series together in Watching', () => {
   const watched = ['01', '02', '03'];
-  assert.equal(librarySection(entry({ episodeCount: 12 })), 'airing');
-  assert.equal(librarySection(entry({ watchedEpisodes: watched })), 'airing');
+  assert.equal(librarySection(entry({ episodeCount: 12 })), 'watching');
+  assert.equal(librarySection(entry({ watchedEpisodes: watched })), 'watching');
   assert.equal(librarySection(entry({ episodeCount: 3 })), 'watching');
   assert.equal(librarySection(entry({ episodeCount: 3, watchedEpisodes: ['01'] })), 'watching');
   assert.equal(librarySection(entry({ episodeCount: 3, watchedEpisodes: watched })), 'completed');
@@ -297,6 +301,59 @@ test('librarySection separates airing, watching, backlog, and completed shows', 
     'backlog'
   );
   assert.equal(librarySection(entry({ following: false })), undefined);
+});
+
+test('recent finales keep their position among airing series until watched or seven days pass', () => {
+  const end = Date.parse(T1) / 1000;
+  const old = entry({ status: 'FINISHED', finishedAt: Date.parse(T0) / 1000 });
+  const airing = entry({ status: 'RELEASING', anilistId: 2, slug: 'ongoing' });
+  const finale = entry({ status: 'FINISHED', finishedAt: end, anilistId: 3, slug: 'finale',
+    episodeCount: 3, watchedEpisodes: ['01', '02'] });
+  const upcoming = entry({ status: 'NOT_YET_RELEASED', availableEpisodes: [] });
+  const entries = [old, finale, upcoming, airing, entry({ following: false, discoveryVerdict: 'maybe' })];
+  assert.deepEqual(watchingShows(entries, end * 1000 + 1), [finale, airing, old, upcoming]);
+  assert.deepEqual(watchingShows(entries, end * 1000 + 604_800_000), [airing, old, finale, upcoming]);
+  const completed = setEpisodeWatched(entries, finale, '03', true, T1);
+  assert.deepEqual(watchingShows(completed, end * 1000 + 10), [airing, old, upcoming]);
+  assert.equal(librarySection(completed[1]), 'completed');
+  assert.equal(librarySection({ ...finale, availableEpisodes: ['01', '02'] }), 'watching');
+  assert.equal(entries[0], old);
+});
+
+test('a provider-only finale refresh starts one grace period and keeps it across reloads and progress changes', () => {
+  const initial = entry({ status: 'RELEASING', availableEpisodes: ['01', '02'], episodeCount: 3 });
+  const show = details(initial.slug, 1);
+  const schedule = scheduleShow(initial.slug);
+  const refreshed = syncLibraryShow([initial], show, schedule, undefined, T1);
+  const [saved] = withStorage(new MemoryStorage(), () => {
+    saveLibrary(refreshed);
+    return loadLibrary();
+  });
+  assert.equal(saved.finishedAt, Date.parse(T1) / 1000);
+  assert.equal(libraryAiringBadge(saved, Date.parse(T1)), 'Just finished airing');
+  const progressed = setEpisodeProgress([saved], saved, 2, T2);
+  const [later] = syncLibraryShow(progressed, { ...show, status: 'FINISHED' }, schedule, undefined, T2);
+  assert.equal(later.finishedAt, saved.finishedAt);
+  assert.equal(libraryAiringBadge(later, Date.parse(T2)), undefined);
+  assert.equal(toggleLibraryShow([], { ...show, status: 'FINISHED' }, schedule)[0].finishedAt, undefined);
+});
+
+test('season metadata fills in the real finale date by AniList ID while preserving episodes and user changes', () => {
+  const ongoing = entry({ status: 'RELEASING', episodeCount: 12, watchedEpisodes: ['01'] });
+  const other = entry({ anilistId: 2, slug: 'other' });
+  const show = { id: 1, season: 'WINTER' as const, seasonYear: 2025, title: { romaji: 'Other' },
+    status: 'FINISHED', endDate: { year: 2025, month: 1, day: 31 }, episodes: 12 };
+  const result = syncLibrarySeason([ongoing, other], [show], T1);
+  assert.equal(result[1], other);
+  assert.equal(result[0].status, 'FINISHED');
+  assert.equal(result[0].finishedAt, new Date(2025, 0, 31).getTime() / 1000);
+  assert.equal(result[0].updatedAt, T0);
+  assert.deepEqual(result[0].availableEpisodes, ongoing.availableEpisodes);
+  assert.deepEqual(result[0].watchedEpisodes, ['01']);
+  assert.equal(syncLibrarySeason(result, [show], T2), result);
+  assert.equal(syncLibrarySeason(result, [{ ...show, status: 'RELEASING' }], T2), result);
+  const legacy = entry({ status: 'FINISHED' });
+  assert.equal(syncLibrarySeason([legacy], [show], T2)[0].finishedAt, result[0].finishedAt);
 });
 
 test('caught up requires watching every available episode of a followed airing series', () => {

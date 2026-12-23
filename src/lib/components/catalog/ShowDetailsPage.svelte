@@ -39,12 +39,12 @@
   import RevealImage from '$lib/components/shared/RevealImage.svelte';
   import ContextToolbar from '$lib/components/shared/ContextToolbar.svelte';
   import SectionHeader from '$lib/components/shared/SectionHeader.svelte';
-  import AiringBar, { timeUntilAiring } from '$lib/components/catalog/AiringBar.svelte';
+  import AiringBar, { airingNow, timeUntilAiring } from '$lib/components/catalog/AiringBar.svelte';
   import AnimePosterCard from '$lib/components/catalog/AnimePosterCard.svelte';
   import CatalogNotice from '$lib/components/catalog/CatalogNotice.svelte';
   import { isTauri } from '$lib/backend';
   import { decodeEntities, errorMessage, metadataLabel, posterSources, posterUrl, preferredTitle } from '$lib/catalog';
-  import { nextAiringTime } from '$lib/catalog/airing';
+  import { airingBadge, airingDateTimestamp, nextAiringTime } from '$lib/catalog/airing';
   import { playbackSource, preferredDownload, trailerLinks } from '$lib/catalog/media';
   import { TORRENT_PROVIDERS } from '$lib/settings';
   import { buildEpisodeSupplements, episodeNumberKey } from '$lib/episodeMetadata';
@@ -495,6 +495,8 @@
             {...series}
             fallbackImageUrl={poster.fallbackImageUrl}
             verdict={discoveryVerdict}
+            subsplease={Boolean(details.subsplease_id || sources.includes(TORRENT_PROVIDERS.subsplease.label))}
+            airing={airingBadge(details.status ?? libraryEntry?.status, airingDateTimestamp(details.end_date) ?? libraryEntry?.finishedAt, airingNow())}
             reveal={mediaRevealReady}
             detail
           />
@@ -593,7 +595,7 @@
               {#if detailsLoading}<Spinner class="size-4 border-(--bg)/20 border-t-(--bg)" />{:else}<Film class="size-4" />{/if}
               Watch trailer <ExternalLink class="size-3.5 opacity-55" />
             </Button>
-            {#if sources.length || libraryEntry || details.subsplease_id}
+            {#if sources.length || libraryEntry || details.subsplease_id || details.metadata_id}
             <Select
               type="single"
               value={discoveryVerdict ?? 'unknown'}

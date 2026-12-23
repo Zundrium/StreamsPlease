@@ -40,7 +40,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 
 ### Find a series and choose your sources
 
-- **The season at a glance.** Browse any season as a poster grid, filtered to what SubsPlease actually releases. Arched covers and numbered badges mark the season's top 10. Open a series to see when the next episode airs in your time zone.
+- **The season at a glance.** Browse the full season on the AniList tab, including series without a SubsPlease release. A SubsPlease badge marks confirmed matches at the bottom left. Arched covers and numbered badges mark the season's top 10.
 - **The full archive.** Every SubsPlease show and its older episodes stay reachable, also when the metadata providers are down.
 - **Rich show pages.** Artwork, synopsis, genres, and scores come from AniList, MyAnimeList, Jikan, or Kitsu, in the order you choose. If one fails, the next one or a saved result takes over.
 - **Search across seasons.** Search checks the enabled torrent providers alongside the metadata catalog. The results and episode rows show where releases were found.
@@ -57,7 +57,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 
 ### A library that keeps track
 
-- **Airing, Watching, Backlog, Completed.** Your shows sort themselves by what is still releasing and what you have left.
+- **Watching, Backlog, Completed.** Airing shows come first in Watching. If you have episodes left, a series keeps its place for a week after the finale with a **Just finished airing** badge. Finish it sooner and it moves straight to Completed.
 - **Next episode countdown.** Once you've watched every available episode of an airing show, its library card shows how long until the next episode if a schedule is available.
 - **Resume where you stopped.** The position in an unfinished episode is saved, and an episode counts as watched at 80%.
 - **Backups.** Export the library to a file and import it again.
@@ -65,7 +65,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 ### Discovery
 
 - **Airing.** Go through the season one trailer at a time and mark each show: love it, looks okay, or not for me.
-- **Your ratings.** A badge at the top left of each rated poster shows your choice in the library, search results and SubsPlease. Open the series to change or clear it.
+- **Your ratings.** A badge at the top left of each rated poster shows your choice in the library, search results and season catalog. Open the series to change or clear it.
 - **Recommendations.** Suggestions based on the shows you loved. Discovery uses confirmed archive matches when SubsPlease is enabled and catalog suggestions when it is off.
 
 ### Fair seeding, small footprint

@@ -1,6 +1,8 @@
-import { airingTimestamp } from '$lib/catalog/airing';
+import { airingBadge, airingDateTimestamp, airingTimestamp } from '$lib/catalog/airing';
 import {
   DAY_ORDER,
+  type AniListDate,
+  type AniListSeasonShow,
   type DayName,
   type DiscoveryVerdict,
   type EpisodeResumePoint,
@@ -184,6 +186,7 @@ function normalizeLibraryEntry(value: unknown, now: string): LibraryEntry | unde
     airingTime: optionalString(value.airingTime),
     status: optionalString(value.status),
     nextAiringAt: airingTimestamp(value.nextAiringAt),
+    finishedAt: airingTimestamp(value.finishedAt),
     episodeCount: optionalNumber(value.episodeCount),
     availableEpisodes: sortEpisodeNumbers(unique(stringArray(value.availableEpisodes))),
     watchedEpisodes,
@@ -247,6 +250,7 @@ function mergeLibraryEntry(current: LibraryEntry, imported: LibraryEntry): Libra
     anilistId: newer.anilistId ?? older.anilistId,
     subspleaseId: newer.subspleaseId ?? older.subspleaseId,
     metadataId: newer.metadataId ?? older.metadataId,
+    finishedAt: newer.finishedAt ?? (newer.status === older.status ? older.finishedAt : undefined),
     availableEpisodes: newer.availableEpisodes,
     watchedEpisodes,
     resumePoint: activeResumePoint(
@@ -490,6 +494,47 @@ export function libraryEntryMatches(
   return findLibraryEntryIndex([entry], anilistId, subspleaseSlug) === 0;
 }
 
+function airingFields(
+  previous: LibraryEntry | undefined,
+  availableEpisodes: string[],
+  metadata: { status?: string; episodes?: number; endDate?: AniListDate; nextAiringEpisode?: { airingAt: number } },
+  now: string
+) {
+  const reportedStatus = optionalString(metadata.status);
+  const status = reportedStatus ?? previous?.status;
+  const episodeCount = optionalId(metadata.episodes) ?? previous?.episodeCount;
+  const complete = isSeriesComplete({ status, episodeCount, availableEpisodes });
+  const justEnded = previous?.status === 'RELEASING' && !isSeriesComplete(previous);
+  const finishedAt = complete && (status === 'FINISHED' || status === 'RELEASING')
+    ? airingDateTimestamp(metadata.endDate) ?? previous?.finishedAt ??
+      (justEnded ? airingTimestamp(Math.floor(Date.parse(now) / 1000)) : undefined)
+    : undefined;
+  const nextAiringAt = complete ? undefined : reportedStatus === undefined
+    ? previous?.nextAiringAt
+    : status === 'RELEASING' ? airingTimestamp(metadata.nextAiringEpisode?.airingAt) : undefined;
+  return { status, episodeCount, finishedAt, nextAiringAt };
+}
+
+export function syncLibrarySeason(
+  entries: LibraryEntry[],
+  shows: readonly AniListSeasonShow[],
+  now = new Date().toISOString()
+): LibraryEntry[] {
+  const byId = new Map(shows.map((show) => [show.id, show]));
+  let changed = false;
+  const result = entries.map((entry) => {
+    const show = entry.anilistId && byId.get(entry.anilistId);
+    if (!show || !show.status) return entry;
+    if (entry.status === 'FINISHED' && show.status !== 'FINISHED') return entry;
+    if (entry.status === 'RELEASING' && show.status === 'NOT_YET_RELEASED') return entry;
+    const next = { ...entry, ...airingFields(entry, entry.availableEpisodes, show, now) };
+    if (deepEqual(entry, next)) return entry;
+    changed = true;
+    return next;
+  });
+  return changed ? result : entries;
+}
+
 export function entryFromShow(
   details: SubsPleaseShowResponse,
   scheduleShow: SubsPleaseScheduleShow,
@@ -497,7 +542,12 @@ export function entryFromShow(
   previous?: LibraryEntry,
   now = new Date().toISOString()
 ): LibraryEntry {
-  const status = optionalString(details.status);
+  const availableEpisodes = sortEpisodeNumbers(
+    unique([
+      ...(details.providerWarnings?.length ? previous?.availableEpisodes ?? [] : []),
+      ...Object.values(details.episode ?? {}).map((release) => release.episode)
+    ])
+  );
   return {
     anilistId: details.metadata_id ?? scheduleShow.anilist_id ?? previous?.anilistId,
     slug: details.slug || scheduleShow.page,
@@ -527,17 +577,13 @@ export function entryFromShow(
     checkedAt: previous?.checkedAt,
     day: day ?? previous?.day,
     airingTime: scheduleShow.time || previous?.airingTime,
-    status: status ?? previous?.status,
-    nextAiringAt: status === undefined
-      ? previous?.nextAiringAt
-      : status === 'RELEASING' ? airingTimestamp(details.next_airing_episode?.airingAt) : undefined,
-    episodeCount: details.episode_count ?? previous?.episodeCount,
-    availableEpisodes: sortEpisodeNumbers(
-      unique([
-        ...(details.providerWarnings?.length ? previous?.availableEpisodes ?? [] : []),
-        ...Object.values(details.episode ?? {}).map((release) => release.episode)
-      ])
-    ),
+    ...airingFields(previous, availableEpisodes, {
+      status: details.status,
+      episodes: details.episode_count,
+      endDate: details.end_date,
+      nextAiringEpisode: details.next_airing_episode
+    }, now),
+    availableEpisodes,
     watchedEpisodes: previous?.watchedEpisodes ?? [],
     resumePoint: previous?.resumePoint,
     addedAt: previous?.addedAt ?? now,
@@ -580,12 +626,12 @@ export function nextUnwatchedEpisode(entry: LibraryEntry): string | undefined {
   return firstUnwatchedEpisode(entry.availableEpisodes, entry.watchedEpisodes);
 }
 
-export function isSeriesComplete(entry: LibraryEntry): boolean {
+export function isSeriesComplete(entry: Pick<LibraryEntry, 'status' | 'episodeCount' | 'availableEpisodes'>): boolean {
   return entry.status === 'FINISHED' || entry.status === 'CANCELLED' ||
     Boolean(entry.episodeCount && entry.availableEpisodes.length >= entry.episodeCount);
 }
 
-export type LibrarySection = 'airing' | 'watching' | 'backlog' | 'completed';
+export type LibrarySection = 'watching' | 'backlog' | 'completed';
 
 export function librarySection(entry: LibraryEntry): LibrarySection | undefined {
   if (!entry.following) {
@@ -593,8 +639,8 @@ export function librarySection(entry: LibraryEntry): LibrarySection | undefined 
       ? 'backlog'
       : undefined;
   }
-  if (!isSeriesComplete(entry)) return 'airing';
   if (
+    !isSeriesComplete(entry) ||
     !entry.watchedEpisodes.length ||
     (entry.status === 'FINISHED' && entry.episodeCount && entry.watchedEpisodes.length < entry.episodeCount)
   ) {
@@ -603,9 +649,25 @@ export function librarySection(entry: LibraryEntry): LibrarySection | undefined 
   return nextUnwatchedEpisode(entry) ? 'watching' : 'completed';
 }
 
+export function libraryAiringBadge(entry: LibraryEntry, now = Date.now()) {
+  const status = entry.status === 'RELEASING' && isSeriesComplete(entry) ? 'FINISHED' : entry.status;
+  return airingBadge(status, entry.finishedAt, now);
+}
+
+export function watchingShows(entries: readonly LibraryEntry[], now = Date.now()): LibraryEntry[] {
+  const airing: LibraryEntry[] = [];
+  const other: LibraryEntry[] = [];
+  for (const entry of entries) {
+    if (librarySection(entry) !== 'watching') continue;
+    (libraryAiringBadge(entry, now) ? airing : other).push(entry);
+  }
+  return [...airing, ...other];
+}
+
 export function isCaughtUp(entry: LibraryEntry): boolean {
-  return entry.availableEpisodes.length > 0 &&
-    librarySection(entry) === 'airing' &&
+  return entry.following && entry.availableEpisodes.length > 0 &&
+    !isSeriesComplete(entry) &&
+    (entry.status === undefined || entry.status === 'RELEASING') &&
     watchedCount(entry) === entry.availableEpisodes.length;
 }
 

@@ -5,12 +5,16 @@
 3. Switch embedded audio and subtitles through the player or details panel.
 4. Use **External subtitle** to add a local subtitle file.
 5. Starting another episode releases the previous torrent. Fully downloaded episodes keep seeding until they reach the target ratio and are then deleted; partial downloads are paused and kept so they can resume quickly. When the cache exceeds 10 GB, the least recently watched episodes that are not playing are removed first. Seeding state and upload totals survive restarts. **Account settings → Seeding & cache** can cap the total upload rate (64 KiB/s minimum, unlimited by default); the header always shows the current total download and upload speed.
-6. The Library keeps **Airing** shows at the top. Select a poster for details or adjust the slider below it to change your progress. When you catch up, the episode count changes to a countdown if the next release time is known. Finished series move to **Watching** if you have episodes left or **Completed** if you've watched them all.
+6. The Library keeps airing shows at the front of **Watching**. If you still have episodes left, the series stays there for seven days after its finale, then returns to its usual place in Watching. Finishing the series moves it straight to **Completed**. Open a poster for details or adjust the slider below it to change your progress. When you catch up, the episode count changes to a countdown if the next release time is known.
 7. Each library show remembers where you stopped in an unwatched episode. Hover over the play button to see the episode and saved position. Starting that episode again resumes from the saved position. The position is saved every 10 seconds and whenever playback pauses. It is cleared once the episode is marked watched, which happens automatically at 80%.
 
 ## Poster badges
 
 A heart means **Love**, a neutral face means **OK**, and a thumbs-down means **Not for me**. These badges appear at the top left of the poster. On Top 10 posters, the number in the center shows the series rank for the season.
+
+The top right shows **Airing** or **Just finished airing**. The seven days start on the catalog end date. If the date is missing, the library can use the first time it sees an airing show finish. Changing progress or refreshing the library never restarts the week.
+
+The bottom-left **SubsPlease** badge indicates a confirmed archive match. Other sources can still have episodes for a series without the badge. Open the series to check which provider supplies each episode.
 
 Open the series and select your current rating to change it. Choose **Unknown** to clear your rating and remove the badge.
 
@@ -42,9 +46,10 @@ source, cache age, and coverage details are available on the badge. Search resul
 poster cards, including archive-only results with saved artwork or a placeholder. Possible SubsPlease matches are labeled for review and never saved as confirmed
 identities. Series found only on Nyaa.si support the same library, resume, watched and next-episode controls. Archive titles remain accessible when catalog providers cannot be reached.
 
-The **SubsPlease** tab starts with a normalized season catalog and filters it against the SubsPlease
-show archive. Use the previous and next controls to browse other seasons. The Archive toolbar
-button is removed; the archive fallback remains available when the seasonal catalog fails. AniList IDs are
+The **AniList** tab shows the full season catalog in your preferred catalog provider order.
+Use the previous and next controls to browse other seasons. The grid works even when SubsPlease
+is off or unreachable. You can add a series before the first episode is available. If the seasonal
+catalog fails and SubsPlease is enabled, choose **Browse the archive**. AniList IDs are
 the canonical identity for saved shows; the optional SubsPlease slug and numeric ID are
 retained only for weekly timing and episode retrieval. Selecting an episode passes the
 chosen magnet link to the same local player flow.
@@ -57,7 +62,7 @@ the queue; refresh or re-enter the mode to use your latest loves. Recommendation
 without requiring AniList details enrichment. Autoplay sits beside the series title, and source/cache
 age appears beside its date. Episode lists run newest-first.
 
-Select a trailer from Discovery, Library, or SubsPlease details to open it in StreamsPlease's native player. The desktop app asks yt-dlp for the first YouTube result matching `<series title> trailer English subtitles`; AniList's trailer remains the browser-preview fallback. Discovery trailers start inside the page's trailer frame and can be expanded with the theater or full-screen controls. Closing a trailer restores the active episode at its previous position and leaves it paused.
+Select a trailer from Discovery, Library, or a series page to open it in StreamsPlease's native player. The desktop app asks yt-dlp for the first YouTube result matching `<series title> trailer English subtitles`; AniList's trailer remains the browser-preview fallback. Discovery trailers start inside the page's trailer frame and can be expanded with the theater or full-screen controls. Closing a trailer restores the active episode at its previous position and leaves it paused.
 
 ## Watch together
 

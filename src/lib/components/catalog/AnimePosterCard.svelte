@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { Film, Star } from '@lucide/svelte';
+  import { Badge } from '$lib/components/ui/badge';
+  import type { AiringBadge } from '$lib/catalog/airing';
   import SeriesMenu from '$lib/components/social/SeriesMenu.svelte';
   import WatchingBadge from '$lib/components/social/WatchingBadge.svelte';
   import RevealImage from '$lib/components/shared/RevealImage.svelte';
@@ -17,6 +19,8 @@
     detail = false,
     reveal = true,
     verdict,
+    airing,
+    subsplease = false,
     notice = '',
     rank,
     score,
@@ -31,6 +35,8 @@
     detail?: boolean;
     reveal?: boolean;
     verdict?: DiscoveryVerdict;
+    airing?: AiringBadge;
+    subsplease?: boolean;
     notice?: string;
     rank?: number;
     score?: number;
@@ -42,6 +48,10 @@
   const series = $derived({ title, slug, anilistId, imageUrl });
   const titleRow = $derived(rank ? 'row-start-2' : 'row-start-1');
   const posterRow = $derived(rank ? 'row-start-1 row-end-2' : 'row-start-2 row-end-3');
+  const badgeStyle = 'pointer-events-none absolute bg-black/80 px-2.5 py-1 text-[clamp(0.6875rem,5.2cqw,0.8125rem)] font-semibold leading-tight text-white shadow-md backdrop-blur-md';
+  const airingPosition = $derived(!rank ? 'top-3 right-3' : airing === 'Airing'
+    ? 'right-[3cqw] top-[calc(var(--rank-size)+2cqw)] @min-[11.5rem]:top-[calc(15cqw+var(--rank-size)/2)] @min-[11.5rem]:-translate-y-1/2'
+    : 'right-[4cqw] top-[calc(var(--rank-size)+2cqw)]');
 </script>
 
 {#snippet rating(value: number)}
@@ -96,6 +106,15 @@
       {verdict}
       class="absolute {posterRow} {rank ? 'top-[calc(15cqw+var(--rank-size)/2)] left-[15cqw] -translate-1/2' : 'top-3 left-3'}"
     />
+    {#if airing}
+      <Badge class="{badgeStyle} {posterRow} {airingPosition} max-w-[calc(100%-3.75rem)] justify-center text-balance">
+        <span class="size-1.5 shrink-0 rounded-full {airing === 'Airing' ? 'bg-emerald-400' : 'bg-amber-300'}" aria-hidden="true"></span>
+        {airing}
+      </Badge>
+    {/if}
+    {#if subsplease}
+      <Badge class="{badgeStyle} {posterRow} bottom-3 left-3">SubsPlease</Badge>
+    {/if}
     {#if rank}
       <PosterRankBadge {rank} finish={podium[rank - 1] ?? 'platinum'} />
     {/if}

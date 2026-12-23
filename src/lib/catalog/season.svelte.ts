@@ -7,6 +7,7 @@ import {
   shiftSeason
 } from '$lib/catalog';
 import { scheduledProvider } from '$lib/catalog/media';
+import { catalogPage } from '$lib/torrent/providers';
 import {
   type AnimeSeason,
   type AniListSeasonResponse,
@@ -33,6 +34,12 @@ export interface SeasonCatalogMatch {
   confidence: number;
   schedule?: SubsPleaseScheduleShow;
   day?: DayName;
+}
+
+export interface SeasonTitle {
+  anime: AniListSeasonShow;
+  page: string;
+  match?: SeasonCatalogMatch;
 }
 
 interface SeasonCatalogOptions {
@@ -98,6 +105,14 @@ export function createSeasonCatalog({
       };
     })
   );
+
+  const seasonTitles = $derived.by((): SeasonTitle[] => {
+    const confirmed = new Map(seasonMatches.map((item) => [item.anime.id, item]));
+    return (catalog?.shows ?? []).map((anime) => {
+      const match = confirmed.get(anime.id);
+      return { anime, match, page: match?.provider.page ?? catalogPage(anime.id) };
+    });
+  });
 
   async function runSeasonRequest(
     generation: number,
@@ -258,6 +273,7 @@ export function createSeasonCatalog({
     get providerIndex() { return providerIndex; },
     get schedule() { return schedule; },
     get seasonMatches() { return seasonMatches; },
+    get seasonTitles() { return seasonTitles; },
     get catalogLoading() { return catalogLoading; },
     get providerLoading() { return providerLoading; },
     get scheduleLoading() { return scheduleLoading; },

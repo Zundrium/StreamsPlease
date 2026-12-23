@@ -5,6 +5,16 @@
     const timer = window.setInterval(update, 1000);
     return () => window.clearInterval(timer);
   });
+  const subscribeMinute = createSubscriber((update) => {
+    const timer = window.setInterval(update, 60_000);
+    return () => window.clearInterval(timer);
+  });
+
+  export function airingNow(): number {
+    subscribeMinute();
+    return Date.now();
+  }
+
   const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long' });
   const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
 

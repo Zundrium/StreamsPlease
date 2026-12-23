@@ -11,32 +11,38 @@
   import { Spinner } from '$lib/components/ui/spinner';
   import AnimatedProgress from '$lib/components/shared/AnimatedProgress.svelte';
   import AnimePosterCard from '$lib/components/catalog/AnimePosterCard.svelte';
-  import { timeUntilAiring } from '$lib/components/catalog/AiringBar.svelte';
+  import { airingNow, timeUntilAiring } from '$lib/components/catalog/AiringBar.svelte';
   import ContextToolbar from '$lib/components/shared/ContextToolbar.svelte';
   import SectionHeader from '$lib/components/shared/SectionHeader.svelte';
   import ShowDetailsPage from '$lib/components/catalog/ShowDetailsPage.svelte';
   import {
     CONFIRMED_MATCH_CONFIDENCE,
+    currentSeason,
     loadProviderMappings,
     matchSubsPleaseShow,
     posterSources,
     preferredTitle,
     saveProviderMapping
   } from '$lib/catalog';
-  import { airingCountdown, nextAiringTime } from '$lib/catalog/airing';
+  import { AIRING_GRACE_MS, airingCountdown, nextAiringTime } from '$lib/catalog/airing';
+  import type { LoadSeasonCatalog } from '$lib/catalog/season.svelte';
   import { playbackSource, preferredDownload, scheduledProvider } from '$lib/catalog/media';
   import { catalogPage } from '$lib/torrent/providers';
   import {
     isCaughtUp,
+    isSeriesComplete,
+    libraryAiringBadge,
     libraryEntryMatches,
     librarySection,
     nextUnwatchedEpisode,
     resumePosition,
-    watchedCount
+    watchedCount,
+    watchingShows
   } from '$lib/library';
   import { formatPlaybackTime } from '$lib/player/playback-state';
   import type {
     AniListRelationNode,
+    AniListSeasonShow,
     DayName,
     DiscoveryVerdict,
     EpisodePlaybackRequest,
@@ -56,6 +62,8 @@
 
   let {
     entries,
+    loadSeason,
+    onSeasonLoaded,
     loadIndex,
     loadSchedule,
     loadShow,
@@ -73,6 +81,8 @@
     onOpenConsumed = () => undefined
   }: {
     entries: LibraryEntry[];
+    loadSeason: LoadSeasonCatalog;
+    onSeasonLoaded: (shows: AniListSeasonShow[]) => void;
     loadIndex: () => Promise<SubsPleaseIndexResponse>;
     loadSchedule: (timezone: string) => Promise<SubsPleaseScheduleResponse>;
     refreshLibraryShow: (entry: LibraryEntry, timezone: string) => Promise<SubsPleaseShowResponse | undefined>;
@@ -119,7 +129,9 @@
   let relationGeneration = 0;
   let disposed = false;
   let libraryShows = $derived(entries.filter((entry) => entry.following));
-  const needsSchedule = $derived(libraryShows.some((entry) => librarySection(entry) === 'airing'));
+  const needsSchedule = $derived(libraryShows.some((entry) => !isSeriesComplete(entry) &&
+    (entry.status === undefined || entry.status === 'RELEASING')));
+  const now = $derived(airingNow());
   let backlogShows = $derived.by(() =>
     entries
       .filter((entry) => librarySection(entry) === 'backlog')
@@ -128,12 +140,7 @@
       )
   );
   let filteredLibraryShows = $derived(filterEntries(libraryShows, query));
-  let filteredAiringShows = $derived(
-    filteredLibraryShows.filter((entry) => librarySection(entry) === 'airing')
-  );
-  let filteredWatchingShows = $derived(
-    filteredLibraryShows.filter((entry) => librarySection(entry) === 'watching')
-  );
+  let filteredWatchingShows = $derived(watchingShows(filteredLibraryShows, now));
   let filteredCompletedShows = $derived(
     filteredLibraryShows.filter((entry) => librarySection(entry) === 'completed')
   );
@@ -179,6 +186,16 @@
     if (!posterShows.length) return;
     let cancelled = false;
     const timezone = localTimezone();
+    const current = currentSeason();
+    const lastWeek = currentSeason(new Date(Date.now() - AIRING_GRACE_MS));
+    const seasons = current.season === lastWeek.season ? [current] : [current, lastWeek];
+    if (posterShows.some((entry) => entry.anilistId && (!isSeriesComplete(entry) || !entry.finishedAt))) {
+      for (const { season, year } of seasons) {
+        void loadSeason(season, year).then((result) => {
+          if (!cancelled && result.provenance?.cache !== 'stale') onSeasonLoaded(result.shows);
+        }).catch(() => undefined);
+      }
+    }
     refreshing = true;
     void Promise.allSettled(
       posterShows.map(async (entry) => {
@@ -356,6 +373,8 @@
     anilistId={entry.anilistId}
     {...posterSources(entry.imageUrl, scheduledProvider(entry.slug, schedule)?.show.image_url)}
     verdict={entry.discoveryVerdict}
+    airing={librarySection(entry) === 'completed' ? undefined : libraryAiringBadge(entry, now)}
+    subsplease={Boolean(entry.subspleaseId || scheduledProvider(entry.slug, schedule))}
     onOpen={() => openEntry(entry)}
   >
     {#snippet footer()}
@@ -513,7 +532,6 @@
             </div>
           {/if}
 
-          {@render showSection('airing', 'Airing', filteredAiringShows)}
           {@render showSection('watching', 'Watching', filteredWatchingShows)}
           {@render showSection('backlog', 'Backlog', filteredBacklogShows)}
           {@render showSection('completed', 'Completed', filteredCompletedShows)}

@@ -1,5 +1,7 @@
 <script lang="ts">
   import AnimePosterCard from '$lib/components/catalog/AnimePosterCard.svelte';
+  import { airingNow } from '$lib/components/catalog/AiringBar.svelte';
+  import { airingBadge, airingDateTimestamp } from '$lib/catalog/airing';
   import { CONFIRMED_MATCH_CONFIDENCE, preferredTitle, posterSources, type ProviderMatch } from '$lib/catalog';
   import { catalogPage } from '$lib/torrent/providers';
   import { TORRENT_PROVIDERS } from '$lib/settings';
@@ -18,7 +20,7 @@
   const confirmed = $derived((match?.confidence ?? 0) >= CONFIRMED_MATCH_CONFIDENCE);
   const sources = $derived(providers.filter((id) => id === 'nyaa' ? nyaa : confirmed));
   const availability = $derived(sources.length
-    ? sources.map((id) => TORRENT_PROVIDERS[id].label).join(' · ')
+    ? sources.includes('nyaa') ? TORRENT_PROVIDERS.nyaa.label : ''
     : !providers.length ? 'Catalog only'
     : checking ? 'Checking availability…' : match ? 'Possible match · review details'
     : !verified ? 'Availability unknown' : providers.includes('nyaa') ? 'Check series details' : 'Not found on SubsPlease');
@@ -32,6 +34,8 @@
   anilistId={anime.id}
   {...posterSources(anime.coverImage?.extraLarge, anime.coverImage?.large)}
   score={anime.averageScore}
+  airing={airingBadge(anime.status, airingDateTimestamp(anime.endDate), airingNow())}
+  subsplease={sources.includes('subsplease')}
   notice={availability}
   onOpen={confirmed || nyaa || !checking ? onOpen : undefined}
 >

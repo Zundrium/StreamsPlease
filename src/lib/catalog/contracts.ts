@@ -1,10 +1,13 @@
 import type {
-  DayName, DiscoveryVerdict, EpisodePlaybackRequest, LibraryEntry, PlaybackQuality,
+  CatalogMedia, DayName, DiscoveryVerdict, EpisodePlaybackRequest, LibraryEntry, PlaybackQuality,
   SubsPleaseScheduleShow, SubsPleaseShowResponse, TrailerPlaybackRequest
 } from '$lib/types';
 
 export interface CatalogDetailsActions {
-  loadShow: (slug: string, timezone: string, anilistId?: number, includeMetadata?: boolean) => Promise<SubsPleaseShowResponse>;
+  loadShow: (
+    slug: string, timezone: string, anilistId?: number, includeMetadata?: boolean,
+    listing?: { media: CatalogMedia; source?: string }
+  ) => Promise<SubsPleaseShowResponse>;
   onPlay: (request: EpisodePlaybackRequest) => Promise<void>;
   onPlayTrailer: (request: TrailerPlaybackRequest) => void | Promise<void>;
   libraryEntries: LibraryEntry[];

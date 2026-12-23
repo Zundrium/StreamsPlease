@@ -108,7 +108,8 @@ export function createTorrentProviders(
   }
 
   async function loadShow(
-    slug: string, timezone: string, anilistId?: number, includeMetadata = true
+    slug: string, timezone: string, anilistId?: number, includeMetadata = true,
+    listing?: { media: CatalogMedia; source?: string }
   ): Promise<SubsPleaseShowResponse> {
     const order = enabled();
     const pageId = catalogPageId(slug);
@@ -119,8 +120,9 @@ export function createTorrentProviders(
     if (entry?.resumePoint) previous.push(entry.resumePoint.episode);
     const warnings: string[] = [];
     const search = id ? recent.get(id) : undefined;
-    let media = search?.media;
-    let source = search?.source;
+    const fallback = listing && listing.media.id === id ? listing : search;
+    let media = fallback?.media;
+    let source = fallback?.source;
     let mediaRequest: Promise<CatalogMedia> | undefined;
     let details: SubsPleaseShowResponse | undefined;
     const sources: Partial<Record<TorrentProviderId, SubsPleaseRelease[]>> = {};
@@ -153,7 +155,9 @@ export function createTorrentProviders(
       }
       const archive = await client.loadShow(archivePage, timezone, id, includeMetadata);
       if (id && archive.metadata_id && archive.metadata_id !== id) throw new Error('SubsPlease matched a different series.');
-      details = archive;
+      details = includeMetadata && !archive.metadata_id && media
+        ? mergeRecommendationDetails(archive, media, source)
+        : archive;
       return subsPleaseReleases(archive);
     }
 
