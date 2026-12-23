@@ -1,6 +1,6 @@
 import { librarySection } from '$lib/library';
 import { ratingSeries, type RatingSeries } from '$lib/ratings/model';
-import type { EpisodePlaybackRequest, LibraryEntry, SubsPleaseShowResponse } from '$lib/types';
+import type { EpisodePlaybackRequest, EpisodeSegment, LibraryEntry, SubsPleaseShowResponse } from '$lib/types';
 
 export type SeriesDetails = Pick<SubsPleaseShowResponse, 'slug' | 'title' | 'metadata_id' | 'mal_id' | 'episode_count' | 'status'>;
 export type WatchedPlayback = {
@@ -47,6 +47,8 @@ export function playbackRatingSeries(
   };
 }
 
-export function atPlaybackEnd(time: number, duration: number): boolean {
-  return duration > 0 && time >= duration - Math.min(1, duration * 0.02);
+export function atPlaybackEnd(time: number, duration: number, ending?: EpisodeSegment, paused = false): boolean {
+  if (!Number.isFinite(time) || !Number.isFinite(duration) || duration <= 0) return false;
+  if (ending?.kind !== 'ending') return time >= duration - Math.min(1, duration * 0.02);
+  return time >= ending.end || (paused && duration - time <= 0.1);
 }

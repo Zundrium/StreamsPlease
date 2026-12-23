@@ -78,3 +78,13 @@ export function mergeEpisodeSegments(
   if (combined.length === 2 && (combined[0].kind !== 'opening' || combined[0].end > combined[1].start)) return embedded;
   return combined;
 }
+
+const NEXT_EPISODE_FALLBACK_SECONDS = 80;
+
+export function nextEpisodeAvailable(
+  time: number, duration: number, ending: EpisodeSegment | undefined, pending: boolean
+): boolean {
+  if (!Number.isFinite(time) || !Number.isFinite(duration) || duration <= 0 || time <= 0) return false;
+  if (ending?.kind === 'ending') return time >= ending.start;
+  return time >= duration || (!pending && duration - time <= NEXT_EPISODE_FALLBACK_SECONDS);
+}

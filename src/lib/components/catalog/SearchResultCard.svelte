@@ -29,12 +29,9 @@
 
 <AnimePosterCard
   {title}
-  {entry}
   verdict={entry?.discoveryVerdict}
   slug={confirmed && match ? match.provider.page : catalogPage(anime.id)}
   anilistId={anime.id}
-  malId={anime.idMal}
-  episodes={anime.episodes}
   {...posterSources(anime.coverImage?.extraLarge, anime.coverImage?.large)}
   score={anime.averageScore}
   airing={airingBadge(anime.status, airingDateTimestamp(anime.endDate), airingNow())}

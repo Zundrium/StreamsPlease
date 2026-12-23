@@ -21,7 +21,7 @@ export const TORRENT_PROVIDERS = {
 export interface AppSettings {
   preferredQuality: PlaybackQuality;
   preferredSubtitleLanguage: SubtitleLanguage;
-  useAniSkip?: boolean;
+  useAniSkip: boolean;
   catalogProviderOrder: CatalogProviderId[];
   torrentProviders: TorrentProviderPreference[];
   myAnimeListClientId?: string;
@@ -33,6 +33,7 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   preferredQuality: '1080',
   preferredSubtitleLanguage: 'en',
+  useAniSkip: true,
   catalogProviderOrder: CATALOG_PROVIDERS.map((provider) => provider.id),
   torrentProviders: [{ id: 'subsplease', enabled: true }, { id: 'nyaa', enabled: true }]
 };
@@ -98,7 +99,7 @@ export function normalizeSettings(value: unknown): AppSettings {
         : DEFAULT_SETTINGS.preferredSubtitleLanguage,
     catalogProviderOrder: normalizeCatalogProviderOrder(settings.catalogProviderOrder),
     torrentProviders: normalizeTorrentProviders(settings.torrentProviders),
-    ...(settings.useAniSkip === true ? { useAniSkip: true } : {}),
+    useAniSkip: settings.useAniSkip === undefined ? DEFAULT_SETTINGS.useAniSkip : settings.useAniSkip === true,
     ...(myAnimeListClientId ? { myAnimeListClientId } : {}),
     ...(roomDisplayName ? { roomDisplayName } : {}),
     ...(settings.startOnline === false ? { startOnline: false } : {}),

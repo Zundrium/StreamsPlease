@@ -45,7 +45,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 - **The full archive.** Every SubsPlease show and its older episodes stay reachable, also when the metadata providers are down.
 - **Rich show pages.** Artwork, synopsis, genres, and scores come from AniList, MyAnimeList, Jikan, or Kitsu, in the order you choose. If one fails, the next one or a saved result takes over.
 - **Search across seasons.** Search checks the enabled torrent providers alongside the metadata catalog. The results and episode rows show where releases were found.
-- **Set episode priority.** Under **Account settings → Torrent providers**, turn each source on or off and change its position. Both start enabled. SubsPlease gets first choice by default and Nyaa.si fills gaps, including series missing from the archive.
+- **Set episode priority.** Under **Account settings → Providers → Torrent providers**, turn each source on or off and change its position. Both start enabled. SubsPlease gets first choice by default and Nyaa.si fills gaps, including series missing from the archive.
 - **Play season packs.** Pick one episode from a full-season torrent. StreamsPlease checks the file list and selects just that video. If a Nyaa.si release stalls, **Try another release** switches to an available alternative at the same quality.
 
 ### In-app playback
@@ -53,9 +53,9 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 - **Instant streaming.** Playback starts while the torrent downloads, and seeking jumps the download to the part you want.
 - **mpv inside.** Both platforms use in-process libmpv for episodes, including embedded subtitles and multiple audio tracks. Hardware decoding depends on the device.
 - **Responsive controls.** Phones get bottom navigation in portrait, touch-sized player controls and a compact landscape layout. The same interface adapts to tablets and resizable desktop windows.
-- **Opening and ending markers.** Blue and gold bands on the timeline show the opening and ending from named chapters. Turn on [AniSkip](https://api.aniskip.com/docs) in Account settings to look up missing timings. Playback continues through both.
+- **Opening and ending markers.** Hover over the blue or gold band on the timeline for its name and times. The player reads named chapters first and uses [AniSkip](https://api.aniskip.com/docs) by default for missing timings. You can turn off lookups in **Account settings → Playback**.
 - **Discord-friendly on Windows.** Video and audio stay in the StreamsPlease window, so screen sharing the app captures both.
-- **Next episode.** The player offers the next episode when the current one ends.
+- **Next episode.** The player offers the next episode when the ending starts. With no ending marker, it offers the next episode in the last 80 seconds. Playback continues until you choose to switch.
 - **Trailers.** Windows plays trailers in the same player. Android uses the trailer provider’s embed or watch page.
 
 ### A library that keeps track
@@ -63,10 +63,10 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 - **Watching, Backlog, Completed.** Airing shows come first in Watching. If you have episodes left, a series keeps its place for a week after the finale with a **Just finished airing** badge. Finish it sooner and it moves straight to Completed.
 - **Next episode countdown.** Once you've watched every available episode of an airing show, its library card shows how long until the next episode if a schedule is available.
 - **Resume where you stopped.** The position in an unfinished episode is saved, and an episode counts as watched at 80%.
-- **Personal ratings.** Rate a finished series from 1 to 10 and see up to four suggestions for what to watch next. Everyone in a room rates privately. Choose **?/10** on a card to rate later.
-- **MyAnimeList transfer.** Import ratings from a [MyAnimeList anime list export](https://myanimelist.net/panel.php?go=export) or save scores to XML under **Account settings → MyAnimeList transfer**. Turn off automatic prompts under **Rating prompt**.
+- **Personal ratings.** Rate a finished series from 1 to 10 and see up to four suggestions for what to watch next. Everyone in a room rates privately. In **Completed**, your score replaces the progress bar. Select **?/10** to rate later.
+- **MyAnimeList transfer.** Import ratings from a [MyAnimeList anime list export](https://myanimelist.net/panel.php?go=export) or save scores to XML under **Account settings → Ratings → MyAnimeList**. Turn off automatic prompts in **Ratings**.
 - **Backups.** Export the library to a file and import it again.
-- **Optional profile sync.** Create one private file in Google Drive and open it on your other device under **Account settings → Profile sync**. Library changes, episode progress, ratings and viewing preferences sync automatically. [Set up profile sync](docs/usage.md#sync-a-profile-with-google-drive).
+- **Optional profile sync.** Create one private file in Google Drive and open it on your other device under **Account settings → Account → Profile sync**. Library changes, episode progress, ratings and viewing preferences sync automatically. [Set up profile sync](docs/usage.md#sync-a-profile-with-google-drive).
 
 ### Discovery
 
@@ -86,7 +86,7 @@ Once you have a friend, StreamsPlease goes online and opens a room by default. C
 
 - **Add friends.** With no friends, you start offline. Choose **Watch together → Friends → Go online** to exchange friend codes, or right-click a name in a room.
 - **Invite a group.** Right-click a series poster, choose **Watch together**, pick an episode and invite friends. Select **Watching with** on the poster next time to pick up where you left off.
-- **Control who joins.** Lock your room or go offline at any time. In **Account settings → Friends & profile**, you can turn off automatic startup or show your current episode in friends’ lists. That preview is off by default.
+- **Control who joins.** Lock your room or go offline at any time. In **Account settings → Account → Friends & profile**, you can turn off automatic startup or show your current episode in friends’ lists. That preview is off by default.
 - **One host and up to seven guests.** The host controls playback. The room waits for people who are loading or buffering. Everyone keeps their own audio and subtitle settings.
 - **Device privacy.** Your device keeps its own friend code, contacts and shared bookmarks, even when you enable profile sync. Each participant downloads the episode independently over BitTorrent. You can still invite guests with a room code.
 
@@ -94,7 +94,7 @@ Both people need to be online in StreamsPlease. First contact uses a public [iro
 
 ## Install
 
-Version 2.5.0 adds Android support, profile sync and personal ratings. Open **Account settings** to find **Profile sync** at the top and the running version at the bottom of the sidebar. On a phone, tap **Account settings** again to show the menu.
+In version 2.6.0, **Account settings** groups the controls under **Account**, **Playback**, **Ratings**, **Providers** and **Seeding & cache**. Profile sync is at the top of **Account**. The version appears at the bottom of the sidebar. On a phone, tap **Account settings** again to show the menu.
 
 ### Windows x64
 

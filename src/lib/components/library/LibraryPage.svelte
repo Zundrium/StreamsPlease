@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { BookOpen, Check, Play, RotateCcw, Search, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import {
@@ -10,6 +10,7 @@
   import { Slider } from '$lib/components/ui/slider';
   import { Spinner } from '$lib/components/ui/spinner';
   import AnimatedProgress from '$lib/components/shared/AnimatedProgress.svelte';
+  import PersonalScoreButton from '$lib/components/ratings/PersonalScoreButton.svelte';
   import AnimePosterCard from '$lib/components/catalog/AnimePosterCard.svelte';
   import { airingNow, timeUntilAiring } from '$lib/components/catalog/AiringBar.svelte';
   import ContextToolbar from '$lib/components/shared/ContextToolbar.svelte';
@@ -40,6 +41,8 @@
     watchingShows
   } from '$lib/library';
   import { formatPlaybackTime } from '$lib/player/playback-state';
+  import { ratingSeries } from '$lib/ratings/model';
+  import { getRatings } from '$lib/ratings/store.svelte';
   import type {
     AniListRelationNode,
     AniListSeasonShow,
@@ -118,6 +121,8 @@
     onOpenConsumed?: () => void;
   } = $props();
 
+  const ratings = getRatings();
+  let progressFocus = $state<string>();
   let selectedShow = $state<SubsPleaseScheduleShow | null>(null);
   let schedule = $state<SubsPleaseScheduleResponse | null>(null);
   let selectedDay = $state<DayName | undefined>();
@@ -264,16 +269,17 @@
     return `library-progress-${entry.anilistId ?? entry.slug}`;
   }
 
-  async function commitProgress(entry: LibraryEntry, watched: number) {
+  function commitProgress(entry: LibraryEntry, watched: number) {
     const id = progressId(entry);
-    const thumb = document.getElementById(id)?.querySelector('[role="slider"]:focus-visible');
+    if (document.getElementById(id)?.querySelector('[role="slider"]:focus-visible')) progressFocus = id;
     onSetProgress(entry.slug, watched);
-    if (!thumb) return;
-    await tick();
-    if (!thumb.isConnected && !disposed) {
-      document.getElementById(id)?.querySelector<HTMLElement>('[role="slider"]')?.focus();
-    }
   }
+
+  $effect(() => {
+    if (!progressFocus || ratings.dialog) return;
+    document.getElementById(progressFocus)?.querySelector<HTMLElement>('[role="slider"], :scope > button:only-child')?.focus();
+    progressFocus = undefined;
+  });
 
   function goBack() {
     relationGeneration += 1;
@@ -362,6 +368,7 @@
 </script>
 
 {#snippet posterCard(entry: LibraryEntry)}
+  {@const completed = librarySection(entry) === 'completed'}
   {@const watched = watchedCount(entry)}
   {@const aired = entry.availableEpisodes.length}
   {@const nextEpisode = nextUnwatchedEpisode(entry)}
@@ -371,15 +378,18 @@
     title={entry.title}
     slug={entry.slug}
     anilistId={entry.anilistId}
-    {entry}
     {...posterSources(entry.imageUrl, scheduledProvider(entry.slug, schedule)?.show.image_url)}
     verdict={entry.discoveryVerdict}
-    airing={librarySection(entry) === 'completed' ? undefined : libraryAiringBadge(entry, now, scheduledPages)}
+    airing={completed ? undefined : libraryAiringBadge(entry, now, scheduledPages)}
     subsplease={Boolean(entry.subspleaseId || scheduledPages.has(entry.slug))}
     onOpen={() => openEntry(entry)}
   >
     {#snippet footer()}
-      {#if aired}
+      {#if completed}
+        <div id={progressId(entry)} class="mt-2">
+          <PersonalScoreButton series={ratingSeries(entry)} />
+        </div>
+      {:else if aired}
         {@const caughtUp = isCaughtUp(entry)}
         {@const airingAt = caughtUp ? posterAiringTime(entry) : undefined}
         {@const countdown = airingCountdown(timeUntilAiring(airingAt))}
@@ -423,7 +433,7 @@
             step={1}
             aria-label={`Progress for ${entry.title}: ${watched} of ${aired} watched`}
             class="h-7 min-w-0 flex-1 cursor-pointer max-sm:h-10 pointer-coarse:h-10 [&_[data-slot=slider-track]]:h-1 [&_[data-slot=slider-range]]:bg-chart-1 [&_[data-slot=slider-thumb]]:size-2.5 [&_[data-slot=slider-thumb]]:bg-(--text)"
-            onValueCommit={(value) => void commitProgress(entry, Number(value))}
+            onValueCommit={(value) => commitProgress(entry, Number(value))}
           />
           {#if airingAt && countdown}
             <time class="tracking-tight text-(--text)/80" role="timer" datetime={new Date(airingAt).toISOString()} title={new Date(airingAt).toLocaleString()}><span class="@max-[12rem]:sr-only">Next in </span>{countdown}</time>

@@ -78,14 +78,13 @@
     { value: 'nl', label: 'Dutch', description: 'Prefer Dutch captions' }
   ];
 
-  let section = $state('profile-sync');
   let transferOperation = $state<'export' | 'import' | null>(null);
   let transferStatus = $state<TransferStatus | null>(null);
   let catalogProviderOrder = $state<CatalogProviderId[]>(loadSettings().catalogProviderOrder);
   let catalogProviderStatus = $state('');
   let myAnimeListClientId = $state(loadSettings().myAnimeListClientId ?? '');
   let myAnimeListClientIdStatus = $state('');
-  let useAniSkip = $state(loadSettings().useAniSkip === true);
+  let useAniSkip = $state(loadSettings().useAniSkip);
 
   $effect(() => {
     const refresh = () => { catalogProviderOrder = loadSettings().catalogProviderOrder; };
@@ -171,11 +170,7 @@
   }
 </script>
 
-<SettingsLayout {appVersion} bind:active={section}>
-  <ProfileSyncSettings />
-  <ProfileSettings />
-  <RatingsSettings {libraryEntries} />
-  <SeedingSettingsPanel {section} />
+{#snippet playback()}
   <SettingsSection
     id="quality-title" title="Preferred quality"
     description="This quality will be selected first when you start an episode."
@@ -230,7 +225,7 @@
 
   <SettingsSection
     id="episode-markers-title" title="Opening and ending markers"
-    description="The timeline marks openings and endings from named chapters in the video. Playback continues through both."
+    description="Blue marks the opening and gold marks the ending. The player uses chapter times from the video first."
   >
     <div class="flex items-center gap-4 rounded-3xl bg-(--bg-elevated) px-5 py-4">
       <div class="flex-1">
@@ -250,7 +245,9 @@
       />
     </div>
   </SettingsSection>
+{/snippet}
 
+{#snippet providers()}
   <TorrentProviderSettings providers={torrentProviders} onChange={onTorrentProvidersChange} />
 
   <SettingsSection
@@ -315,6 +312,11 @@
     </ol>
     <p class="sr-only" aria-live="polite">{catalogProviderStatus}</p>
   </SettingsSection>
+{/snippet}
+
+{#snippet account()}
+  <ProfileSyncSettings />
+  <ProfileSettings />
 
   <SettingsSection
     id="library-data-title" title="Library data"
@@ -366,4 +368,14 @@
       {/if}
     </div>
   </SettingsSection>
-</SettingsLayout>
+{/snippet}
+
+{#snippet ratings()}
+  <RatingsSettings {libraryEntries} />
+{/snippet}
+
+{#snippet seeding(active: boolean)}
+  <SeedingSettingsPanel {active} />
+{/snippet}
+
+<SettingsLayout {appVersion} {account} {playback} {ratings} {providers} {seeding} />

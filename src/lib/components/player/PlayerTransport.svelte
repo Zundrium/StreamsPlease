@@ -14,9 +14,8 @@
   } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Slider } from '$lib/components/ui/slider';
-  import EpisodeMarkers from '$lib/components/player/EpisodeMarkers.svelte';
-  import type { EpisodeChapter, SegmentEpisode } from '$lib/player/episode-segments';
-  import { formatPlaybackTime } from '$lib/player/playback-state';
+  import PlayerTimeline from '$lib/components/player/PlayerTimeline.svelte';
+  import type { EpisodeSegment } from '$lib/types';
 
   type BufferedRange = {
     start: number;
@@ -34,8 +33,7 @@
     fullscreenMode,
     visible = true,
     bufferedRanges = [],
-    episode,
-    chapters = [],
+    segments = [],
     playbackLabel = 'Playback',
     transportLocked = false,
     onTogglePlayback,
@@ -57,8 +55,7 @@
     fullscreenMode: boolean;
     visible?: boolean;
     bufferedRanges?: BufferedRange[];
-    episode?: SegmentEpisode | null;
-    chapters?: EpisodeChapter[];
+    segments?: EpisodeSegment[];
     playbackLabel?: string;
     transportLocked?: boolean;
     onTogglePlayback: () => void | Promise<void>;
@@ -70,36 +67,6 @@
     onToggleFullscreen: () => void | Promise<void>;
     secondaryControls?: Snippet;
   } = $props();
-
-  const TIMELINE_STEP = 0.05;
-
-  function normalizeTimelineValue(value: number): number {
-    const clamped = Math.max(0, Math.min(100, value));
-    const stepsPerPercent = 1 / TIMELINE_STEP;
-    return Math.round(clamped * stepsPerPercent) / stepsPerPercent;
-  }
-
-  let timelineValue = $state(0);
-  let scrubbing = $state(false);
-  let displayedTime = $derived(
-    scrubbing && duration > 0 ? (timelineValue / 100) * duration : currentTime
-  );
-
-  $effect(() => {
-    if (!scrubbing) timelineValue = normalizeTimelineValue(progress);
-  });
-
-  function previewSeek(value: number) {
-    timelineValue = normalizeTimelineValue(Number(value));
-    scrubbing = true;
-  }
-
-  function commitSeek(value: number) {
-    const target = normalizeTimelineValue(Number(value));
-    timelineValue = target;
-    void onSeekAbsolute(target);
-    scrubbing = false;
-  }
 </script>
 
 <div
@@ -107,29 +74,10 @@
   onclick={(event) => event.stopPropagation()}
   role="presentation"
 >
-  <div class="grid grid-cols-[3rem_minmax(0,1fr)_3rem] items-center gap-1 text-xs text-white/70 sm:gap-3">
-    <span>{formatPlaybackTime(displayedTime)}</span>
-    <div class="relative">
-      <Slider
-        type="single"
-        value={timelineValue}
-        {bufferedRanges}
-        max={100}
-        step={TIMELINE_STEP}
-        disabled={transportLocked}
-        aria-label={`${playbackLabel} position`}
-        class="[&_[data-slot=slider-track]]:bg-white/20 [&_[data-slot=slider-buffer]]:bg-white/38 [&_[data-slot=slider-range]]:bg-white [&_[data-slot=slider-thumb]]:z-10 [&_[data-slot=slider-thumb]]:bg-white"
-        onValueChange={(value) => previewSeek(Number(value))}
-        onValueCommit={(value) => commitSeek(Number(value))}
-      />
-      {#if episode && duration > 0}
-        {#key episode}
-          <EpisodeMarkers {episode} {chapters} {duration} {displayedTime} />
-        {/key}
-      {/if}
-    </div>
-    <span class="text-right">{formatPlaybackTime(duration)}</span>
-  </div>
+  <PlayerTimeline
+    {currentTime} {duration} {progress} {bufferedRanges} {segments}
+    {playbackLabel} {transportLocked} {visible} {onSeekAbsolute}
+  />
 
   <div class="flex flex-col items-center justify-between gap-2 min-[35rem]:flex-row sm:gap-3">
     <div class="flex min-w-0 items-center gap-2 min-[35rem]:gap-1">

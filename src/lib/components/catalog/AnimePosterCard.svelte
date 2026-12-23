@@ -9,16 +9,12 @@
   import RevealImage from '$lib/components/shared/RevealImage.svelte';
   import PosterRankBadge from '$lib/components/catalog/PosterRankBadge.svelte';
   import TasteIndicator from '$lib/components/catalog/TasteIndicator.svelte';
-  import PersonalScoreButton from '$lib/components/ratings/PersonalScoreButton.svelte';
-  import type { AniListSeasonShow, DiscoveryVerdict, LibraryEntry } from '$lib/types';
+  import type { AniListSeasonShow, DiscoveryVerdict } from '$lib/types';
 
   let {
     title,
     slug,
     anilistId,
-    malId,
-    episodes,
-    entry,
     imageUrl = '',
     fallbackImageUrl,
     hoverDetails,
@@ -36,9 +32,6 @@
     title: string;
     slug: string;
     anilistId?: number;
-    malId?: number;
-    episodes?: number;
-    entry?: LibraryEntry;
     imageUrl?: string;
     fallbackImageUrl?: string;
     hoverDetails?: Pick<AniListSeasonShow, 'description' | 'genres'>;
@@ -164,15 +157,16 @@
 
     {#if !detail}
       <footer class="col-start-1 row-start-3 min-w-0 [&>button]:mt-2">
-        <div class="flex min-h-7 flex-wrap items-center justify-center gap-x-2 gap-y-1 px-1 pt-2 pb-1 text-[clamp(0.75rem,5.3cqw,1rem)]">
-          {#if !rank && score}
-            {@render rating(score)}
-          {/if}
-          <PersonalScoreButton series={{ title, slug, anilistId, malId, episodes }} {entry} />
-          {#if notice}
-            <span class="text-xs text-(--text)/65">{notice}</span>
-          {/if}
-        </div>
+        {#if (!rank && score) || notice}
+          <div class="flex min-h-7 flex-wrap items-center justify-center gap-x-2 gap-y-1 px-1 pt-2 pb-1 text-[clamp(0.75rem,5.3cqw,1rem)]">
+            {#if !rank && score}
+              {@render rating(score)}
+            {/if}
+            {#if notice}
+              <span class="text-xs text-(--text)/65">{notice}</span>
+            {/if}
+          </div>
+        {/if}
         <WatchingBadge {series} />
         {#if footer}
           {@render footer()}

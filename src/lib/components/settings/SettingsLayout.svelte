@@ -3,14 +3,14 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { ChevronDown, PanelLeft, Settings, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
-  import { Tabs, TabsList, TabsTrigger } from '$lib/components/ui/tabs';
-  import { settingsGroups } from '$lib/components/settings/sections';
+  import { Tabs, TabsContent, TabsList, TabsTrigger } from '$lib/components/ui/tabs';
+  import { settingsCategories, type SettingsCategory } from '$lib/components/settings/sections';
 
-  let { active = $bindable(), appVersion, children }: {
-    active: string;
+  let { appVersion, ...panels }: {
     appVersion?: string;
-    children: Snippet;
-  } = $props();
+  } & Record<SettingsCategory, Snippet<[boolean]>> = $props();
+
+  let active = $state('account');
 
   const desktop = new MediaQuery('(min-width: 48rem)');
   let pane: HTMLDivElement;
@@ -18,7 +18,7 @@
   let menu = $state<HTMLDivElement | null>(null);
   let expanded = $state(false);
 
-  function openSections(): void {
+  function openCategories(): void {
     if (!drawer) return;
     drawer.showModal();
     expanded = true;
@@ -27,7 +27,7 @@
     selected?.scrollIntoView({ block: 'nearest' });
   }
 
-  function selectSection(id: string): void {
+  function selectCategory(id: string): void {
     active = id;
     pane.scrollTop = 0;
     drawer?.close();
@@ -56,28 +56,22 @@
 
     <TabsList
       bind:ref={menu}
-      aria-label="Settings sections"
-      class="min-h-0 w-full flex-1 flex-col items-stretch gap-0.5 overflow-y-auto overscroll-contain rounded-none bg-transparent px-3 pt-0 pb-2"
+      aria-label="Settings categories"
+      class="min-h-0 w-full flex-1 flex-col items-stretch gap-1 overflow-y-auto overscroll-contain rounded-none bg-transparent px-3 pt-0 pb-2"
     >
-      {#each settingsGroups as group, index (group.title)}
-        <span
-          class="shrink-0 px-3 pb-1 text-[0.6875rem] font-semibold tracking-wider text-(--text)/55 uppercase {index ? 'mt-3' : ''}"
-          aria-hidden="true"
-        >{group.title}</span>
-        {#each group.sections as section (section.id)}
-          {@const Icon = section.icon}
-          <TabsTrigger
-            value={section.id}
-            class="group min-h-11 w-full shrink-0 justify-start gap-3 rounded-xl px-3 py-2 text-left text-sm whitespace-normal text-(--text)/75 hover:bg-(--text)/5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-chart-1 data-[state=active]:bg-chart-1/14 data-[state=active]:text-(--text) data-[state=active]:shadow-none md:pointer-fine:min-h-[clamp(2rem,4dvh-0.25rem,2.5rem)] md:pointer-fine:py-1.5"
-            onclick={() => drawer?.close()}
-            onkeydown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') drawer?.close();
-            }}
-          >
-            <Icon class="size-4 shrink-0 text-(--text)/55 group-data-[state=active]:text-chart-1" />
-            {section.label}
-          </TabsTrigger>
-        {/each}
+      {#each settingsCategories as category (category.id)}
+        {@const Icon = category.icon}
+        <TabsTrigger
+          value={category.id}
+          class="group min-h-11 w-full shrink-0 justify-start gap-3 rounded-xl px-3 py-2 text-left text-sm text-(--text)/75 hover:bg-(--text)/5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-chart-1 data-[state=active]:bg-chart-1/14 data-[state=active]:text-(--text) data-[state=active]:shadow-none"
+          onclick={() => drawer?.close()}
+          onkeydown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') drawer?.close();
+          }}
+        >
+          <Icon class="size-4 shrink-0 text-(--text)/55 group-data-[state=active]:text-chart-1" aria-hidden="true" />
+          {category.title}
+        </TabsTrigger>
       {/each}
     </TabsList>
 
@@ -92,7 +86,7 @@
 
 <main class="h-full min-h-0 min-w-0 bg-(--bg) text-(--text)" aria-label="Account settings">
   <Tabs
-    value={active} onValueChange={selectSection} orientation="vertical"
+    value={active} onValueChange={selectCategory} orientation="vertical"
     activationMode={desktop.current ? 'automatic' : 'manual'}
     class="h-full min-h-0 min-w-0 gap-0 md:flex-row"
   >
@@ -105,7 +99,7 @@
         <Button
           variant="ghost" aria-label="Open settings menu" aria-controls="settings-drawer" aria-expanded={expanded} aria-haspopup="dialog"
           class="h-10 gap-2.5 bg-transparent px-3 font-medium text-(--text) focus-visible:outline-2 focus-visible:outline-chart-1"
-          onclick={openSections}
+          onclick={openCategories}
         >
           <PanelLeft class="size-4" /> Account settings <ChevronDown class="size-3.5 text-(--text)/55" />
         </Button>
@@ -122,7 +116,11 @@
 
     <div bind:this={pane} class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-6 pb-12 sm:px-7 md:pt-10 lg:px-12 lg:pt-14">
       <div class="mx-auto w-full max-w-[44rem]">
-        {@render children()}
+        {#each settingsCategories as category (category.id)}
+          <TabsContent value={category.id} class="space-y-9 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-chart-1">
+            {@render panels[category.id](active === category.id)}
+          </TabsContent>
+        {/each}
       </div>
     </div>
   </Tabs>

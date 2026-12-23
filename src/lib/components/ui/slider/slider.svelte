@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { Slider as SliderPrimitive } from 'bits-ui';
 	import { cn, type WithoutChildrenOrChild } from '$lib/utils.js';
 
@@ -6,10 +7,12 @@
 		ref = $bindable(null),
 		value = $bindable(),
 		bufferedRanges = [],
+		trackOverlay,
 		orientation = 'horizontal',
 		class: className,
 		...restProps
 	}: WithoutChildrenOrChild<SliderPrimitive.RootProps> & {
+		trackOverlay?: Snippet;
 		bufferedRanges?: Array<{ start: number; end: number }>;
 	} = $props();
 
@@ -55,6 +58,7 @@
 				data-orientation={orientation}
 				class="absolute rounded-full bg-(--text) data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full"
 			/>
+			{@render trackOverlay?.()}
 		</span>
 		{#each thumbItems as thumb (thumb.index)}
 			<SliderPrimitive.Thumb

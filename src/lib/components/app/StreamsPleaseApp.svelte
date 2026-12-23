@@ -49,7 +49,7 @@
   } from '$lib/ratings/completion';
   import { RatingsStore, setRatings } from '$lib/ratings/store.svelte';
   import { connectProfileSync } from '$lib/sync/connect.svelte';
-  import { normalizeChapters, type EpisodeChapter } from '$lib/player/episode-segments';
+  import { nextEpisodeAvailable, normalizeChapters, type EpisodeChapter } from '$lib/player/episode-segments';
   import { episodeMediaUrl, openEpisodeStream } from '$lib/player/episode-stream';
   import {
     MPV_WINDOW_LABEL,
@@ -106,6 +106,7 @@
   import LibraryPage from '$lib/components/library/LibraryPage.svelte';
   import RatingDialog from '$lib/components/ratings/RatingDialog.svelte';
   import NextEpisodePrompt from '$lib/components/player/NextEpisodePrompt.svelte';
+  import { createEpisodeMarkers } from '$lib/components/player/episode-markers.svelte';
   import PlayerTransport from '$lib/components/player/PlayerTransport.svelte';
   import RoomPanel from '$lib/components/room/RoomPanel.svelte';
   import RoomOverlay from '$lib/components/room/RoomOverlay.svelte';
@@ -164,7 +165,6 @@
   const PLAYBACK_START_TIMEOUT_MS = 20_000;
   const PLAYBACK_PROBE_INTERVAL_MS = 250;
   const MEDIA_LOAD_TIMEOUT_MS = 8_000;
-  const NEXT_EPISODE_PROMPT_SECONDS = 80;
   const TORRENT_STATUS_INTERVAL_MS = 1_000;
   const PLAYER_UI_HIDE_DELAY_MS = 5_000;
   const SEEK_STEP_SECONDS = 10;
@@ -383,6 +383,11 @@
   );
 
   let episodeSurfaceLive = $derived(Boolean(current) && phase !== 'error' && episodeFrameShown);
+  const markers = createEpisodeMarkers({
+    episode: () => episodeSurfaceLive && !trailerPlayback ? playingEpisode : null,
+    chapters: () => chapters,
+    duration: () => playback.duration
+  });
   let videoTitle = $derived(current ? readableTitle(current.video.name) : 'Nothing played yet');
   let nowPlayingTitle = $derived(
     playingEpisode
@@ -492,13 +497,12 @@
       !current ||
       !playingEpisode ||
       !nextEpisode ||
-      playback.duration <= 0 ||
-      playback.time <= 0 ||
+      ratings.dialog ||
       nextEpisodeDismissedFor === episodePlaybackKey(playingEpisode)
     ) {
       return false;
     }
-    return playback.duration - playback.time <= NEXT_EPISODE_PROMPT_SECONDS;
+    return nextEpisodeAvailable(playback.time, playback.duration, markers.ending, markers.pending);
   });
 
   onMount(() => {
@@ -714,7 +718,8 @@
 
   $effect(() => {
     if (!watchedPlayback || trailerPlayback || !ratings.ready) return;
-    if (activeView === 'player' && !atPlaybackEnd(playback.time, playback.duration)) return;
+    if ((activeView === 'player' || markers.ending || markers.pending) &&
+      !atPlaybackEnd(playback.time, playback.duration, markers.ending, playback.paused)) return;
     offerPlaybackRating();
   });
 
@@ -1193,7 +1198,7 @@
     tracks = PREVIEW_TRACKS.map((track) => ({ ...track }));
     if (Number(openingEpisode?.episode) === 1) {
       chapters = normalizeChapters([
-        { time: 0, title: 'Prologue' }, { time: 35, title: 'OP' }, { time: 125, title: 'Part A' },
+        { time: 0, title: 'OP' }, { time: 90, title: 'Part A' },
         { time: 774, title: 'ED' }, { time: 864, title: 'Epilogue' }
       ]);
     }
@@ -1934,8 +1939,7 @@
               {fullscreenMode}
               visible={playerUiVisible}
               bufferedRanges={bufferedPlaybackRanges}
-              episode={episodeSurfaceLive && !trailerPlayback ? playingEpisode : null}
-              {chapters}
+              segments={markers.segments}
               playbackLabel="Playback"
               transportLocked={followsRoom}
               onTogglePlayback={togglePlayback}

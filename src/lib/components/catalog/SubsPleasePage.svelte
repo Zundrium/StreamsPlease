@@ -304,9 +304,6 @@
     title={preferredTitle(item.anime)}
     slug={item.page}
     anilistId={item.anime.id}
-    malId={item.anime.idMal}
-    episodes={item.anime.episodes}
-    {entry}
     {...matchPoster(item)}
     hoverDetails={mouseHover.current ? item.anime : undefined}
     verdict={entry?.discoveryVerdict}
@@ -462,7 +459,6 @@
                   title={provider.title}
                   slug={provider.page}
                   anilistId={entry?.anilistId}
-                  {entry}
                   {...archivePoster(provider, entry?.imageUrl)}
                   verdict={entry?.discoveryVerdict}
                   subsplease

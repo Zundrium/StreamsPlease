@@ -1,7 +1,6 @@
 <script lang="ts">
   import { AlertCircle, Check, HardDrive, Trash2, Users } from '@lucide/svelte';
   import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
-  import { isTransferSection } from '$lib/components/settings/sections';
   import { Alert, AlertDescription, AlertTitle } from '$lib/components/ui/alert';
   import { Badge } from '$lib/components/ui/badge';
   import { Button } from '$lib/components/ui/button';
@@ -31,8 +30,7 @@
 
   const POLL_INTERVAL_MS = 2_000;
 
-  let { section }: { section: string } = $props();
-  const active = $derived(isTransferSection(section));
+  let { active }: { active: boolean } = $props();
 
   let overview = $state<SeedingOverview | null>(null);
   let loadError = $state('');
@@ -50,7 +48,7 @@
   let seedingCount = $derived(overview?.episodes.filter((episode) => episode.status === 'seeding').length ?? 0);
 
   $effect(() => {
-    if (section !== 'seeding-episodes-title') confirmingRemoval = '';
+    if (!active) confirmingRemoval = '';
   });
 
   $effect(() => {

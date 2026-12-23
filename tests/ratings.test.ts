@@ -306,3 +306,16 @@ test('post-rating suggestions skip the seed, duplicates, ratings, followed, watc
   const index = new RatingIndex([{ anilistId: 4, title: '4', score: 3 }]);
   assert.deepEqual(afterSeriesRecommendations(7, media, library, index).map(({ id }) => id), [5, 6, 8, 9]);
 });
+
+test('playback waits for the ending to finish even when a post-credits scene follows', () => {
+  const ending = { kind: 'ending', start: 1300, end: 1390 } as const;
+  assert.equal(atPlaybackEnd(1300, 1440, ending), false);
+  assert.equal(atPlaybackEnd(1389.99, 1440, ending, true), false);
+  assert.equal(atPlaybackEnd(1390, 1440, ending), true);
+  assert.equal(atPlaybackEnd(1395, 1440, ending), true);
+  assert.equal(atPlaybackEnd(1389.5, 1390, ending, true), false);
+  assert.equal(atPlaybackEnd(1389.97, 1390, ending), false);
+  assert.equal(atPlaybackEnd(1389.97, 1390, ending, true), true);
+  assert.equal(atPlaybackEnd(1390, 1390, ending), true);
+  assert.equal(atPlaybackEnd(1390, 0, ending), false);
+});

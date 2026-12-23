@@ -123,15 +123,17 @@ other episodes in the pack. The room protocol already carries the episode number
 
 `MpvClient` observes mpv's [chapter list](https://mpv.io/manual/stable/#command-interface-chapter-list) as a node alongside the track list. The app consumes property events only. `src/lib/player/episode-segments.ts` validates chapter order and derives intervals from named chapters and the following boundary. Only a final ending can extend to the end of the file. Episode changes clear the chapters, and trailers have no episode markers.
 
-When enabled, `episode_segments` resolves a numeric episode's AniList ID to a MyAnimeList ID through the native AniList metadata cache. The [AniSkip adapter](https://api.aniskip.com/docs) requests opening and ending intervals over HTTPS. It prefers the closest reported runtime within ten seconds, rejects overlapping intervals and caches results in memory for an hour. Each player ignores stale responses and preserves local chapters when the sources disagree. Timings stay local to each viewer and have no effect on seeks or room synchronization.
+AniSkip lookups are enabled by default and can be disabled per device. When a chapter is missing, `episode_segments` resolves a numeric episode's AniList ID to a MyAnimeList ID through the native AniList metadata cache. The [AniSkip adapter](https://api.aniskip.com/docs) requests opening and ending intervals over HTTPS. It prefers the closest reported runtime within ten seconds, rejects overlapping intervals and caches results in memory for an hour. Each player ignores stale responses and preserves local chapters when the sources disagree. Timings stay local to each viewer and have no effect on seeks or room synchronization.
 
-In the browser preview, play episode 01 of **Black Torch** for named chapters and episode 02 for the optional lookup fixture.
+The timeline and prompts share one set of markers per playback session. The next episode becomes available at the start of the ending. The 80-second fallback waits for an outstanding lookup. Prompts follow the reported playback position, so previewing a seek has no effect.
+
+In the browser preview, play episode 01 of **Black Torch** for an opening at zero and an ending followed by an epilogue. Episode 02 uses the AniSkip fixture.
 
 ## Personal ratings
 
 The WebView stores a validated score list and prompt preference in `streamsplease.ratings.v1.<profile ID>`. Ratings use AniList IDs, with explicit MyAnimeList mappings and a provider slug fallback. The score index rejects conflicting numeric identities. Library JSON backups and room messages omit scores.
 
-Only progress changes can report a new library completion. Playback records that event at the normal watched threshold and defers the prompt to the end or exit. The current episode's metadata from next-episode planning also identifies a finale for room viewers without a complete library history. No extra mpv properties or room messages are used. Recommendations reuse the catalog coordinator with the completed series ID after the score has been saved.
+Only progress changes can report a new library completion. Playback records that event at the normal watched threshold. It defers the prompt until the ending finishes, the file ends or the episode is stopped or replaced. Without an ending marker, leaving the player also triggers the prompt. The current episode's metadata from next-episode planning also identifies a finale for room viewers without a complete library history. No extra mpv properties or room messages are used. Recommendations reuse the catalog coordinator with the completed series ID after the score has been saved.
 
 The file picker exposes the selected XML or gzip file to the WebView. The importer bounds the compressed and decoded input, rejects document type and entity declarations, and reads only the fields needed for ratings and list progress. The `rating_mappings` command uses the catalog identity resolver in batches of up to 200 IDs. The native `export_mal_ratings` command validates the rows, escapes XML and saves through the same platform-specific picker as library backups.
 

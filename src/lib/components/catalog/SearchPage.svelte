@@ -247,7 +247,7 @@
             {#each search.archiveResults as provider (provider.page)}
               {@const saved = savedEntry(undefined, provider.page)}
               <AnimePosterCard subsplease title={provider.title} slug={provider.page} anilistId={saved?.anilistId} imageUrl={posterUrl(saved?.imageUrl ?? '')}
-                entry={saved} verdict={saved?.discoveryVerdict} notice="Identity unverified" onOpen={() => openProvider(provider)} />
+                verdict={saved?.discoveryVerdict} notice="Identity unverified" onOpen={() => openProvider(provider)} />
             {/each}
           </div>
         </section>

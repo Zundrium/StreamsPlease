@@ -38,6 +38,7 @@ test('catalog provider order normalizes legacy and malformed settings without lo
     assert.deepEqual(loadSettings(), {
       preferredQuality: '720',
       preferredSubtitleLanguage: 'nl',
+      useAniSkip: true,
       catalogProviderOrder: DEFAULT_SETTINGS.catalogProviderOrder,
       torrentProviders: [{ id: 'subsplease', enabled: true }, { id: 'nyaa', enabled: true }]
     });
@@ -46,6 +47,7 @@ test('catalog provider order normalizes legacy and malformed settings without lo
     assert.deepEqual(loadSettings(), {
       preferredQuality: '720',
       preferredSubtitleLanguage: 'nl',
+      useAniSkip: true,
       catalogProviderOrder: ['kitsu', 'anilist', 'myanimelist', 'jikan'],
       torrentProviders: DEFAULT_SETTINGS.torrentProviders
     });
@@ -59,20 +61,22 @@ test('catalog provider order normalizes legacy and malformed settings without lo
   }
 });
 
-test('AniSkip lookups are off unless explicitly enabled and can be turned off again', () => {
+test('AniSkip defaults to on for new and existing profiles, preserves opt-outs and rejects malformed values', () => {
   const storage = new MemoryStorage();
   const originalWindow = globalThis.window;
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage: storage } });
   try {
-    for (const useAniSkip of [undefined, 'true', 1, {}, false]) {
+    assert.equal(loadSettings().useAniSkip, true);
+    for (const useAniSkip of [null, 'true', 1, {}, false]) {
       storage.setItem('streamsplease.settings.v1', JSON.stringify({ useAniSkip }));
-      assert.equal(loadSettings().useAniSkip, undefined);
+      assert.equal(loadSettings().useAniSkip, false);
     }
     saveSettings({ useAniSkip: true });
     saveSettings({ preferredQuality: '720' });
     assert.equal(loadSettings().useAniSkip, true);
     saveSettings({ useAniSkip: false });
-    assert.equal(loadSettings().useAniSkip, undefined);
+    saveSettings({ preferredSubtitleLanguage: 'nl' });
+    assert.equal(loadSettings().useAniSkip, false);
     assert.equal(loadSettings().preferredQuality, '720');
   } finally {
     Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow });

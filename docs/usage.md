@@ -5,19 +5,19 @@
 3. Switch embedded audio and subtitles through the player or details panel.
 4. On phones, use the bottom navigation in portrait or the compact top bar in landscape. Use the full-screen control to hide navigation during playback. Android Back closes the current panel or leaves full screen before leaving the page.
 5. Starting another episode releases the previous torrent. Fully downloaded episodes keep seeding until they reach the target ratio and are then deleted; partial downloads are paused and kept so they can resume quickly. When the cache exceeds 10 GB, the least recently watched episodes that are not playing are removed first. Seeding state and upload totals survive restarts. **Account settings → Seeding & cache** can cap the total upload rate (64 KiB/s minimum, unlimited by default); the header always shows the current total download and upload speed.
-6. The Library keeps airing shows at the front of **Watching**. If you still have episodes left, the series stays there for seven days after its finale, then returns to its usual place in Watching. Finishing the series moves it straight to **Completed**. Open a poster for details or adjust the slider below it to change your progress. When you catch up, the episode count changes to a countdown if the next release time is known.
+6. The Library keeps airing shows at the front of **Watching**. If you still have episodes left, the series stays there for seven days after its finale, then returns to its usual place in Watching. While watching, adjust the slider below a poster to change your progress. Finishing the series moves it straight to **Completed** and replaces the slider with your rating. Open the series and mark an episode unwatched to return it to **Watching**. When you catch up, the episode count changes to a countdown if the next release time is known.
 7. Each library show remembers where you stopped in an unwatched episode. Hover over the play button to see the episode and saved position. Starting that episode again resumes from the saved position. The position is saved every 10 seconds and whenever playback pauses. It is cleared once the episode is marked watched, which happens automatically at 80%.
 
 ## Account settings
 
-Select the account icon in the top bar. Choose a section on the left to open its controls on the right. The sidebar and form scroll independently. The application version stays at the bottom of the sidebar. On a narrow screen, tap **Account settings** to open the menu. Tap a section to return to the form or use Back to dismiss the menu.
+Select the account icon in the top bar. Choose **Account**, **Playback**, **Ratings**, **Providers** or **Seeding & cache** on the left to see all its controls on the right. The sidebar and form scroll independently. The application version stays at the bottom of the sidebar. On a narrow screen, tap **Account settings** to open the menu. Tap a category to return to the form or use Back to dismiss the menu.
 
 ## Sync a profile with Google Drive
 
 Sync starts off. You can use every local library and rating feature without connecting a file. Version 2.5.0 and later include **Profile sync** as the first section in **Account settings**.
 
 1. Sign in to [Drive for desktop](https://support.google.com/drive/answer/10838124?hl=en) on Windows and Google Drive on Android with access to the same private folder.
-2. On the device with your current library, open **Account settings → Profile sync** and choose **Create profile file**. Save `StreamsPlease.profile.json` in that folder. On Android select **Drive** in the [system file picker](https://developer.android.com/training/data-storage/shared/documents-files).
+2. On the device with your current library, open **Account settings → Account → Profile sync** and choose **Create profile file**. Save `StreamsPlease.profile.json` in that folder. On Android select **Drive** in the [system file picker](https://developer.android.com/training/data-storage/shared/documents-files).
 3. Wait for Drive to upload the file. On the second device, select **Open existing file** in the same settings and choose that file. Creating two files with the same name gives you two separate profiles.
 4. Add a series or change a rating. After Drive transfers the change, bring the other app to the foreground or choose **Sync now**. **Last file sync** reports when StreamsPlease last exchanged data with the file. Your provider controls when a change reaches other devices.
 
@@ -31,11 +31,13 @@ The file is **readable JSON**. Keep it private. Anyone with access can read your
 
 ## Opening and ending markers
 
-The blue **Opening** and gold **Ending** bands show where these sections start and end. Play or scrub into a band to see its time range. Markers do not skip anything or change the playback controls.
+The blue band marks the **Opening** and the gold band marks the **Ending**. Hover over either band with the mouse to see its name and time range. Touch and keyboard seeking work as before.
+
+**Watch next** appears when the ending starts. Without an ending marker the player uses the last 80 seconds. Playback continues through the credits and any extra scenes unless you choose another episode. In a room, only the host can start the next episode.
 
 StreamsPlease reads named chapters such as **OP** and **ED** from the video on your device. A scene after the credits stays outside the ending when it has its own chapter.
 
-For videos with missing markers, enable **Account settings → Opening & ending → Look up missing markers with AniSkip**. This option starts off. StreamsPlease asks AniList for the series mapping and sends the MyAnimeList series ID, episode number and rounded runtime to [AniSkip](https://api.aniskip.com/docs). Your video, filename and magnet stay on your device during this lookup.
+From version 2.6.0, **Look up missing markers with AniSkip** is on by default. You can switch it off under **Account settings → Playback** on each device. When a marker is missing and lookups are enabled, StreamsPlease asks AniList for the series mapping and sends the MyAnimeList series ID, episode number and rounded runtime to [AniSkip](https://api.aniskip.com/docs). Your video, filename and magnet stay on your device during this lookup.
 
 Community timings can differ between releases. The player keeps embedded timings and leaves gaps unmarked if a lookup fails, the edition differs substantially or the episode has no matching data.
 
@@ -51,22 +53,22 @@ The top right shows **Airing** or **Just finished airing**. The seven days start
 
 The bottom-left **SubsPlease** badge indicates a confirmed archive match. Other sources can still have episodes for a series without the badge. Open the series to check which provider supplies each episode.
 
-Open the series and select its **Taste status** to change it. Choose **Unknown** to remove the badge. The star percentage shows the catalog average. The person icon next to **?/10** is for your own score.
+Open the series and select its **Taste status** to change it. Choose **Unknown** to remove the badge. The star percentage shows the catalog average. Your personal score appears on the series page and in the **Completed** section of your library.
 
 ## Rate a series
 
-When you finish a series, choose a number from **1** to **10** to save your score. Playback marks an episode watched at 80% and waits until the end or until you leave the episode to ask. Completing a series with its progress slider or watched switch asks immediately. **Not now** or Escape leaves the score blank.
+When you finish a series, choose a number from **1** to **10** to save your score. Playback marks an episode watched at 80%. For a completed series, the rating prompt appears when the ending finishes, even if a scene follows it. Without an ending marker, the prompt appears at the end of playback or when you leave. Completing a series with its progress slider or watched switch asks immediately. **Not now** or Escape leaves the score blank.
 
 The host and each guest rate independently. A guest watching a known finale can rate it even without the series in their own library. The room never receives scores. Devices linked to the same private profile file share one set of scores.
 
-Choose **?/10** below a poster or **Your rating** on the series page to rate later. Choose an existing score to change or clear it. Search your scores under **Account settings → Your ratings**. Under **Rating prompt**, you can turn off **Ask me to rate finished series**. Manual rating stays available.
+Choose **?/10** under a completed series or **Your rating** on its details page to rate later. Choose an existing score to change or clear it. In **Account settings → Ratings**, you can search your scores and turn off **Ask me to rate finished series**. Manual rating stays available.
 
 After you rate a newly completed series, **What to watch next** shows up to four similar titles from your catalog providers. Open a cover for series details. Suggestions use the finished series ID. Your score stays private and is saved even if suggestions are unavailable. Discovery keeps using your separate taste badges.
 
 ### Transfer MyAnimeList ratings
 
 1. Sign in to [MyAnimeList’s export page](https://myanimelist.net/panel.php?go=export) and export your anime list.
-2. In **Account settings → MyAnimeList transfer**, select **Import ratings** and choose the downloaded `.xml.gz` or an uncompressed `.xml`. No Client ID is needed.
+2. In **Account settings → Ratings → MyAnimeList**, select **Import ratings** and choose the downloaded `.xml.gz` or an uncompressed `.xml`. No Client ID is needed.
 3. Check the import counts. **Replace existing ratings** starts off so local scores win. Unrated, repeated and invalid entries are skipped. The import leaves your library and watch history unchanged.
 
 The app reads the file on this device. It accepts up to 10,000 anime entries and 32 MiB before and after decompression. Entries without an AniList match stay searchable under **Your ratings** with their MyAnimeList IDs. If the catalog is unavailable, import the file again later to retry matching. Leave **Replace existing ratings** off to keep your current scores.
@@ -75,7 +77,7 @@ The app reads the file on this device. It accepts up to 10,000 anime entries and
 
 ## Torrent providers
 
-Open **Account settings → Torrent providers**. Use the switches to choose sources and the arrows or drag handles to set their order. Changes are saved on this device. Both providers start enabled, with SubsPlease first.
+Open **Account settings → Providers → Torrent providers**. Use the switches to choose sources and the arrows or drag handles to set their order. Changes are saved on this device. Both providers start enabled, with SubsPlease first.
 
 Search checks the enabled sources in parallel with the anime catalog. On a series page, the first provider with a valid release wins for each episode. If SubsPlease has episodes 1 and 3 and Nyaa.si has episodes 2 and 3, the default order takes only episode 2 from Nyaa.si. Preferred quality applies within the chosen provider. With both sources off, you can still look up catalog information.
 
@@ -89,9 +91,9 @@ If a torrent stalls or cannot start, use **Try another release** when available.
 
 ## Catalog metadata
 
-AniList is preferred by default. Reorder AniList, official MyAnimeList, Jikan, and Kitsu in **Account settings → Catalog providers** separately from torrent priority.
+AniList is preferred by default. Reorder AniList, official MyAnimeList, Jikan, and Kitsu in **Account settings → Providers → Catalog provider order** separately from torrent priority.
 The official MyAnimeList API requires your public application **Client ID**, obtained from
-[MyAnimeList API settings](https://myanimelist.net/apiconfig). Enter it under **Account settings → MyAnimeList API**. Keep your client secret
+[MyAnimeList API settings](https://myanimelist.net/apiconfig). Enter it under **Account settings → Providers → Official MyAnimeList access**. Keep your client secret
 and OAuth token private. The public ID is saved locally and sent only to native official MyAnimeList requests as
 `X-MAL-CLIENT-ID`. Without it, the official adapter is skipped; Jikan remains a credential-free,
 unofficial source of MyAnimeList data.
@@ -125,7 +127,7 @@ Open **Watch together** next to Account settings in the header. On smaller windo
 
 ### Add a friend
 
-1. Open **Account settings → Friends & profile** to change your generated username. The same name appears in rooms and on friend requests. Changing it keeps your identity and contacts.
+1. Open **Account settings → Account → Friends & profile** to change your generated username. The same name appears in rooms and on friend requests. Changing it keeps your identity and contacts.
 2. With no friends, StreamsPlease starts offline. Choose **Watch together → Friends → Go online** to exchange codes. Both people need to be online at the same time. The green dot in the header means you can receive invites.
 3. Choose **Copy friend code** and share it with the other person. They paste it under **Add by friend code** and choose **Send request**. If the field is hidden, select **Add friend** first.
 4. Check the name and ID on the request, then accept or decline. Names can be identical. You can also right-click a participant in the room panel or player and choose **Add friend**.
@@ -138,7 +140,7 @@ After you add your first friend, StreamsPlease opens a room for you. From then o
 
 Friends who join sync to your current episode and position, even when paused. If nothing is loaded, they wait for you to choose an episode. When the last guest leaves, you can keep watching on your own. The compact player overlay appears when someone joins.
 
-Use **Room → Lock room** to prevent new joins while staying online. Choose **Friends → Go offline** while alone or **Room → End room** to stay offline for the rest of the session. To start offline every time, turn off **Go online at startup** in **Account settings → Friends & profile**.
+Use **Room → Lock room** to prevent new joins while staying online. Choose **Friends → Go offline** while alone or **Room → End room** to stay offline for the rest of the session. To start offline every time, turn off **Go online at startup** in **Account settings → Account → Friends & profile**.
 
 ### Choose an episode
 

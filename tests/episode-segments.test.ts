@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { callPreviewBackend } from '../src/lib/backend/preview.ts';
 import {
-  chapterSegments, mergeEpisodeSegments, normalizeChapters, segmentRequest
+  chapterSegments, mergeEpisodeSegments, nextEpisodeAvailable, normalizeChapters, segmentRequest
 } from '../src/lib/player/episode-segments.ts';
 import { OBSERVED_PROPERTIES } from '../src/lib/player/mpv-config.ts';
 
@@ -48,7 +48,35 @@ test('malformed chapter lists cannot generate partial or fabricated boundaries',
   }
 });
 
-test('online timings require opt-in, a known ID, a numbered episode, a runtime and missing markers', () => {
+test('a zero-time opening starts at the left edge and stays there when online timings are merged', () => {
+  const first = { kind: 'opening', start: 0, end: 90 };
+  const embedded = chapterSegments(normalizeChapters([{ time: 0, title: 'OP' }, { time: 90 }]), 1440);
+  assert.deepEqual(embedded, [first]);
+  assert.deepEqual(mergeEpisodeSegments(embedded, [{ ...first, start: 2 }, ending], 1440), [first, ending]);
+});
+
+test('next episode follows the ending start, including earlier and later endings, and hides on rewind', () => {
+  const early = (time: number) => nextEpisodeAvailable(time, 1440, ending, false);
+  assert.equal(early(1299.99), false);
+  assert.equal(early(1300), true);
+  assert.equal(early(1391), true);
+  assert.equal(early(1280), false);
+  const late = { ...ending, start: 1395, end: 1440 };
+  assert.equal(nextEpisodeAvailable(1360, 1440, late, false), false);
+  assert.equal(nextEpisodeAvailable(1395, 1440, late, true), true);
+});
+
+test('the 80-second fallback waits for missing ending data and survives a failed lookup', () => {
+  assert.equal(nextEpisodeAvailable(1359.9, 1440, undefined, false), false);
+  assert.equal(nextEpisodeAvailable(1360, 1440, undefined, true), false);
+  assert.equal(nextEpisodeAvailable(1360, 1440, undefined, false), true);
+  assert.equal(nextEpisodeAvailable(1440, 1440, undefined, true), true);
+  assert.equal(nextEpisodeAvailable(0, 50, undefined, false), false);
+  assert.equal(nextEpisodeAvailable(20, 0, undefined, false), false);
+  assert.equal(nextEpisodeAvailable(NaN, 1440, ending, false), false);
+});
+
+test('online timings require an enabled lookup, known ID, numbered episode, runtime and missing markers', () => {
   assert.equal(segmentRequest(false, series, 1440, []), undefined);
   assert.equal(segmentRequest(true, series, 1440, [opening, ending]), undefined);
   for (const episode of ['0', '00', '01.5', '12v2', 'OVA', 'SP1', '123456', '-1', '1 ']) {
