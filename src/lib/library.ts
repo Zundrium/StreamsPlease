@@ -509,9 +509,9 @@ function airingFields(
     ? airingDateTimestamp(metadata.endDate) ?? previous?.finishedAt ??
       (justEnded ? airingTimestamp(Math.floor(Date.parse(now) / 1000)) : undefined)
     : undefined;
-  const nextAiringAt = complete ? undefined : reportedStatus === undefined
-    ? previous?.nextAiringAt
-    : status === 'RELEASING' ? airingTimestamp(metadata.nextAiringEpisode?.airingAt) : undefined;
+  const nextAiringAt = !complete && status === 'RELEASING'
+    ? airingTimestamp(metadata.nextAiringEpisode?.airingAt) ?? previous?.nextAiringAt
+    : undefined;
   return { status, episodeCount, finishedAt, nextAiringAt };
 }
 
@@ -649,17 +649,20 @@ export function librarySection(entry: LibraryEntry): LibrarySection | undefined 
   return nextUnwatchedEpisode(entry) ? 'watching' : 'completed';
 }
 
-export function libraryAiringBadge(entry: LibraryEntry, now = Date.now()) {
+export function libraryAiringBadge(entry: LibraryEntry, now = Date.now(), scheduled?: ReadonlySet<string>) {
+  if (!entry.status && scheduled?.has(entry.slug) && !isSeriesComplete(entry)) return 'Airing';
   const status = entry.status === 'RELEASING' && isSeriesComplete(entry) ? 'FINISHED' : entry.status;
   return airingBadge(status, entry.finishedAt, now);
 }
 
-export function watchingShows(entries: readonly LibraryEntry[], now = Date.now()): LibraryEntry[] {
+export function watchingShows(
+  entries: readonly LibraryEntry[], now = Date.now(), scheduled?: ReadonlySet<string>
+): LibraryEntry[] {
   const airing: LibraryEntry[] = [];
   const other: LibraryEntry[] = [];
   for (const entry of entries) {
     if (librarySection(entry) !== 'watching') continue;
-    (libraryAiringBadge(entry, now) ? airing : other).push(entry);
+    (libraryAiringBadge(entry, now, scheduled) ? airing : other).push(entry);
   }
   return [...airing, ...other];
 }

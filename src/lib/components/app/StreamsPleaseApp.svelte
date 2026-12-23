@@ -1312,7 +1312,8 @@
 
   function returnToShowDetails() {
     if (!playingEpisode) return;
-    requestedShowSlug = playingLibraryEntry?.slug ?? (!archiveEnabled && playingEpisode.anilistId
+    const useCatalogId = !archiveEnabled || episodeOriginView === 'subsplease';
+    requestedShowSlug = playingLibraryEntry?.slug ?? (useCatalogId && playingEpisode.anilistId
       ? catalogPage(playingEpisode.anilistId) : playingEpisode.slug);
     theaterMode = false;
     activeView = episodeDetailsView();
@@ -1321,6 +1322,7 @@
 
   function episodeDetailsView(): AppView {
     if (playingLibraryEntry) return 'library';
+    if (episodeOriginView === 'subsplease' && playingEpisode?.anilistId) return 'subsplease';
     if (!archiveEnabled || (playingEpisode && catalogPageId(playingEpisode.slug))) return 'search';
     return episodeOriginView === 'search' ? 'search' : 'subsplease';
   }

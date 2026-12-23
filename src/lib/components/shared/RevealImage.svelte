@@ -29,6 +29,7 @@
 
   async function handleLoad(event: Event) {
     const image = event.currentTarget as HTMLImageElement;
+    if (!image.isConnected) return;
     const expectedSrc = src;
 
     try {
@@ -43,7 +44,8 @@
     }
   }
 
-  function handleError() {
+  function handleError(event: Event) {
+    if (!(event.currentTarget as HTMLImageElement).isConnected) return;
     failedSrc = src;
     loadedSrc = '';
     if (src === primarySrc) failedPrimary = primarySrc;

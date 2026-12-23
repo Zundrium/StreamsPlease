@@ -320,6 +320,29 @@ test('recent finales keep their position among airing series until watched or se
   assert.equal(entries[0], old);
 });
 
+test('a current weekly schedule identifies older entries without overriding finished or paused shows', () => {
+  const now = Date.parse(T1);
+  const legacy = entry({ day: 'Friday', airingTime: '15:30' });
+  const scheduled = new Set([legacy.slug]);
+  const old = entry({ slug: 'old', status: 'FINISHED' });
+  assert.equal(libraryAiringBadge(legacy, now), undefined);
+  assert.equal(libraryAiringBadge(legacy, now, scheduled), 'Airing');
+  assert.deepEqual(watchingShows([old, legacy], now, scheduled), [legacy, old]);
+  assert.equal(libraryAiringBadge({ ...legacy, episodeCount: 3 }, now, scheduled), undefined);
+  for (const status of ['FINISHED', 'HIATUS', 'NOT_YET_RELEASED', 'CANCELLED']) {
+    assert.equal(libraryAiringBadge({ ...legacy, status }, now, scheduled), undefined);
+  }
+});
+
+test('a season provider without a next-airing field preserves the known countdown', () => {
+  const airing = entry({ status: 'RELEASING', episodeCount: 12, nextAiringAt: 1_800_000_000 });
+  const show = { id: 1, season: 'WINTER' as const, seasonYear: 2025, title: { romaji: 'Show A' }, status: 'RELEASING' };
+  const [refreshed] = syncLibrarySeason([airing], [show], T1);
+  assert.equal(refreshed.nextAiringAt, airing.nextAiringAt);
+  const [finished] = syncLibrarySeason([refreshed], [{ ...show, status: 'FINISHED' }], T1);
+  assert.equal(finished.nextAiringAt, undefined);
+});
+
 test('a provider-only finale refresh starts one grace period and keeps it across reloads and progress changes', () => {
   const initial = entry({ status: 'RELEASING', availableEpisodes: ['01', '02'], episodeCount: 3 });
   const show = details(initial.slug, 1);

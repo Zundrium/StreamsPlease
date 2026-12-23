@@ -131,6 +131,8 @@
   let libraryShows = $derived(entries.filter((entry) => entry.following));
   const needsSchedule = $derived(libraryShows.some((entry) => !isSeriesComplete(entry) &&
     (entry.status === undefined || entry.status === 'RELEASING')));
+  const scheduledPages = $derived(new Set(Object.values(schedule?.schedule ?? {})
+    .flatMap((shows) => Array.isArray(shows) ? shows.map((show) => show?.page) : [])));
   const now = $derived(airingNow());
   let backlogShows = $derived.by(() =>
     entries
@@ -140,7 +142,7 @@
       )
   );
   let filteredLibraryShows = $derived(filterEntries(libraryShows, query));
-  let filteredWatchingShows = $derived(watchingShows(filteredLibraryShows, now));
+  let filteredWatchingShows = $derived(watchingShows(filteredLibraryShows, now, scheduledPages));
   let filteredCompletedShows = $derived(
     filteredLibraryShows.filter((entry) => librarySection(entry) === 'completed')
   );
@@ -373,8 +375,8 @@
     anilistId={entry.anilistId}
     {...posterSources(entry.imageUrl, scheduledProvider(entry.slug, schedule)?.show.image_url)}
     verdict={entry.discoveryVerdict}
-    airing={librarySection(entry) === 'completed' ? undefined : libraryAiringBadge(entry, now)}
-    subsplease={Boolean(entry.subspleaseId || scheduledProvider(entry.slug, schedule))}
+    airing={librarySection(entry) === 'completed' ? undefined : libraryAiringBadge(entry, now, scheduledPages)}
+    subsplease={Boolean(entry.subspleaseId || scheduledPages.has(entry.slug))}
     onOpen={() => openEntry(entry)}
   >
     {#snippet footer()}

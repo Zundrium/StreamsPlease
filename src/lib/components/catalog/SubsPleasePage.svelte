@@ -32,7 +32,7 @@
     type SeasonTitle
   } from '$lib/catalog/season.svelte';
   import { scheduledProvider as scheduledProviderIn } from '$lib/catalog/media';
-  import { catalogPage } from '$lib/torrent/providers';
+  import { catalogPage, catalogPageId } from '$lib/torrent/providers';
   import { byRating, topRanked } from '$lib/catalog/ranking';
   import { hasSeriesPrequel } from '$lib/discovery/airing';
   import { libraryEntryMatches } from '$lib/library';
@@ -167,8 +167,18 @@
 
   $effect(() => {
     const slug = openSlug;
+    if (!slug) return;
+    const id = catalogPageId(slug);
+    if (seasonCatalog.catalogLoading) return;
+    const item = seasonCatalog.seasonTitles.find((row) => id ? row.anime.id === id : row.page === slug);
+    if (item || id) {
+      if (item) openSeasonShow(item);
+      else selectedShow = { page: slug, title: 'Series', anilist_id: id, image_url: '', time: '' };
+      onOpenConsumed();
+      return;
+    }
     const index = seasonCatalog.providerIndex;
-    if (!slug || !index) return;
+    if (!index) return;
 
     const provider = index.shows.find((show) => show.page === slug);
     mode = 'archive';
