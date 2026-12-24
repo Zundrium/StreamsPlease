@@ -69,6 +69,8 @@ pub fn run() {
             devices::device_pair_stop,
             devices::device_link,
             devices::device_remove,
+            devices::device_playing,
+            devices::device_pause,
             #[cfg(target_os = "android")]
             devices::device_scan,
             torrent::add_magnet,

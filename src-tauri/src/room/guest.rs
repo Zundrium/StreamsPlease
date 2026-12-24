@@ -158,6 +158,8 @@ impl GuestSession {
             RoomOutbound::Status { status } => GuestMessage::Status { status },
             RoomOutbound::Ping { ping_id, sent_at } => GuestMessage::Ping { ping_id, sent_at },
             RoomOutbound::Playback { playing } => GuestMessage::Playback { playing },
+            RoomOutbound::Enqueue { media } => GuestMessage::Enqueue { media },
+            RoomOutbound::Dequeue { item } => GuestMessage::Dequeue { item },
             _ => return Err("Only the host can send this room message.".into()),
         };
         self.link.push(message);
@@ -366,6 +368,7 @@ impl Follower {
                 HostMessage::Welcome { .. } => break Some(CloseReason::Failed),
                 HostMessage::Closed { reason } => break Some(reason),
                 HostMessage::State { state } => RoomEvent::State { state },
+                HostMessage::Queue { items } => RoomEvent::Queue { items },
                 HostMessage::Roster { participants } => {
                     if !self.valid_roster(&participants, self_id) {
                         break Some(CloseReason::Failed);

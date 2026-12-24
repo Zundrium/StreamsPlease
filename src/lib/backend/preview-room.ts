@@ -2,6 +2,7 @@ import { PREVIEW_PEOPLE, previewInvite } from '$lib/backend/preview-social';
 import type { Friend } from '$lib/types';
 import { localNow } from '$lib/room/clock';
 import { friendCodeFromInvite } from '$lib/social/codes';
+import { WatchQueue } from '$lib/room/queue';
 import { READY_SETTLE_MS, START_LEAD_MS, cleanDisplayName } from '$lib/room/protocol';
 import type {
   GuestStatus,
@@ -23,6 +24,7 @@ const PLAY_FOR_MS = 20_000;
 const PAUSE_FOR_MS = 3_000;
 const SEEK_BY_SECONDS = 60;
 const LOOP_AFTER_SECONDS = 600;
+const ENQUEUE_AFTER_MS = 4_000;
 
 type PreviewGuest = {
   id: number;
@@ -61,6 +63,7 @@ export class PreviewRoom {
   private nextGuest = 3;
   private hostFriend = PREVIEW_PEOPLE.host;
   private selfStatus: GuestStatus | null = null;
+  private queue = new WatchQueue();
 
   constructor(media: RoomMedia, now: () => number = localNow, setTimer: SetTimer = defaultSetTimer) {
     this.media = media;
@@ -72,6 +75,9 @@ export class PreviewRoom {
     this.reset('host', onEvent);
     if (simulateGuests) {
       for (const guest of PREVIEW_GUESTS) this.later(guest.joinsAfterMs, () => { if (!this.invited) this.guestJoins(guest); });
+      this.later(ENQUEUE_AFTER_MS, () => {
+        if (this.guests.has(1)) this.emit({ type: 'peerEnqueue', id: 1, media: { ...this.media, episode: '02' } });
+      });
     }
     return { invite: PREVIEW_INVITE };
   }
@@ -104,6 +110,8 @@ export class PreviewRoom {
     this.emit({ type: 'route', id: 0, route: 'direct' });
     this.emit({ type: 'state', state: this.state });
     this.emitRoster();
+    this.queue.add({ ...this.media, episode: '02' }, 0, this.hostFriend.name);
+    this.emit({ type: 'queue', items: this.queue.items });
     return { selfId: SELF_ID, hostName: this.hostFriend.name };
   }
 
@@ -138,6 +146,7 @@ export class PreviewRoom {
     this.guests = new Map();
     this.state = null;
     this.selfStatus = null;
+    this.queue = new WatchQueue();
   }
 
   private later(ms: number, run: () => void): void {
@@ -196,6 +205,12 @@ export class PreviewRoom {
         playing: false, wantsPlay: message.playing, position: this.livePosition(this.state), hostTime: this.now()
       });
       this.hostPlays();
+      return;
+    }
+    if (message.type === 'enqueue' || message.type === 'dequeue') {
+      if (message.type === 'enqueue') this.queue.add(message.media, SELF_ID, this.selfName);
+      else this.queue.remove(message.item, SELF_ID);
+      this.emit({ type: 'queue', items: this.queue.items });
       return;
     }
     if (message.type !== 'status') return;

@@ -16,6 +16,7 @@ import type {
   BackendResult
 } from '$lib/backend/commands';
 import type {
+  DevicePlayback,
   AnimeSeason,
   AniListSearchResult,
   AniListSeasonResponse,
@@ -474,6 +475,12 @@ let demoProfile = '';
 let demoRevision = 0;
 let demoEvents: RoomChannel | undefined;
 let demoPairing: ReturnType<typeof setTimeout> | undefined;
+const demoPlayback: DevicePlayback = {
+  media: { magnet: SINTEL_MAGNET, title: 'Sintel', episode: '03', slug: 'sintel', imageUrl: '', quality: '1080' },
+  playing: true, position: 754, duration: 1_420, speed: 1
+};
+const demoStarted = Date.now();
+let demoPausedAt = 0;
 const DEMO_CODE = 'spdevice1:preview#preview';
 
 function linkDemo(device: string): ProfileLink {
@@ -549,6 +556,11 @@ const previewHandlers: PreviewHandlers = {
     if (!demoLink) clearTimeout(demoPairing);
     return demoLink;
   },
+  device_playing: () => ({
+    ...demoPlayback, playing: !demoPausedAt,
+    position: Math.min(demoPlayback.duration, demoPlayback.position + ((demoPausedAt || Date.now()) - demoStarted) / 1_000)
+  }),
+  device_pause: () => { demoPausedAt ||= Date.now(); },
   runtime_info: () => ({
     appVersion: `${manifest.version} (preview)`,
     engine: 'librqbit',

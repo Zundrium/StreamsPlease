@@ -15,9 +15,13 @@
   import InvitePicker from '$lib/components/social/InvitePicker.svelte';
   import SocialNotices from '$lib/components/social/SocialNotices.svelte';
   import { getTogether } from '$lib/social/context';
+  import RoomQueue from '$lib/components/room/RoomQueue.svelte';
   import RoomRoster from '$lib/components/room/RoomRoster.svelte';
   import { MAX_INVITE_LENGTH, MAX_NAME_LENGTH } from '$lib/room/protocol';
   import type { RoomCloseReason } from '$lib/room/protocol';
+  import type { EpisodePlaybackRequest } from '$lib/types';
+
+  let { suggestion }: { suggestion: EpisodePlaybackRequest | null } = $props();
   const together = getTogether();
   const { room, social, close: onClose } = together;
 
@@ -156,6 +160,7 @@
           </Button>
         {/if}
         <RoomRoster participants={room.roster} routes={room.routes} selfId={0} onRemove={room.remove} />
+        {#if together.canQueue}<RoomQueue {suggestion} />{/if}
         {#if together.waiting}
           <p role="status" class="flex items-center gap-2 text-sm text-(--text)/65"><Spinner class="size-4" />Waiting for friends to join · {together.waiting}</p>
         {:else if together.canShareEpisode}
@@ -185,6 +190,7 @@
           <p class="flex items-center gap-3 text-sm text-(--text)/60" role="status" aria-live="polite"><Spinner class="size-4" />Reconnecting to the host</p>
         {/if}
         <RoomRoster participants={room.roster} routes={room.routes} selfId={room.selfId} />
+        <RoomQueue {suggestion} />
         <Button variant="ghost" onclick={() => void together.leave()}>Leave room</Button>
       {/if}
       {#if together.panel === 'room' && (room.role === 'solo' || room.idleHost)}

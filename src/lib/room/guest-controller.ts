@@ -3,7 +3,7 @@ import {
   CLOCK_BURST_INTERVAL_MS,
   CLOCK_BURST_SAMPLES,
   CLOCK_SAMPLE_INTERVAL_MS,
-  PLAYBACK_REQUEST_INTERVAL_MS,
+  GUEST_REQUEST_INTERVAL_MS,
   STATUS_HEARTBEAT_MS,
   STATUS_PROGRESS_INTERVAL_MS,
   TICK_MS
@@ -11,8 +11,11 @@ import {
 import type {
   GuestStatus,
   Participant,
+  QueueItem,
   RoomEvent,
   RoomLinkStatus,
+  RoomMedia,
+  RoomOutbound,
   RoomState,
   RoomTransport,
   SetTimer
@@ -40,6 +43,7 @@ export class GuestController {
   private state: RoomState | null = null;
   private lastSeq = -1;
   private participants: Participant[] = [];
+  private items: QueueItem[] | null = null;
   private linkStatus: RoomLinkStatus = 'connected';
   private local: LocalPlayback = IDLE_PLAYBACK;
   private attached = true;
@@ -73,16 +77,28 @@ export class GuestController {
     return this.participants;
   }
 
+  get queue(): QueueItem[] | null {
+    return this.items;
+  }
+
   get link(): RoomLinkStatus {
     return this.linkStatus;
   }
 
   play(): void {
-    this.requestPlayback(true);
+    if (this.state?.media) this.request({ type: 'playback', playing: true });
   }
 
   pause(): void {
-    this.requestPlayback(false);
+    if (this.state?.media) this.request({ type: 'playback', playing: false });
+  }
+
+  enqueue(media: RoomMedia): boolean {
+    return this.request({ type: 'enqueue', media });
+  }
+
+  dequeue(item: number): boolean {
+    return this.request({ type: 'dequeue', item });
   }
 
   localChanged(local: LocalPlayback): void {
@@ -110,6 +126,9 @@ export class GuestController {
       case 'roster':
         this.participants = event.participants;
         break;
+      case 'queue':
+        this.items = event.items;
+        break;
       case 'pong':
         this.acceptPong(event.pingId, event.hostTime);
         return;
@@ -134,11 +153,12 @@ export class GuestController {
   }
 
   // A held key must not exceed the host's message limit, which drops the guest.
-  private requestPlayback(playing: boolean): void {
+  private request(message: RoomOutbound): boolean {
     const now = this.options.now();
-    if (!this.state?.media || now - this.requestedAt < PLAYBACK_REQUEST_INTERVAL_MS) return;
+    if (this.linkStatus !== 'connected' || now - this.requestedAt < GUEST_REQUEST_INTERVAL_MS) return false;
     this.requestedAt = now;
-    this.options.transport.send({ type: 'playback', playing });
+    this.options.transport.send(message);
+    return true;
   }
 
   private refresh(): void {

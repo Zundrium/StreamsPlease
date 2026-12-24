@@ -2,7 +2,7 @@ use tempfile::TempDir;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 
 use super::{protocol::Peers, *};
-use crate::profile_sync::revision;
+use crate::{profile_sync::revision, room::RoomMedia};
 
 struct Machine {
     devices: Arc<Devices>,
@@ -143,6 +143,71 @@ async fn linked_devices_exchange_changes_and_refuse_stale_or_foreign_writes() {
     assert_eq!(own.contents, next);
     let changed = phone.devices.read(&id, peer).await.unwrap();
     assert_eq!(changed.contents, next);
+}
+
+fn playback(position: f64) -> Playback {
+    Playback {
+        media: RoomMedia {
+            magnet: "magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10".into(),
+            title: "Sintel".into(),
+            episode: "03".into(),
+            slug: "sintel".into(),
+            anilist_id: None,
+            image_url: String::new(),
+            quality: "1080".into(),
+        },
+        playing: false,
+        position,
+        duration: 1400.0,
+        speed: 1.0,
+    }
+}
+
+#[test]
+fn a_playing_episode_moves_on_with_time_but_not_past_its_end() {
+    let playing = Playback {
+        playing: true,
+        speed: 1.5,
+        ..playback(100.0)
+    };
+    let later = |seconds| playing.clone().after(Duration::from_secs(seconds)).position;
+    assert_eq!(later(10), 115.0);
+    assert_eq!(later(9_000), 1400.0);
+    assert_eq!(
+        playback(100.0).after(Duration::from_secs(10)).position,
+        100.0
+    );
+}
+
+#[tokio::test]
+async fn linked_devices_share_what_they_play_and_can_pause_each_other() {
+    let peers = Peers::default();
+    let (mut desktop, mut phone) = linked(&peers).await;
+    let to_desktop = phone.peer().await;
+    let to_phone = desktop.peer().await;
+
+    let answer = phone.devices.tell(&to_desktop, Some(playback(90.0))).await;
+    assert_eq!(answer.unwrap(), None);
+    let playing = |device: &String| DeviceEvent::Playing {
+        device: device.clone(),
+        playback: Some(playback(90.0)),
+    };
+    assert_eq!(desktop.event().await, playing(&to_phone));
+
+    let answer = desktop.devices.tell(&to_phone, None).await.unwrap();
+    assert_eq!(answer, Some(playback(90.0)));
+    assert!(matches!(
+        phone.event().await,
+        DeviceEvent::Playing { playback: None, .. }
+    ));
+    desktop.devices.pause(&to_phone).await.unwrap();
+    assert_eq!(phone.event().await, DeviceEvent::Pause);
+
+    let broken = phone.devices.tell(&to_desktop, Some(playback(-1.0))).await;
+    assert!(broken.is_err());
+    let removed = desktop.devices.remove(to_phone).await.unwrap();
+    assert!(removed.is_none());
+    assert!(phone.devices.pause(&to_desktop).await.is_err());
 }
 
 #[tokio::test]

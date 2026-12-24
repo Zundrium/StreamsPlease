@@ -2,6 +2,7 @@ import {
   END_OF_FILE_SECONDS,
   INITIAL_ROOM_STATE,
   PEER_SILENCE_MS,
+  QUEUE_BROADCAST_INTERVAL_MS,
   READY_SETTLE_MS,
   ROSTER_BROADCAST_INTERVAL_MS,
   START_LEAD_MS,
@@ -16,12 +17,14 @@ import {
 import type {
   GuestStatus,
   Participant,
+  QueueItem,
   RoomEvent,
   RoomMedia,
   RoomState,
   RoomTransport,
   SetTimer
 } from '$lib/room/protocol';
+import { WatchQueue, isSameEpisode } from '$lib/room/queue';
 import { ReadinessTracker } from '$lib/room/readiness';
 import { IDLE_PLAYBACK, Reconciler, expectedPosition, extrapolatedPosition } from '$lib/room/reconcile';
 import type { LocalPlayback, PlaybackPort } from '$lib/room/reconcile';
@@ -34,6 +37,7 @@ export type HostControllerOptions = {
   name: string;
   friendCode?: string;
   automatic?: boolean;
+  resumeAt?: (media: RoomMedia) => number;
   onChange?: () => void;
 };
 
@@ -85,6 +89,8 @@ export class HostController {
   private readonly readiness = new ReadinessTracker();
   private readonly stateBroadcast: Throttle;
   private readonly rosterBroadcast: Throttle;
+  private readonly queueBroadcast: Throttle;
+  private readonly watchQueue = new WatchQueue();
   private readonly guests = new Map<number, Guest>();
   private state: RoomState = { ...INITIAL_ROOM_STATE };
   private local: LocalPlayback = IDLE_PLAYBACK;
@@ -115,6 +121,9 @@ export class HostController {
     this.rosterBroadcast = new Throttle(options.setTimer, options.now, ROSTER_BROADCAST_INTERVAL_MS, () =>
       options.transport.send({ type: 'roster', participants: this.participants })
     );
+    this.queueBroadcast = new Throttle(options.setTimer, options.now, QUEUE_BROADCAST_INTERVAL_MS, () =>
+      options.transport.send({ type: 'queue', items: this.queue })
+    );
     this.state = { ...this.state, hostTime: options.now() };
     this.refresh();
   }
@@ -125,6 +134,10 @@ export class HostController {
 
   get roster(): Participant[] {
     return this.participants;
+  }
+
+  get queue(): QueueItem[] {
+    return this.watchQueue.items;
   }
 
   get waitingFor(): Participant[] {
@@ -147,6 +160,7 @@ export class HostController {
       position: clampPosition(local.position, local.duration),
       speed: isPlaybackSpeed(speed) ? speed : 1
     });
+    this.changeQueue(this.watchQueue.removeEpisode(media));
     this.reconciler.adopt(this.state);
     this.refresh();
   }
@@ -161,7 +175,35 @@ export class HostController {
       playing: false,
       position: clampPosition(startAt)
     });
+    this.changeQueue(this.watchQueue.removeEpisode(media));
     this.refresh();
+  }
+
+  enqueue(media: RoomMedia): boolean {
+    return this.addToQueue(media, 0, this.name);
+  }
+
+  dequeue(id: number): boolean {
+    return this.changeQueue(this.watchQueue.remove(id));
+  }
+
+  playQueued(id = this.queue[0]?.id): boolean {
+    const media = this.watchQueue.find(id);
+    if (media) this.load(media, this.options.resumeAt?.(media) ?? 0);
+    return media !== undefined;
+  }
+
+  private addToQueue(media: RoomMedia, addedBy: number, name: string): boolean {
+    if (this.state.media && isSameEpisode(this.state.media, media)) return false;
+    return this.changeQueue(this.watchQueue.add(media, addedBy, name));
+  }
+
+  private changeQueue(changed: boolean): boolean {
+    if (changed) {
+      this.queueBroadcast.request();
+      this.options.onChange?.();
+    }
+    return changed;
   }
 
   play(): void {
@@ -229,7 +271,7 @@ export class HostController {
         break;
       case 'peerLeft':
         if (!this.guests.delete(event.id)) return;
-        if (this.options.automatic && !this.guests.size && this.state.media) {
+        if (this.options.automatic && !this.guests.size && (this.state.media || this.queue.length)) {
           if (event.reason === 'lost') {
             this.cancelRelease = this.options.setTimer(() => this.releasePlayback(), PEER_SILENCE_MS * 2);
           } else {
@@ -249,6 +291,14 @@ export class HostController {
         if (!this.guests.has(event.id)) return;
         if (event.playing) this.play();
         else this.pause();
+        return;
+      case 'peerEnqueue': {
+        const guest = this.guests.get(event.id);
+        if (guest) this.addToQueue(event.media, event.id, guest.name);
+        return;
+      }
+      case 'peerDequeue':
+        if (this.guests.has(event.id)) this.changeQueue(this.watchQueue.remove(event.item, event.id));
         return;
       case 'peerPing':
         this.options.transport.send({
@@ -270,6 +320,7 @@ export class HostController {
     this.reconciler.dispose();
     this.stateBroadcast.cancel();
     this.rosterBroadcast.cancel();
+    this.queueBroadcast.cancel();
     this.clearSettle();
     this.cancelTick?.();
     this.cancelTick = null;
@@ -279,7 +330,9 @@ export class HostController {
   private releasePlayback(): void {
     this.cancelRelease = null;
     this.reconciler.release();
+    this.changeQueue(this.watchQueue.clear());
     this.stop();
+    this.refresh();
   }
 
   private refresh(): void {
@@ -296,7 +349,7 @@ export class HostController {
       position: local.position,
       duration: local.duration
     });
-    this.detectEndOfFile();
+    if (this.detectEndOfFile() && this.playQueued()) return;
     this.gate();
     if (this.state.wantsPlay !== this.wantsPlay) this.commit({});
     this.reconciler.run(this.state, local, {
@@ -346,7 +399,7 @@ export class HostController {
     return this.state.media !== null && this.self.phase !== 'ready';
   }
 
-  private detectEndOfFile(): void {
+  private detectEndOfFile(): boolean {
     const { state, local } = this;
     if (
       !state.playing ||
@@ -356,10 +409,11 @@ export class HostController {
       !this.reconciler.isSettled(state) ||
       local.position < local.duration - END_OF_FILE_SECONDS
     ) {
-      return;
+      return false;
     }
     this.intent = 'pause';
     this.commit({ playing: false, position: clampPosition(local.position, local.duration) });
+    return true;
   }
 
   private gate(): void {

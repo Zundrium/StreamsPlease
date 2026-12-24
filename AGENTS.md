@@ -45,11 +45,12 @@ Apply the same pattern to other commands below.
 - `src/lib/library.ts`, `src/lib/library-import.ts`, `src/lib/settings.ts`: local persistence, identity-safe library reducers, and domain helpers.
 - `src/lib/torrent/`: pure torrent/media helpers and the serialized `TorrentSession`.
 - `src/lib/player/`: `MpvClient` (all libmpv access; property formats are fixed per method), `StreamLifecycle`, episode stream opening, `SeekScheduler`, next-episode planning, shortcuts, and viewport helpers. Keep these free of Svelte and Tauri imports other than types so they stay unit-testable in Node.
-- `src/lib/room/`: watch-together sync core (`protocol.ts`, `clock.ts`, `readiness.ts`, `reconcile.ts`, `host-controller.ts`, `guest-controller.ts`), the backend `transport.ts`, and the reactive `session.svelte.ts`. Apart from the session, keep these free of Svelte and Tauri imports other than types.
+- `src/lib/room/`: watch-together sync core (`protocol.ts`, `clock.ts`, `readiness.ts`, `reconcile.ts`, `queue.ts`, `host-controller.ts`, `guest-controller.ts`), the backend `transport.ts`, and the reactive `session.svelte.ts`. Apart from the session, keep these free of Svelte and Tauri imports other than types.
 - `src/lib/components/room/`: `RoomPanel`, `RoomRoster`, and `RoomStatusPill`.
 - `src/lib/backend/preview-room.ts`: simulated room behind the six room commands in browser preview.
 - `src/lib/async/`: shared `Generation`, `SerialQueue`, polling, and `OperationTracker` primitives for stale-work protection.
 - `src/lib/library-store.svelte.ts`: reactive library state with injectable persistence.
+- `src/lib/sync/`: profile merge, sync session, and `handoff.svelte.ts` for continuing an episode from a linked device.
 - `src/app.css`: Tailwind v4 entry point, Lily tokens, and global media/motion behavior.
 - `src-tauri/src/lib.rs`: plugin setup and Tauri command registration.
 - `src-tauri/src/torrent.rs`: librqbit state, torrent commands, and the local stream server.
@@ -71,9 +72,9 @@ Apply the same pattern to other commands below.
 - The torrent HTTP server must remain bound to `127.0.0.1` on an ephemeral port and must remain read-only. Mutations belong in Tauri commands.
 - Only two listeners can be reached by other machines, as deliberate, scoped exceptions. No media and no file paths cross either one.
 - The room endpoint exists only while hosting or joined, serves only the room ALPN, and carries control messages only.
-- The device endpoint exists only while a QR code is shown or a device is linked, uses its own key and ALPN, and carries only the profile document. Unknown devices can only redeem the current one-time code. A wire change gets a new ALPN version.
+- The device endpoint exists only while a QR code is shown or a device is linked, uses its own key and ALPN, and carries only the profile document, what a device is playing (release, position and speed) and a request to pause. Unknown devices can only redeem the current one-time code. A wire change gets a new ALPN version.
 - Every room message is validated in Rust in both directions and narrowed from `unknown` in TypeScript.
-- Guests can only ask the host to play or pause. The host applies the request and is the only writer of room state.
+- Guests can only ask the host to play, pause, add an episode to the queue or remove one they added. The host applies the request and is the only writer of room state and the queue.
 - Room sync uses existing `MpvCommands` methods only. Do not add an mpv property, format, or command for it.
 - A wire change to the room protocol gets a new ALPN version.
 - Keep Tauri capabilities and CSP as narrow as possible. Add origins or permissions only for a concrete feature.

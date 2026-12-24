@@ -5,6 +5,7 @@ import type {
   AddTorrentResponse,
   CatalogMedia,
   DevicePairing,
+  DevicePlayback,
   EpisodeSegment,
   FriendProfile,
   FriendStatus,
@@ -61,6 +62,8 @@ export type BackendCommands = {
   device_link: Command<{ code: string }, ProfileLink>;
   device_scan: Command<NoArgs, string | null>;
   device_remove: Command<{ device: string }, ProfileLink | null>;
+  device_playing: Command<{ device: string; playback: DevicePlayback | null }, DevicePlayback | null>;
+  device_pause: Command<{ device: string }, void>;
   rating_mappings: Command<{ source: 'anilist' | 'myanimelist'; ids: number[] }, RatingMapping[]>;
   export_mal_ratings: Command<{ ratings: MalRating[] }, boolean>;
   catalog_providers: Command<NoArgs, unknown>;

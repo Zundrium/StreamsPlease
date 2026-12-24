@@ -7,11 +7,12 @@ export const READY_BUFFER_SECONDS = 10;
 export const READY_SETTLE_MS = 300;
 export const STATUS_HEARTBEAT_MS = 2_000;
 export const STATUS_PROGRESS_INTERVAL_MS = 500;
-export const PLAYBACK_REQUEST_INTERVAL_MS = 300;
+export const GUEST_REQUEST_INTERVAL_MS = 300;
 export const STATE_HEARTBEAT_PLAYING_MS = 2_000;
 export const STATE_HEARTBEAT_PAUSED_MS = 5_000;
 export const STATE_BROADCAST_INTERVAL_MS = 100;
 export const ROSTER_BROADCAST_INTERVAL_MS = 250;
+export const QUEUE_BROADCAST_INTERVAL_MS = 250;
 export const PEER_SILENCE_MS = 15_000;
 export const TICK_MS = 1_000;
 export const PAUSED_ALIGN_SECONDS = 0.1;
@@ -28,6 +29,7 @@ export const CLOCK_BURST_INTERVAL_MS = 200;
 export const CLOCK_SAMPLE_INTERVAL_MS = 10_000;
 
 export const MAX_PARTICIPANTS = 8;
+export const MAX_QUEUE_ITEMS = 20;
 export const MAX_NAME_LENGTH = 24;
 export const MAX_ROOM_MAGNET_BYTES = 8_192;
 export const MAX_POSITION_SECONDS = 86_400;
@@ -42,6 +44,14 @@ export type RoomMedia = {
   anilistId?: number;
   imageUrl: string;
   quality: string;
+};
+
+type RoomEpisode = Omit<RoomMedia, 'magnet' | 'quality'>;
+
+export type QueueItem = RoomEpisode & {
+  id: number;
+  addedBy: number;
+  addedByName: string;
 };
 
 export type RoomState = {
@@ -84,9 +94,12 @@ export type RoomEvent =
   | { type: 'peerStatus'; id: number; status: GuestStatus }
   | { type: 'peerPing'; id: number; pingId: number; sentAt: number }
   | { type: 'peerPlayback'; id: number; playing: boolean }
+  | { type: 'peerEnqueue'; id: number; media: RoomMedia }
+  | { type: 'peerDequeue'; id: number; item: number }
   | { type: 'inviteChanged'; invite: string }
   | { type: 'state'; state: RoomState }
   | { type: 'roster'; participants: Participant[] }
+  | { type: 'queue'; items: QueueItem[] }
   | { type: 'pong'; pingId: number; sentAt: number; hostTime: number }
   | { type: 'link'; status: RoomLinkStatus }
   | { type: 'route'; id: number; route: RoomRoute }
@@ -95,10 +108,13 @@ export type RoomEvent =
 export type RoomOutbound =
   | { type: 'state'; state: RoomState }
   | { type: 'roster'; participants: Participant[] }
+  | { type: 'queue'; items: QueueItem[] }
   | { type: 'pong'; id: number; pingId: number; sentAt: number; hostTime: number }
   | { type: 'status'; status: GuestStatus }
   | { type: 'ping'; pingId: number; sentAt: number }
-  | { type: 'playback'; playing: boolean };
+  | { type: 'playback'; playing: boolean }
+  | { type: 'enqueue'; media: RoomMedia }
+  | { type: 'dequeue'; item: number };
 
 export interface RoomTransport {
   send(message: RoomOutbound): void;
@@ -199,6 +215,21 @@ function isImageUrl(value: unknown): value is string {
   );
 }
 
+function parseRoomEpisode({ title, episode, slug, imageUrl, anilistId }: Record<string, unknown>): RoomEpisode | null {
+  if (
+    !isText(title, 200, 1) ||
+    !isText(episode, 16) ||
+    !isText(slug, 120) ||
+    !SLUG.test(slug) ||
+    !isImageUrl(imageUrl)
+  ) {
+    return null;
+  }
+  if (anilistId === undefined) return { title, episode, slug, imageUrl };
+  if (!isCount(anilistId) || anilistId === 0) return null;
+  return { title, episode, slug, anilistId, imageUrl };
+}
+
 export function parseRoomMedia(value: unknown): RoomMedia | null {
   if (
     !isRecord(value) ||
@@ -206,21 +237,34 @@ export function parseRoomMedia(value: unknown): RoomMedia | null {
   ) {
     return null;
   }
-  const { magnet, title, episode, slug, imageUrl, quality, anilistId } = value;
+  const { magnet, quality } = value;
+  const episode = parseRoomEpisode(value);
+  if (!episode || !isRoomMagnet(magnet) || !isText(quality, 8)) return null;
+  return { ...episode, magnet, quality };
+}
+
+function parseQueueItem(value: unknown): QueueItem | null {
   if (
-    !isRoomMagnet(magnet) ||
-    !isText(title, 200, 1) ||
-    !isText(episode, 16) ||
-    !isText(slug, 120) ||
-    !SLUG.test(slug) ||
-    !isImageUrl(imageUrl) ||
-    !isText(quality, 8)
+    !isRecord(value) ||
+    !hasExactKeys(value, ['id', 'title', 'episode', 'slug', 'imageUrl', 'addedBy', 'addedByName'], ['anilistId'])
   ) {
     return null;
   }
-  if (anilistId === undefined) return { magnet, title, episode, slug, imageUrl, quality };
-  if (!isCount(anilistId) || anilistId === 0) return null;
-  return { magnet, title, episode, slug, anilistId, imageUrl, quality };
+  const { id, addedBy, addedByName } = value;
+  const episode = parseRoomEpisode(value);
+  if (!episode || !isCount(id) || !isCount(addedBy) || !isName(addedByName)) return null;
+  return { ...episode, id, addedBy, addedByName };
+}
+
+export function parseQueue(value: unknown): QueueItem[] | null {
+  if (!Array.isArray(value) || value.length > MAX_QUEUE_ITEMS) return null;
+  const items: QueueItem[] = [];
+  for (const entry of value) {
+    const item = parseQueueItem(entry);
+    if (!item || items.some((other) => other.id === item.id)) return null;
+    items.push(item);
+  }
+  return items;
 }
 
 export function roomMediaFrom(source: RoomMedia): RoomMedia | null {
@@ -339,6 +383,15 @@ export function parseRoomEvent(value: unknown): RoomEvent | null {
         ? { type: 'peerPlayback', id, playing }
         : null;
     }
+    case 'peerEnqueue': {
+      const { id } = value;
+      const media = parseRoomMedia(value.media);
+      return exact('id', 'media') && isCount(id) && id > 0 && media ? { type: 'peerEnqueue', id, media } : null;
+    }
+    case 'peerDequeue': {
+      const { id, item } = value;
+      return exact('id', 'item') && isCount(id) && id > 0 && isCount(item) ? { type: 'peerDequeue', id, item } : null;
+    }
     case 'inviteChanged': {
       const { invite } = value;
       return exact('invite') && typeof invite === 'string' && friendCodeFromInvite(invite)
@@ -352,6 +405,10 @@ export function parseRoomEvent(value: unknown): RoomEvent | null {
     case 'roster': {
       const participants = parseParticipants(value.participants);
       return exact('participants') && participants ? { type: 'roster', participants } : null;
+    }
+    case 'queue': {
+      const items = parseQueue(value.items);
+      return exact('items') && items ? { type: 'queue', items } : null;
     }
     case 'pong': {
       const { pingId, sentAt, hostTime } = value;

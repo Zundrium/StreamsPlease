@@ -8,7 +8,9 @@ use iroh::{
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tokio::time::timeout;
 
-pub const ALPN: &[u8] = b"streamsplease/devices/1";
+use crate::room::{is_playhead, validate_media, RoomMedia};
+
+pub const ALPN: &[u8] = b"streamsplease/devices/2";
 pub const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 pub const TRANSFER_TIMEOUT: Duration = Duration::from_secs(60);
 pub const MAX_HELLO_BYTES: usize = 1024;
@@ -20,12 +22,43 @@ const UNREACHABLE: &str =
     "Not reachable. Open StreamsPlease on that device, or remove it here if you unlinked it there.";
 const INTERRUPTED: &str = "The connection to that device was interrupted.";
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Playback {
+    pub media: RoomMedia,
+    pub playing: bool,
+    pub position: f64,
+    pub duration: f64,
+    pub speed: f64,
+}
+
+impl Playback {
+    pub fn validate(&self) -> Result<(), String> {
+        validate_media(&self.media)?;
+        if is_playhead(self.position, self.speed) && is_playhead(self.duration, self.speed) {
+            Ok(())
+        } else {
+            Err("The playback position is invalid.".into())
+        }
+    }
+
+    pub fn after(mut self, elapsed: Duration) -> Self {
+        if self.playing {
+            let position = self.position + elapsed.as_secs_f64() * self.speed;
+            self.position = position.min(self.duration.max(self.position));
+        }
+        self
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
     Pair { ticket: String, name: String },
     Read { known: String },
     Write { expected: String, contents: String },
+    Playing { playback: Option<Playback> },
+    Pause {},
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -35,6 +68,8 @@ pub enum Reply {
     Profile { contents: String },
     Unchanged {},
     Written { saved: bool },
+    Playing { playback: Option<Playback> },
+    Paused {},
     Expired {},
     Unlinked {},
 }

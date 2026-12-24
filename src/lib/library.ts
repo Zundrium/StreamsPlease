@@ -722,6 +722,15 @@ export function resumePosition(entry: LibraryEntry | undefined, episode: string)
   return point?.episode === episode ? point.position : 0;
 }
 
+export function lastUnfinishedEntry(entries: readonly LibraryEntry[]): LibraryEntry | undefined {
+  let latest: LibraryEntry | undefined;
+  for (const entry of entries) {
+    if (!activeResumePoint(entry.resumePoint, entry.watchedEpisodes)) continue;
+    if (!latest || entry.resumePoint!.updatedAt > latest.resumePoint!.updatedAt) latest = entry;
+  }
+  return latest;
+}
+
 function deepEqual(left: unknown, right: unknown): boolean {
   if (left === right) return true;
   if (Array.isArray(left) || Array.isArray(right)) {

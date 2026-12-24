@@ -9,9 +9,10 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::torrent::{magnet_info_hash, validate_magnet};
 
-pub const ALPN: &[u8] = b"streamsplease/room/3";
-pub const MAX_FRAME_BYTES: usize = 16 * 1024;
+pub const ALPN: &[u8] = b"streamsplease/room/4";
+pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 pub const MAX_PARTICIPANTS: usize = 8;
+pub const MAX_QUEUE_ITEMS: usize = 20;
 pub const MAX_NAME_CHARS: usize = 24;
 pub const MAX_ROOM_MAGNET_BYTES: usize = 8_192;
 pub const OUTBOUND_QUEUE_FRAMES: usize = 32;
@@ -65,6 +66,20 @@ pub struct RoomMedia {
     pub anilist_id: Option<u64>,
     pub image_url: String,
     pub quality: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QueueItem {
+    pub id: u64,
+    pub title: String,
+    pub episode: String,
+    pub slug: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anilist_id: Option<u64>,
+    pub image_url: String,
+    pub added_by: u32,
+    pub added_by_name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -178,6 +193,8 @@ pub enum GuestMessage {
     Status { status: GuestStatus },
     Ping { ping_id: u64, sent_at: f64 },
     Playback { playing: bool },
+    Enqueue { media: RoomMedia },
+    Dequeue { item: u64 },
     Bye {},
 }
 
@@ -185,6 +202,8 @@ impl GuestMessage {
     pub fn validate(&self) -> Result<(), String> {
         match self {
             Self::Bye {} | Self::Playback { .. } => Ok(()),
+            Self::Enqueue { media } => validate_media(media),
+            Self::Dequeue { item } => validate_count(*item),
             Self::Status { status } => validate_status(status),
             Self::Ping { ping_id, sent_at } => {
                 validate_count(*ping_id)?;
@@ -214,6 +233,9 @@ pub enum HostMessage {
     Roster {
         participants: Vec<Participant>,
     },
+    Queue {
+        items: Vec<QueueItem>,
+    },
     Pong {
         ping_id: u64,
         sent_at: f64,
@@ -241,6 +263,7 @@ impl HostMessage {
             }
             Self::State { state } => validate_state(state),
             Self::Roster { participants } => validate_participants(participants),
+            Self::Queue { items } => validate_queue(items),
             Self::Pong {
                 ping_id,
                 sent_at,
@@ -270,6 +293,9 @@ pub enum RoomOutbound {
     Roster {
         participants: Vec<Participant>,
     },
+    Queue {
+        items: Vec<QueueItem>,
+    },
     Pong {
         id: u32,
         ping_id: u64,
@@ -285,6 +311,12 @@ pub enum RoomOutbound {
     },
     Playback {
         playing: bool,
+    },
+    Enqueue {
+        media: RoomMedia,
+    },
+    Dequeue {
+        item: u64,
     },
 }
 
@@ -318,6 +350,14 @@ pub enum RoomEvent {
         id: u32,
         playing: bool,
     },
+    PeerEnqueue {
+        id: u32,
+        media: RoomMedia,
+    },
+    PeerDequeue {
+        id: u32,
+        item: u64,
+    },
     InviteChanged {
         invite: String,
     },
@@ -326,6 +366,9 @@ pub enum RoomEvent {
     },
     Roster {
         participants: Vec<Participant>,
+    },
+    Queue {
+        items: Vec<QueueItem>,
     },
     Pong {
         ping_id: u64,
@@ -426,23 +469,62 @@ fn validate_room_magnet(magnet: &str) -> Result<(), String> {
     magnet_info_hash(magnet).map(|_| ())
 }
 
+fn is_episode(
+    title: &str,
+    episode: &str,
+    slug: &str,
+    anilist_id: Option<u64>,
+    image_url: &str,
+) -> bool {
+    !title.is_empty()
+        && is_text(title, 200)
+        && is_text(episode, 16)
+        && is_text(slug, 120)
+        && is_slug(slug)
+        && is_image_url(image_url)
+        && anilist_id.is_none_or(|id| id > 0 && id <= MAX_SAFE_INTEGER)
+}
+
 pub fn validate_media(media: &RoomMedia) -> Result<(), String> {
     validate_room_magnet(&media.magnet)?;
-    let valid = !media.title.is_empty()
-        && is_text(&media.title, 200)
-        && is_text(&media.episode, 16)
-        && is_text(&media.slug, 120)
-        && is_slug(&media.slug)
-        && is_image_url(&media.image_url)
-        && is_text(&media.quality, 8)
-        && media
-            .anilist_id
-            .is_none_or(|id| id > 0 && id <= MAX_SAFE_INTEGER);
+    let valid = is_episode(
+        &media.title,
+        &media.episode,
+        &media.slug,
+        media.anilist_id,
+        &media.image_url,
+    ) && is_text(&media.quality, 8);
     if valid {
         Ok(())
     } else {
         Err("The room media is invalid.".into())
     }
+}
+
+pub fn validate_queue(items: &[QueueItem]) -> Result<(), String> {
+    let mut ids = HashSet::new();
+    let valid = items.len() <= MAX_QUEUE_ITEMS
+        && items.iter().all(|item| {
+            ids.insert(item.id)
+                && validate_count(item.id).is_ok()
+                && is_clean_name(&item.added_by_name)
+                && is_episode(
+                    &item.title,
+                    &item.episode,
+                    &item.slug,
+                    item.anilist_id,
+                    &item.image_url,
+                )
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err("The room queue is invalid.".into())
+    }
+}
+
+pub fn is_playhead(position: f64, speed: f64) -> bool {
+    (0.0..=MAX_POSITION_SECONDS).contains(&position) && PLAYBACK_SPEEDS.contains(&speed)
 }
 
 pub fn validate_state(state: &RoomState) -> Result<(), String> {
@@ -453,10 +535,8 @@ pub fn validate_state(state: &RoomState) -> Result<(), String> {
     if let Some(media) = &state.media {
         validate_media(media)?;
     }
-    let valid = state.position.is_finite()
-        && (0.0..=MAX_POSITION_SECONDS).contains(&state.position)
-        && PLAYBACK_SPEEDS.contains(&state.speed)
-        && (!state.playing || state.media.is_some());
+    let valid =
+        is_playhead(state.position, state.speed) && (!state.playing || state.media.is_some());
     if valid {
         Ok(())
     } else {
@@ -494,6 +574,7 @@ impl RoomOutbound {
         match self {
             Self::State { state } => validate_state(state),
             Self::Roster { participants } => validate_participants(participants),
+            Self::Queue { items } => validate_queue(items),
             Self::Pong {
                 ping_id,
                 sent_at,
@@ -510,6 +591,8 @@ impl RoomOutbound {
                 validate_clock_time(*sent_at)
             }
             Self::Playback { .. } => Ok(()),
+            Self::Enqueue { media } => validate_media(media),
+            Self::Dequeue { item } => validate_count(*item),
         }
     }
 }
@@ -617,6 +700,19 @@ pub mod tests {
             position: 12.5,
             host_time: 1_800_000_000_000.0,
             speed: 1.25,
+        }
+    }
+
+    pub fn queue_item(id: u64) -> QueueItem {
+        QueueItem {
+            id,
+            title: "Sintel".into(),
+            episode: "02".into(),
+            slug: "sintel".into(),
+            anilist_id: Some(7),
+            image_url: String::new(),
+            added_by: 1,
+            added_by_name: "Alice".into(),
         }
     }
 
@@ -920,6 +1016,47 @@ pub mod tests {
         .is_err());
         let crowd: Vec<_> = (0..9).map(|id| participant(id, "Guest")).collect();
         assert!(validate_participants(&crowd).is_err());
+    }
+
+    #[tokio::test]
+    async fn the_largest_valid_queue_fits_in_one_frame() {
+        let largest = |id| QueueItem {
+            title: "語".repeat(200),
+            episode: "語".repeat(16),
+            slug: "a".repeat(120),
+            anilist_id: Some(MAX_SAFE_INTEGER),
+            image_url: format!("https://{}", "語".repeat(492)),
+            added_by: u32::MAX,
+            added_by_name: "😀".repeat(MAX_NAME_CHARS),
+            ..queue_item(MAX_SAFE_INTEGER - id)
+        };
+        let items: Vec<_> = (0..MAX_QUEUE_ITEMS as u64).map(largest).collect();
+        assert!(validate_queue(&items).is_ok());
+        let message = HostMessage::Queue {
+            items: items.clone(),
+        };
+        assert!(write_frame(&mut Vec::new(), &message).await.is_ok());
+
+        let mut long = items;
+        long.push(queue_item(1));
+        assert!(validate_queue(&long).is_err());
+        assert!(validate_queue(&[queue_item(1), queue_item(1)]).is_err());
+        for item in [
+            QueueItem {
+                title: String::new(),
+                ..queue_item(1)
+            },
+            QueueItem {
+                added_by_name: " Alice".into(),
+                ..queue_item(1)
+            },
+            QueueItem {
+                image_url: "http://example.com/a.jpg".into(),
+                ..queue_item(1)
+            },
+        ] {
+            assert!(validate_queue(&[item.clone()]).is_err(), "{item:?}");
+        }
     }
 
     #[test]

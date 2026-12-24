@@ -23,7 +23,9 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-use protocol::{answer, encode_code, parse_code, receive, Network, Reply, Request, HELLO_TIMEOUT};
+use protocol::{
+    answer, encode_code, parse_code, receive, Network, Playback, Reply, Request, HELLO_TIMEOUT,
+};
 pub use store::Device;
 use store::{Store, FULL, MAX_DEVICES};
 
@@ -43,6 +45,11 @@ type EventSink = Box<dyn Fn(DeviceEvent) + Send + Sync>;
 pub enum DeviceEvent {
     Linked,
     Changed,
+    Playing {
+        device: String,
+        playback: Option<Playback>,
+    },
+    Pause,
 }
 
 #[derive(Serialize)]
@@ -84,6 +91,7 @@ pub struct Devices {
     events: SyncMutex<Option<EventSink>>,
     strangers: Semaphore,
     closing: Notify,
+    playing: SyncMutex<Option<(Playback, Instant)>>,
 }
 
 async fn blocking<T: Send + 'static>(
@@ -111,6 +119,7 @@ impl Devices {
             events: SyncMutex::default(),
             strangers: Semaphore::new(MAX_STRANGERS),
             closing: Notify::new(),
+            playing: SyncMutex::default(),
         }
     }
 
@@ -368,6 +377,52 @@ impl Devices {
         }
     }
 
+    fn playing(&self) -> Option<Playback> {
+        let playing = self.playing.lock().ok()?.clone();
+        playing.map(|(playback, reported)| playback.after(reported.elapsed()))
+    }
+
+    async fn linked(&self) -> Result<Arc<Store>, String> {
+        let store = self.load(&mut *self.links.lock().await).await?;
+        store.ok_or_else(|| NOT_LINKED.into())
+    }
+
+    async fn tell(
+        self: &Arc<Self>,
+        device: &str,
+        playback: Option<Playback>,
+    ) -> Result<Option<Playback>, String> {
+        if let Some(playback) = &playback {
+            playback.validate()?;
+        }
+        let store = self.linked().await?;
+        if let Ok(mut playing) = self.playing.lock() {
+            *playing = playback.clone().map(|playback| (playback, Instant::now()));
+        }
+        match self
+            .ask(&store, device, &Request::Playing { playback })
+            .await?
+        {
+            Reply::Playing { playback } => {
+                if let Some(playback) = &playback {
+                    playback.validate()?;
+                }
+                Ok(playback)
+            }
+            Reply::Unlinked {} => Err(UNLINKED.into()),
+            _ => Err(UNEXPECTED.into()),
+        }
+    }
+
+    async fn pause(self: &Arc<Self>, device: &str) -> Result<(), String> {
+        let store = self.linked().await?;
+        match self.ask(&store, device, &Request::Pause {}).await? {
+            Reply::Paused {} => Ok(()),
+            Reply::Unlinked {} => Err(UNLINKED.into()),
+            _ => Err(UNEXPECTED.into()),
+        }
+    }
+
     async fn listen(self: Arc<Self>, endpoint: Endpoint) {
         let connections = Arc::new(Semaphore::new(MAX_CONNECTIONS));
         while let Some(incoming) = endpoint.accept().await {
@@ -417,6 +472,19 @@ impl Devices {
                     saved.then_some(DeviceEvent::Changed),
                 )
             }
+            (Request::Playing { playback }, Some(_)) => {
+                if let Some(playback) = &playback {
+                    playback.validate()?;
+                }
+                let device = peer.to_z32();
+                (
+                    Reply::Playing {
+                        playback: self.playing(),
+                    },
+                    Some(DeviceEvent::Playing { device, playback }),
+                )
+            }
+            (Request::Pause {}, Some(_)) => (Reply::Paused {}, Some(DeviceEvent::Pause)),
             (_, None) => (Reply::Unlinked {}, None),
         };
         if let Some(event) = event {
@@ -542,6 +610,20 @@ pub async fn device_remove(
     device: String,
 ) -> Result<Option<ProfileLink>, String> {
     devices.remove(device).await
+}
+
+#[tauri::command]
+pub async fn device_playing(
+    devices: State<'_, Arc<Devices>>,
+    device: String,
+    playback: Option<Playback>,
+) -> Result<Option<Playback>, String> {
+    devices.tell(&device, playback).await
+}
+
+#[tauri::command]
+pub async fn device_pause(devices: State<'_, Arc<Devices>>, device: String) -> Result<(), String> {
+    devices.pause(&device).await
 }
 
 #[cfg(target_os = "android")]

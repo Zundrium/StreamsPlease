@@ -17,7 +17,7 @@ mod protocol;
 mod social;
 
 pub use invite::new_ticket;
-pub use protocol::clean_name;
+pub use protocol::{clean_name, is_playhead, validate_media, RoomMedia};
 
 use guest::GuestSession;
 use host::HostSession;
@@ -276,7 +276,7 @@ mod tests {
 
     use super::{
         protocol::{
-            tests::{participant, state},
+            tests::{media, participant, queue_item, state},
             CloseReason, GuestStatus, LinkStatus, ParticipantPhase, PeerLeftReason, Timing, ALPN,
         },
         *,
@@ -393,6 +393,7 @@ mod tests {
             guest.events.next().await,
             RoomEvent::Roster { .. }
         ));
+        assert!(matches!(guest.events.next().await, RoomEvent::Queue { .. }));
     }
 
     fn ready() -> GuestStatus {
@@ -524,6 +525,54 @@ mod tests {
                 reason: PeerLeftReason::Left,
             })
             .await;
+        room.host.close().await;
+    }
+
+    #[tokio::test]
+    async fn guests_ask_for_queue_changes_and_late_guests_get_the_queue() {
+        let mut room = host_room().await;
+        let mut guest = join_room(&room, "Alice").await.unwrap();
+        room.events.next().await;
+        expect_welcome(&mut guest).await;
+
+        guest
+            .session
+            .send(RoomOutbound::Enqueue { media: media() })
+            .unwrap();
+        guest
+            .session
+            .send(RoomOutbound::Dequeue { item: 4 })
+            .unwrap();
+        room.events
+            .expect(RoomEvent::PeerEnqueue {
+                id: 1,
+                media: media(),
+            })
+            .await;
+        room.events
+            .expect(RoomEvent::PeerDequeue { id: 1, item: 4 })
+            .await;
+
+        let items = vec![queue_item(5)];
+        let queue = || RoomOutbound::Queue {
+            items: items.clone(),
+        };
+        assert!(guest.session.send(queue()).is_err());
+        assert!(room
+            .host
+            .send(RoomOutbound::Enqueue { media: media() })
+            .is_err());
+        room.host.send(queue()).unwrap();
+        let expected = || RoomEvent::Queue {
+            items: items.clone(),
+        };
+        guest.events.expect(expected()).await;
+
+        let mut late = join_room(&room, "Mika").await.unwrap();
+        for _ in 0..3 {
+            late.events.next().await;
+        }
+        late.events.expect(expected()).await;
         room.host.close().await;
     }
 

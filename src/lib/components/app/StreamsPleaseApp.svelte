@@ -14,12 +14,7 @@
     X
   } from '@lucide/svelte';
   import { Alert, AlertDescription, AlertTitle } from '$lib/components/ui/alert';
-  import { Badge } from '$lib/components/ui/badge';
   import { Button } from '$lib/components/ui/button';
-  import {
-    Card,
-    CardContent
-  } from '$lib/components/ui/card';
   import {
     Select,
     SelectContent,
@@ -80,6 +75,7 @@
     type InlinePlacement
   } from '$lib/player/viewport';
   import { localNow } from '$lib/room/clock';
+  import { roomMediaFrom, type RoomMedia } from '$lib/room/protocol';
   import type { LocalPlayback, PlaybackPort } from '$lib/room/reconcile';
   import { setTogether } from '$lib/social/context';
   import { SocialSession } from '$lib/social/session.svelte';
@@ -110,6 +106,8 @@
   import RatingDialog from '$lib/components/ratings/RatingDialog.svelte';
   import NextEpisodePrompt from '$lib/components/player/NextEpisodePrompt.svelte';
   import { createEpisodeMarkers } from '$lib/components/player/episode-markers.svelte';
+  import ContinueBar from '$lib/components/player/ContinueBar.svelte';
+  import QueueDialog from '$lib/components/player/QueueDialog.svelte';
   import PlayerTransport from '$lib/components/player/PlayerTransport.svelte';
   import RoomPanel from '$lib/components/room/RoomPanel.svelte';
   import RoomOverlay from '$lib/components/room/RoomOverlay.svelte';
@@ -226,6 +224,7 @@
   let autoMarkedPlaybackKey = '';
   let pendingResumeTime = 0;
   let episodeStartTime = 0;
+  let openingStartTime = 0;
   let lastResumeSave = { key: '', time: 0, paused: false };
   let phase = $state<Phase>('idle');
   let episodeFrameShown = $state(false);
@@ -325,14 +324,16 @@
       if (episodeOwnsPlayer()) await applySpeed(speed);
     }
   };
-  const room = new RoomSession({ port: playbackPort });
+  const room = new RoomSession({ port: playbackPort, resumeAt: roomResumeTime });
   const social = new SocialSession({ call: callBackend, channel: createRoomChannel });
   const ratings = new RatingsStore();
   setRatings(ratings);
-  connectProfileSync(library, ratings, social, (settings) => {
+  const { sync, handoff } = connectProfileSync(library, ratings, social, (settings) => {
     preferredQuality = settings.preferredQuality;
     preferredSubtitleLanguage = settings.preferredSubtitleLanguage;
     torrentProviders = settings.torrentProviders;
+  }, () => {
+    if (soloPlayback) void pausePlayback();
   });
   $effect(() => {
     const profileId = social.id;
@@ -493,6 +494,12 @@
         playingLibraryEntry?.watchedEpisodes.includes(playingEpisode.episode)
     )
   );
+  const handoffMedia = $derived(soloPlayback && playingEpisode ? roomMediaFrom(playingEpisode) : null);
+  const handoffOffer = $derived(
+    soloPlayback && !trailerPlayback && (!openingEpisode || phase === 'error') && (activeView !== 'player' || !current) &&
+      activeView !== 'account' ? handoff.offer : null
+  );
+  const queuedNext = $derived(hostsRoom ? room.queue?.[0] : undefined);
   let nextEpisodePromptVisible = $derived.by(() => {
     if (
       room.role === 'guest' ||
@@ -501,7 +508,7 @@
       trailerPlayback !== null ||
       !current ||
       !playingEpisode ||
-      !nextEpisode ||
+      !(queuedNext ?? nextEpisode) ||
       ratings.dialog ||
       nextEpisodeDismissedFor === episodePlaybackKey(playingEpisode)
     ) {
@@ -659,6 +666,7 @@
 
   $effect(() => {
     room.roster;
+    room.queue;
     room.roomState;
     room.role;
     room.invite;
@@ -670,6 +678,13 @@
     const active = activeView === 'player' && !documentHidden && !trailerPlayback &&
       phase === 'ready' && !playback.paused && playingEpisode;
     social.publish(social.name, active ? { title: active.title, episode: active.episode } : null);
+  });
+
+  $effect(() => {
+    const media = handoffMedia;
+    const { paused, time, duration, speed } = playback;
+    const loaded = media && duration > 0 && (phase === 'ready' || phase === 'buffering');
+    untrack(() => handoff.update(loaded ? { media, playing: !paused, position: time, duration, speed } : null));
   });
 
   $effect(() => {
@@ -1313,17 +1328,20 @@
     if (
       key === lastResumeSave.key &&
       paused === lastResumeSave.paused &&
-      Math.abs(time - lastResumeSave.time) < RESUME_SAVE_INTERVAL_SECONDS
+      Math.abs(time - lastResumeSave.time) < (paused ? 1 : RESUME_SAVE_INTERVAL_SECONDS)
     ) {
       return;
     }
     lastResumeSave = { key, time, paused };
     together.record(episode, time, duration);
     library.setResumePoint({ anilistId: episode.anilistId, slug: episode.slug }, episode.episode, time, duration);
+    if (paused) void sync.sync(false);
   }
 
   function flushResumePoint(): void {
     if (!playingEpisode || phase !== 'ready' || displayedPlaybackTime <= 0) return;
+    const { key, time } = lastResumeSave;
+    if (key === episodePlaybackKey(playingEpisode) && Math.abs(displayedPlaybackTime - time) < 1) return;
     lastResumeSave = { key: '', time: 0, paused: false };
     recordResumePoint(playingEpisode, displayedPlaybackTime, playback.duration, playback.paused);
   }
@@ -1336,15 +1354,25 @@
     );
   }
 
+  function roomResumeTime(request: RoomMedia): number {
+    return together.resume(request) ?? savedResumeTime(request);
+  }
+
+  async function continueFromDevice(): Promise<void> {
+    const offer = handoff.take();
+    if (!offer) return;
+    flushResumePoint();
+    await startEpisode(offer.media, offer.position);
+  }
+
   async function requestEpisode(request: EpisodePlaybackRequest) {
     if (room.role === 'guest') {
-      room.denyEpisode();
-      together.panel = 'room';
+      together.enqueue(request);
       return;
     }
     flushResumePoint();
     if (room.role === 'host' && !room.idleHost) {
-      if (!room.load(request, together.resume(request) ?? savedResumeTime(request))) together.panel = 'room';
+      if (!room.load(request, roomResumeTime(request))) together.panel = 'room';
     } else await startEpisode(request, savedResumeTime(request));
   }
 
@@ -1363,6 +1391,7 @@
     playingDetails = undefined;
     playingEpisode = null;
     openingEpisode = request;
+    openingStartTime = startAt;
     autoMarkedPlaybackKey = '';
     const started = await startTorrent(request.magnet, startAt, request.episode);
     if (!started || !episodeRequests.isCurrent(generation)) return;
@@ -1393,6 +1422,10 @@
   }
 
   async function playNextEpisode(): Promise<void> {
+    if (queuedNext) {
+      room.playQueued(queuedNext.id);
+      return;
+    }
     const request = nextEpisode;
     if (!request || nextEpisodeStarting) return;
     nextEpisodeStarting = true;
@@ -1640,7 +1673,8 @@
     const torrent = current;
     if (trailerPlayback || mpvMediaOwner !== 'episode') return;
     if (!torrent) {
-      if (retryEpisode) await requestEpisode(retryEpisode);
+      if (soloPlayback && openingEpisode) await startEpisode(openingEpisode, openingStartTime);
+      else if (retryEpisode) await requestEpisode(retryEpisode);
       return;
     }
     error = '';
@@ -1750,6 +1784,7 @@
       onSetProgress={setEpisodeProgress}
       onShowLoaded={syncLibraryShow}
       {preferredQuality}
+      continueElsewhere={Boolean(handoffOffer)}
       openSlug={requestedShowSlug}
       onOpenConsumed={consumeShowRequest}
     />
@@ -1951,13 +1986,14 @@
                 {/if}
               </div>
             </div>
-            {#if nextEpisodePromptVisible && nextEpisode}
+            {@const upNext = queuedNext ?? nextEpisode}
+            {#if nextEpisodePromptVisible && upNext}
               <NextEpisodePrompt
-                title={nextEpisode.title}
-                episode={nextEpisode.episode}
-                imageUrl={posterUrl(nextEpisode.imageUrl)}
-                eyebrow={nextEpisodeFromLibrary ? 'From your library' : 'Up next'}
-                actionLabel={nextEpisodeFromLibrary ? 'Watch episode' : 'Watch next'}
+                title={upNext.title}
+                episode={upNext.episode}
+                imageUrl={posterUrl(upNext.imageUrl)}
+                eyebrow={queuedNext ? `Queue · Added by ${queuedNext.addedByName}` : nextEpisodeFromLibrary ? 'From your library' : 'Up next'}
+                actionLabel={!queuedNext && nextEpisodeFromLibrary ? 'Watch episode' : 'Watch next'}
                 busy={nextEpisodeStarting}
                 onDismiss={dismissNextEpisode}
                 onWatch={playNextEpisode}
@@ -2012,36 +2048,12 @@
           {/if}
 
           {#if queueOpen && current}
-            <div
-              class="absolute inset-0 z-50 grid place-items-center bg-black/70 p-5 backdrop-blur-sm"
-              role="presentation"
-              onclick={(event) => {
-                if (event.target === event.currentTarget) queueOpen = false;
-              }}
-            >
-              <Card class="max-h-full w-full min-w-0 max-w-lg overflow-auto bg-(--bg-elevated) text-(--text) shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="queue-title">
-                <div class="flex items-center justify-between border-b border-(--text)/8 px-5 py-4">
-                  <div>
-                    <span class="text-[10px] uppercase tracking-[0.16em] text-(--text)/35">1 episode</span>
-                    <h2 id="queue-title" class="font-medium">Queue</h2>
-                  </div>
-                  <Button variant="ghost" size="icon" class="size-9" aria-label="Close queue" onclick={() => (queueOpen = false)}><X class="size-4" /></Button>
-                </div>
-                <CardContent class="p-4">
-                  <div class="flex items-center gap-3 rounded-2xl bg-(--text)/6 p-3">
-                    <span class="relative hidden aspect-video w-24 shrink-0 place-items-center overflow-hidden rounded-xl bg-black text-white sm:grid">
-                      <Play class="size-5" fill="currentColor" />
-                      <small class="absolute left-2 top-1.5 text-[8px] tracking-widest text-white/55">NOW</small>
-                    </span>
-                    <span class="flex min-w-0 flex-1 flex-col">
-                      <strong class="truncate text-sm">{nowPlayingTitle}</strong>
-                      <small class="mt-1 text-(--text)/38">{formatBytes(current.video.length)} · {bitrateLabel}</small>
-                    </span>
-                    <Badge>Playing</Badge>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
+            <QueueDialog
+              title={nowPlayingTitle}
+              detail={`${formatBytes(current.video.length)} · ${bitrateLabel}`}
+              suggestion={nextEpisode}
+              onClose={() => (queueOpen = false)}
+            />
           {/if}
         </section>
 
@@ -2049,6 +2061,21 @@
 
   {/if}
   </div>
+
+  {#if handoffOffer}
+    <ContinueBar
+      class="absolute inset-x-3 bottom-3 z-30 mx-auto max-w-2xl shadow-2xl"
+      eyebrow={handoffOffer.playing ? `Playing on ${handoffOffer.device.name}` : `Stopped on ${handoffOffer.device.name}`}
+      title={handoffOffer.media.title}
+      episode={handoffOffer.media.episode}
+      imageUrl={handoffOffer.media.imageUrl}
+      position={handoffOffer.position}
+      duration={handoffOffer.duration}
+      actionLabel="Continue here"
+      onContinue={continueFromDevice}
+      onDismiss={() => handoff.dismiss(handoffOffer.device.id)}
+    />
+  {/if}
 
   {#if trailerPlayback}
     <main
@@ -2135,7 +2162,7 @@
 </div>
 
 {#if roomPanelOpen}
-  <RoomPanel />
+  <RoomPanel suggestion={nextEpisode} />
 {:else}
   <SocialNotices />
 {/if}

@@ -22,6 +22,7 @@ type Options = {
   snapshot: () => ProfileData;
   recover?: (previous: ProfileDocument) => void;
   apply: (data: ProfileData) => void;
+  onDeviceEvent?: (event: Record<string, unknown>) => void;
 };
 
 export class ProfileSync {
@@ -39,7 +40,7 @@ export class ProfileSync {
   private base?: ProfileDocument;
   private offered?: ProfileDocument;
   private offering = false;
-  private listening = false;
+  listening = $state(false);
   private saved?: string;
   private timer?: ReturnType<typeof setTimeout>;
   private closed = false;
@@ -110,6 +111,7 @@ export class ProfileSync {
     if (!isRecord(event) || this.closed) return;
     if (event.type === 'changed') void this.sync(false);
     if (event.type === 'linked') void this.linked();
+    this.options.onDeviceEvent?.(event);
   }
 
   private linked(): Promise<void> {

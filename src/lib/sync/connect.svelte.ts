@@ -7,6 +7,7 @@ import { loadSettings, readSettings, saveSettings, SETTINGS_SAVED, type AppSetti
 import type { SocialSession } from '$lib/social/session.svelte';
 import { syncJournal } from '$lib/sync/journal';
 import { materializeProfile, profilePreferences } from '$lib/sync/profile';
+import { DeviceHandoff } from '$lib/sync/handoff.svelte';
 import { ProfileSync, setProfileSync } from '$lib/sync/session.svelte';
 
 function different(a: unknown, b: unknown): boolean {
@@ -17,12 +18,17 @@ export function connectProfileSync(
   library: LibraryStore,
   ratings: RatingsStore,
   social: SocialSession,
-  refresh: (settings: AppSettings) => void
-): void {
+  refresh: (settings: AppSettings) => void,
+  onPause: () => void
+): { sync: ProfileSync; handoff: DeviceHandoff } {
+  const handoff = new DeviceHandoff({
+    call: callBackend, onPause, onError: (message) => social.notify(message, true)
+  });
   const sync = new ProfileSync({
     call: callBackend,
     channel: createRoomChannel,
     journal: syncJournal,
+    onDeviceEvent: (event) => handoff.handleEvent(event),
     snapshot: () => {
       if (!ratings.ready) throw new Error('Your local ratings profile is unavailable.');
       if (!library.valid) throw new Error('Check your local library before syncing. The profile file is unchanged.');
@@ -59,6 +65,15 @@ export function connectProfileSync(
     if (ratings.ready || ratings.loadError || social.profileError) untrack(() => void sync.start());
   });
   $effect(() => {
+    const devices = sync.listening ? sync.link?.devices ?? [] : [];
+    untrack(() => handoff.connect(devices));
+  });
+  $effect(() => {
+    if (!handoff.offer?.playing) return;
+    const timer = window.setInterval(handoff.tick, 1_000);
+    return () => window.clearInterval(timer);
+  });
+  $effect(() => {
     if (!sync.link) return;
     library.entries;
     ratings.ratings;
@@ -68,8 +83,15 @@ export function connectProfileSync(
   $effect(() => {
     if (!sync.link) return;
     const changed = () => sync.changed();
-    const update = () => { if (!document.hidden) void sync.sync(); };
-    const visibility = () => void sync.sync();
+    const update = () => {
+      if (document.hidden) return;
+      void sync.sync();
+      handoff.refresh();
+    };
+    const visibility = () => {
+      void sync.sync();
+      if (!document.hidden) handoff.refresh();
+    };
     const timer = window.setInterval(update, 60_000);
     window.addEventListener(SETTINGS_SAVED, changed);
     window.addEventListener('focus', update);
@@ -83,5 +105,9 @@ export function connectProfileSync(
       document.removeEventListener('visibilitychange', visibility);
     };
   });
-  onDestroy(() => sync.dispose());
+  onDestroy(() => {
+    sync.dispose();
+    handoff.dispose();
+  });
+  return { sync, handoff };
 }

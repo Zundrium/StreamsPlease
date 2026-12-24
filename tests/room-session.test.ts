@@ -192,7 +192,7 @@ test('the host removes guests and locks the room, and a failure restores the loc
   assert.equal(room.session.locked, false);
 });
 
-test('a guest is named in the waiting label and told that only the host starts episodes', async () => {
+test('a guest is named in the waiting label and asks the host to queue an episode', async () => {
   const room = setup();
   await join(room);
   const self: Participant = { id: 1, name: 'Sem', host: false, phase: 'loading', progress: 0.4, blocking: true };
@@ -201,8 +201,10 @@ test('a guest is named in the waiting label and told that only the host starts e
   assert.equal(room.session.waitingLabel, 'Waiting for you');
   assert.equal(room.session.canPlayAnyway, false);
 
-  room.session.denyEpisode();
-  assert.match(room.session.error, /Only the host/);
+  assert.equal(room.session.enqueue(media('02')), true);
+  assert.deepEqual(room.transport.last('enqueue'), { type: 'enqueue', media: media('02') });
+  assert.equal(room.session.enqueue({ ...media('03'), magnet: 'nope' }), false);
+  assert.notEqual(room.session.error, '');
   room.session.dismissNotice();
   assert.equal(room.session.error, '');
 

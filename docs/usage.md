@@ -26,6 +26,17 @@ Changes sync while StreamsPlease is open on both devices. Edits made while the o
 
 Removing a device stops it from syncing with this one. **Disconnect** removes all links on this device. Both keep the local profile. Remove the link on the other device too. If linking is interrupted, the device that showed the code can list a device that never syncs. Remove that entry and show a new code. A profile uses linked devices or a file, so disconnect one before you choose the other.
 
+## Continue on another device
+
+This works between devices linked with a QR code, while StreamsPlease is open on both.
+
+- When another device plays an episode, a bar shows its name, the episode and the live position. Choose **Continue here** to pause it there and start at the same second on this device.
+- A paused episode stays in the bar with the place where you stopped. Close the bar with the cross to hide it.
+- With nothing playing elsewhere, **Library** shows **Continue watching** with your last unfinished episode. This needs no linked device. The show must be in your library.
+- Pausing syncs your place right away. While you watch, it syncs every 15 seconds.
+
+The device you continue on downloads the episode itself. Episodes you watch in a room are not offered to your other devices. Linked devices need the same device protocol version, so update all of them to version 2.11.0 or later.
+
 ## Sync a profile with Google Drive
 
 Sync starts off. You can use every local library and rating feature without connecting a file. Version 2.5.0 and later include **Profile sync** as the first section in **Account settings**.
@@ -173,7 +184,7 @@ Use **Room → Lock room** to prevent new joins while staying online. Choose **F
 - Right-click a series poster and choose **Watch together**, or use the people button on the poster. Select one or more friends and choose **Link up**. Then choose **Watch together now** to send an invite for the episode shown, or **Cancel** to watch later. The link stays either way. Your friend sees the title, episode, and **Accept & join** or **Decline**. Playback starts once an invited friend joins and the room is ready.
 - The **Watching with** badge opens the saved group. Each group has a local bookmark, so watching ahead on your own leaves the group’s place intact. Select another combination of friends to save a different group for the same series. Linked series appear under **Watching with friends** in your library. When an episode starts in a room and the series isn’t in your library yet, it is added automatically and a short message appears at the top. It is linked with the friends in the room. **Change friends → Remove link** removes that group’s link and shared bookmark.
 - **Friends → Invite** sends a pop-up to a friend. If you’re offline, it also opens a room for you.
-- To invite someone without adding a friend, open **Room** and copy the invite code. Choose **Host a room** first if you’re offline. The guest pastes it under **Join with a code**. In an automatic room, you can choose **Share episode** for a guest who joined by code. Everyone needs the same room protocol version. Rooms and friend requests from version 2.10.0 do not connect to older versions.
+- To invite someone without adding a friend, open **Room** and copy the invite code. Choose **Host a room** first if you’re offline. The guest pastes it under **Join with a code**. In an automatic room, you can choose **Share episode** for a guest who joined by code. Everyone needs the same room protocol version. Rooms and friend requests from version 2.11.0 do not connect to older versions.
 
 ### During playback
 
@@ -182,6 +193,12 @@ The small overlay shows a crown next to the host, your own name and everyone’s
 The room waits for people who are loading or buffering. The host can select **Play anyway**. A guest who leaves Player, opens a trailer, or hides the window goes away and resyncs on return. The room pauses when the host does the same.
 
 Removing a guest disables **Join** for that person until they accept a new invitation or you open another room. Anyone with the shared room code can still use it, so choose **Lock room** to prevent all new joins. **End room** or closing the host app leaves guests with their episode loaded and paused.
+
+### Queue episodes together
+
+Everyone in a room can add episodes. Open a series and choose the list button beside an episode, or open the queue in the player and add the suggested next episode. When a guest chooses **Play**, the episode goes to the queue too.
+
+The queue appears under **Room** and behind the queue button in the player. It shows who added each episode and holds up to 20. The first one starts when the current episode ends. Guests can remove the episodes they added. The host can remove any episode or play one right away. The queue ends with the room, and an automatic room clears it when the last guest leaves.
 
 ### Privacy
 

@@ -67,6 +67,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 - **Resume where you stopped.** The position in an unfinished episode is saved, and an episode counts as watched at 80%.
 - **Personal ratings.** Rate a finished series from 1 to 10 and see up to four suggestions for what to watch next. Everyone in a room rates privately. In **Completed**, your score replaces the progress bar. Select **?/10** to rate later.
 - **MyAnimeList transfer.** Import ratings from a [MyAnimeList anime list export](https://myanimelist.net/panel.php?go=export) or save scores to XML under **Account settings → Ratings → MyAnimeList**. Turn off automatic prompts in **Ratings**.
+- **Continue on another device.** Linked devices show what the other one is playing. **Continue here** pauses it there and picks up at the same second. [How it works](docs/usage.md#continue-on-another-device).
 - **Backups.** Export the library to a file and import it again.
 - **Optional profile sync.** Scan a QR code under **Account settings → Account → Profile sync** to link your devices directly, or share one private file through Google Drive. Library changes, episode progress, ratings and viewing preferences sync automatically. [Set up profile sync](docs/usage.md#link-devices-with-a-qr-code).
 
@@ -90,6 +91,7 @@ Once you have a friend, StreamsPlease goes online and opens a room by default. C
 - **Invite a group.** Right-click a series poster, choose **Watch together** and link up with friends. Then choose **Watch together now** to invite them. Select **Watching with** on the poster next time to pick up where you left off.
 - **Control who joins.** Lock your room or go offline at any time. In **Account settings → Account → Friends & profile**, you can turn off automatic startup or show your current episode in friends’ lists. That preview is off by default.
 - **One host and up to seven guests.** Everyone can play and pause. The host picks the episode and controls seeking and speed. The room waits for people who are loading or buffering. Everyone keeps their own audio and subtitle settings.
+- **Shared queue.** Everyone in a room can add episodes. The next one starts when the current one ends.
 - **Device privacy.** Your device keeps its own friend code, contacts and shared bookmarks, even when you enable profile sync. Each participant downloads the episode independently over BitTorrent. You can still invite guests with a room code.
 
 Both people need to be online in StreamsPlease. First contact uses a public [iroh](https://www.iroh.computer/) relay and connected peers can see each other’s IP addresses. A friend code identifies your device across rooms. Room codes expire when the room closes. See [Watch together](docs/usage.md#watch-together) for the controls and privacy details.

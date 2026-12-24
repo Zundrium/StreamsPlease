@@ -9,6 +9,7 @@
   } from '$lib/components/ui/input-group';
   import { Slider } from '$lib/components/ui/slider';
   import { Spinner } from '$lib/components/ui/spinner';
+  import ContinueBar from '$lib/components/player/ContinueBar.svelte';
   import AnimatedProgress from '$lib/components/shared/AnimatedProgress.svelte';
   import PersonalScoreButton from '$lib/components/ratings/PersonalScoreButton.svelte';
   import AnimePosterCard from '$lib/components/catalog/AnimePosterCard.svelte';
@@ -34,6 +35,7 @@
   import {
     isCaughtUp,
     isSeriesComplete,
+    lastUnfinishedEntry,
     libraryAiringBadge,
     libraryEntryMatches,
     libraryProgress,
@@ -86,6 +88,7 @@
     onSetProgress,
     onShowLoaded,
     preferredQuality,
+    continueElsewhere = false,
     openSlug = '',
     onOpenConsumed = () => undefined
   }: {
@@ -125,6 +128,7 @@
       day?: DayName
     ) => void;
     preferredQuality: PlaybackQuality;
+    continueElsewhere?: boolean;
     openSlug?: string;
     onOpenConsumed?: () => void;
   } = $props();
@@ -187,6 +191,7 @@
         )?.discoveryVerdict
       : undefined
   );
+  const unfinished = $derived(continueElsewhere || query ? undefined : lastUnfinishedEntry(libraryShows));
   const progress = $derived(libraryProgress(entries));
 
   onDestroy(() => {
@@ -345,8 +350,7 @@
     selectedDay = nextDay;
   }
 
-  async function playNextEpisode(entry: LibraryEntry): Promise<void> {
-    const episode = nextUnwatchedEpisode(entry);
+  async function playEpisode(entry: LibraryEntry, episode = nextUnwatchedEpisode(entry)): Promise<void> {
     if (!episode || quickPlaySlug) return;
 
     quickPlaySlug = entry.slug;
@@ -425,7 +429,7 @@
               disabled={Boolean(quickPlaySlug)}
               aria-label={label}
               title={playError || label}
-              onclick={() => void playNextEpisode(entry)}
+              onclick={() => void playEpisode(entry)}
             >
               {#if quickPlaySlug === entry.slug}
                 <Spinner class="size-1/2 border-current/20 border-t-current" />
@@ -561,6 +565,23 @@
             </div>
           {/if}
 
+          {#if unfinished?.resumePoint}
+            {@const point = unfinished.resumePoint}
+            <div class="poster-layout pt-6">
+              <ContinueBar
+                eyebrow="Continue watching"
+                title={unfinished.title}
+                episode={point.episode}
+                imageUrl={unfinished.imageUrl}
+                position={point.position}
+                duration={point.duration ?? 0}
+                actionLabel="Resume"
+                busy={quickPlaySlug === unfinished.slug}
+                error={quickPlayError?.slug === unfinished.slug ? quickPlayError.message : ''}
+                onContinue={() => playEpisode(unfinished, point.episode)}
+              />
+            </div>
+          {/if}
           {@render showSection('watching', 'Watching', filteredWatchingShows)}
           {@render showSection('friends', 'Watching with friends', filteredFriendShows)}
           {@render showSection('backlog', 'Backlog', filteredBacklogShows)}

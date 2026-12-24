@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  lastUnfinishedEntry,
   createLibraryExport,
   findLibraryEntryIndex,
   loadLibrary,
@@ -467,6 +468,14 @@ test('resumePosition only applies to the saved, unwatched episode', () => {
   assert.equal(resumePosition(item, '03'), 0);
   assert.equal(resumePosition(undefined, '02'), 0);
   assert.equal(resumePosition({ ...item, watchedEpisodes: ['02'] }, '02'), 0);
+});
+
+test('the last unfinished episode is the newest resume point that is not watched', () => {
+  const older = entry({ slug: 'older', resumePoint: { episode: '02', position: 120, updatedAt: T0 } });
+  const newer = entry({ slug: 'newer', resumePoint: { episode: '01', position: 60, updatedAt: T1 } });
+  const finished = entry({ slug: 'finished', watchedEpisodes: ['03'], resumePoint: { episode: '03', position: 90, updatedAt: T2 } });
+  assert.equal(lastUnfinishedEntry([older, newer, finished, entry()])?.slug, 'newer');
+  assert.equal(lastUnfinishedEntry([finished]), undefined);
 });
 
 test('marking the resumed episode watched clears the resume point', () => {

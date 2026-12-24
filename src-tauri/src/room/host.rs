@@ -15,8 +15,8 @@ use super::{
     invite::{encode_invite, friend_code, new_ticket, parse_friend},
     protocol::{
         clean_name, read_frame, write_frame, CloseReason, EventSink, GuestMessage, HostMessage,
-        Participant, ParticipantPhase, PeerLeftReason, RoomEvent, RoomOutbound, RoomState, Route,
-        Timing, TokenBucket, GUEST_RATE, MAX_PARTICIPANTS, OUTBOUND_QUEUE_FRAMES,
+        Participant, ParticipantPhase, PeerLeftReason, QueueItem, RoomEvent, RoomOutbound,
+        RoomState, Route, Timing, TokenBucket, GUEST_RATE, MAX_PARTICIPANTS, OUTBOUND_QUEUE_FRAMES,
     },
     say_farewell, selected_route,
     social::{Opening, Social, Watching},
@@ -46,6 +46,7 @@ struct PeerTable {
     removed: HashSet<PublicKey>,
     state: RoomState,
     roster: Vec<Participant>,
+    queue: Vec<QueueItem>,
     peers: HashMap<u32, Peer>,
     lost: HashMap<PublicKey, (u32, Instant)>,
     last_id: u32,
@@ -179,6 +180,11 @@ impl HostSession {
                 self.room
                     .broadcast(&mut table, HostMessage::Roster { participants });
             }
+            RoomOutbound::Queue { items } => {
+                table.queue = items.clone();
+                self.room
+                    .broadcast(&mut table, HostMessage::Queue { items });
+            }
             RoomOutbound::Pong {
                 id,
                 ping_id,
@@ -194,7 +200,9 @@ impl HostSession {
             }
             RoomOutbound::Status { .. }
             | RoomOutbound::Ping { .. }
-            | RoomOutbound::Playback { .. } => {
+            | RoomOutbound::Playback { .. }
+            | RoomOutbound::Enqueue { .. }
+            | RoomOutbound::Dequeue { .. } => {
                 return Err("Only a guest can send this room message.".into());
             }
         }
@@ -326,6 +334,7 @@ impl PeerTable {
             removed: HashSet::new(),
             state: RoomState::default(),
             roster: vec![host],
+            queue: Vec::new(),
             peers: HashMap::new(),
             lost: HashMap::new(),
             last_id: 0,
@@ -600,6 +609,9 @@ impl HostRoom {
             state: table.state.clone(),
             roster: table.roster.clone(),
         });
+        let _ = outbound.try_send(HostMessage::Queue {
+            items: table.queue.clone(),
+        });
         let peer = Peer {
             link,
             endpoint_id,
@@ -645,6 +657,8 @@ impl HostRoom {
                     sent_at,
                 },
                 GuestMessage::Playback { playing } => RoomEvent::PeerPlayback { id, playing },
+                GuestMessage::Enqueue { media } => RoomEvent::PeerEnqueue { id, media },
+                GuestMessage::Dequeue { item } => RoomEvent::PeerDequeue { id, item },
             };
             if !self.forward(id, link, event, &connection, &mut route) {
                 return;

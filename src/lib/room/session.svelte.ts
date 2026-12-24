@@ -8,6 +8,7 @@ import { friendCodeFromInvite } from '$lib/social/codes';
 import { roomMediaFrom } from '$lib/room/protocol';
 import type {
   Participant,
+  QueueItem,
   RoomCloseReason,
   RoomEvent,
   RoomLinkStatus,
@@ -37,6 +38,7 @@ export type RoomSessionOptions = {
     onEvent: (event: RoomEvent) => void,
     onError: (reason: unknown) => void
   ) => RoomSessionTransport;
+  resumeAt?: (media: RoomMedia) => number;
   now?: () => number;
   setTimer?: SetTimer;
 };
@@ -54,6 +56,7 @@ export class RoomSession {
   selfId = $state(0);
   roomState = $state.raw<RoomState | null>(null);
   roster = $state.raw<Participant[]>([]);
+  queue = $state.raw<QueueItem[] | null>(null);
   routes = $state.raw<Record<number, RoomRoute>>({});
   link = $state<RoomLinkStatus>('connected');
   wantsPlay = $state(false);
@@ -63,6 +66,7 @@ export class RoomSession {
   closing: Promise<void> = Promise.resolve();
 
   private readonly port: PlaybackPort;
+  private readonly resumeAt?: (media: RoomMedia) => number;
   private readonly transport: RoomSessionTransport;
   private readonly now: () => number;
   private readonly setTimer: SetTimer;
@@ -75,6 +79,7 @@ export class RoomSession {
 
   constructor(options: RoomSessionOptions) {
     this.port = options.port;
+    this.resumeAt = options.resumeAt;
     this.now = options.now ?? localNow;
     this.setTimer = options.setTimer ?? startTimer;
     this.transport = (options.createTransport ?? createRoomTransport)(
@@ -114,7 +119,7 @@ export class RoomSession {
       const friendCode = friendCodeFromInvite(invite);
       if (!friendCode) throw new Error('The host returned an invalid room code.');
       this.invite = invite;
-      this.hostController = new HostController({ ...this.controllerOptions(), name, friendCode, automatic });
+      this.hostController = new HostController({ ...this.controllerOptions(), name, friendCode, automatic, resumeAt: this.resumeAt });
       this.enter('host');
       return this.role === 'host';
     } catch (reason) {
@@ -164,6 +169,15 @@ export class RoomSession {
     return shared !== null;
   };
 
+  enqueue = (media: RoomMedia): boolean => {
+    const shared = this.shareable(media);
+    return shared !== null && untrack(() => this.controller?.enqueue(shared) ?? false);
+  };
+
+  dequeue = (id: number): boolean => untrack(() => this.controller?.dequeue(id) ?? false);
+
+  playQueued = (id: number): void => this.drive(() => this.hostController?.playQueued(id));
+
   play = (): void => this.drive(() => this.controller?.play());
 
   pause = (): void => this.drive(() => this.controller?.pause());
@@ -185,10 +199,6 @@ export class RoomSession {
       () => this.transport.lock(locked),
       () => (this.locked = previous)
     );
-  };
-
-  denyEpisode = (): void => {
-    this.error = 'Only the host can start an episode. Leave the room to watch on your own.';
   };
 
   dismissNotice = (): void => {
@@ -275,6 +285,7 @@ export class RoomSession {
     this.selfId = 0;
     this.roomState = null;
     this.roster = [];
+    this.queue = null;
     this.routes = {};
     this.link = 'connected';
     this.wantsPlay = false;
@@ -301,10 +312,12 @@ export class RoomSession {
     if (host) {
       this.roomState = host.roomState;
       this.roster = host.roster;
+      this.queue = host.queue;
       this.wantsPlay = host.wantsPlay;
     } else if (guest) {
       this.roomState = guest.roomState;
       this.roster = guest.roster;
+      this.queue = guest.queue;
       this.link = guest.link;
       this.wantsPlay = guest.roomState?.wantsPlay ?? false;
     }

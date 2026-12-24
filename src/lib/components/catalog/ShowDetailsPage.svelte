@@ -7,6 +7,8 @@
     CircleHelp,
     Film,
     Heart,
+    ListChecks,
+    ListPlus,
     Milestone,
     Meh,
     Play,
@@ -458,6 +460,19 @@
     }
   }
 
+  function episodeRequest(release: SubsPleaseRelease, download: SubsPleaseDownload): EpisodePlaybackRequest {
+    return {
+      anilistId: details?.metadata_id ?? show.anilist_id,
+      slug: details?.slug || show.page,
+      title: details?.title || show.title,
+      imageUrl: details?.image_url || show.image_url,
+      episode: release.episode,
+      ...playbackSource(release, download),
+      day,
+      airingTime: show.time
+    };
+  }
+
   async function playRelease(
     key: string,
     release: SubsPleaseRelease,
@@ -466,16 +481,7 @@
     if (!download) return;
     playingKey = key;
     try {
-      await onPlay({
-        anilistId: details?.metadata_id ?? show.anilist_id,
-        slug: details?.slug || show.page,
-        title: details?.title || show.title,
-        imageUrl: details?.image_url || show.image_url,
-        episode: release.episode,
-        ...playbackSource(release, download),
-        day,
-        airingTime: show.time
-      });
+      await onPlay(episodeRequest(release, download));
     } finally {
       playingKey = '';
     }
@@ -753,6 +759,21 @@
                     {/if}
                   </td>
                   <td class="px-5 py-4 text-right">
+                    {#if together.canQueue && preferred}
+                      {@const request = episodeRequest(release, preferred)}
+                      {@const queued = together.isQueued(request)}
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        class="size-9"
+                        disabled={queued}
+                        aria-label={queued ? `Episode ${release.episode} is in the queue` : `Add episode ${release.episode} to the queue`}
+                        title={queued ? 'In the queue' : 'Add to queue'}
+                        onclick={() => together.enqueue(request)}
+                      >
+                        {#if queued}<ListChecks class="size-4" />{:else}<ListPlus class="size-4" />{/if}
+                      </Button>
+                    {/if}
                     <Button
                       variant="ghost"
                       size="sm"

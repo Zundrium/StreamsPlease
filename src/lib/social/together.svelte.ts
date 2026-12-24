@@ -1,4 +1,6 @@
 import { Generation } from '$lib/async/generation';
+import { MAX_QUEUE_ITEMS } from '$lib/room/protocol';
+import { isSameEpisode } from '$lib/room/queue';
 import { friendCodeFromInvite, friendId } from '$lib/social/codes';
 import { markSeries, parseMarks, sameGroup, sameSeries, sharedPosition } from '$lib/social/watching';
 import type { Series, WatchMark } from '$lib/social/watching';
@@ -53,6 +55,7 @@ export class WatchTogether {
   private guests = new Set<number>();
   private unmarkedMediaSeq: number | undefined;
   private followedMediaSeq: number | undefined;
+  private seenQueueItem: number | undefined;
   private tracking: { series: Series; members: string[]; before?: WatchMark; mediaSeq: number } | null = null;
 
   constructor(options: Options) {
@@ -112,6 +115,39 @@ export class WatchTogether {
 
   syncCurrentEpisode(): void {
     if (this.room.automatic && this.members.length) this.shareEpisode();
+  }
+
+  get canQueue(): boolean {
+    return this.room.role === 'guest' || (this.room.role === 'host' && !this.room.idleHost);
+  }
+
+  isQueued(episode: Pick<EpisodePlaybackRequest, 'slug' | 'anilistId' | 'episode'>): boolean {
+    return this.room.queue?.some((item) => isSameEpisode(item, episode)) ?? false;
+  }
+
+  enqueue(episode: EpisodePlaybackRequest): void {
+    if (!this.canQueue) return;
+    const label = `${episode.title} · Episode ${episode.episode}`;
+    const playing = this.room.roomState?.media;
+    if (playing && isSameEpisode(playing, episode)) this.social.notify(`${label} is already playing.`);
+    else if (this.isQueued(episode)) this.social.notify(`${label} is already in the queue.`);
+    else if ((this.room.queue?.length ?? 0) >= MAX_QUEUE_ITEMS) {
+      this.social.notify('The queue is full. Remove an episode first.', true);
+    } else if (this.room.enqueue(episode)) this.social.notify(`${label} was added to the queue.`);
+    else this.social.notify(this.room.error || 'The episode was not added. Try again in a moment.', true);
+  }
+
+  dequeue(id: number): void {
+    if (!this.room.dequeue(id)) this.social.notify('The episode was not removed. Try again in a moment.', true);
+  }
+
+  private announceQueue(): void {
+    const { queue, selfId } = this.room;
+    const newest = queue?.at(-1);
+    const seen = this.seenQueueItem;
+    this.seenQueueItem = queue ? Math.max(seen ?? 0, newest?.id ?? 0) : undefined;
+    if (seen === undefined || !newest || newest.id <= seen || newest.addedBy === selfId) return;
+    this.social.notify(`${newest.addedByName} added ${newest.title} · Episode ${newest.episode} to the queue.`);
   }
 
   private save(marks: WatchMark[]): void {
@@ -367,6 +403,7 @@ export class WatchTogether {
         this.syncCurrentEpisode();
       }
     }
+    this.announceQueue();
     const members = this.members;
     const media = this.room.roomState?.media;
     if (!media || (this.tracking && !sameSeries(this.tracking.series, media))) this.tracking = null;
