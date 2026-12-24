@@ -1,7 +1,7 @@
 import { isRecord } from '$lib/catalog/guards';
 import { cleanDisplayName } from '$lib/room/protocol';
 import { friendId, friendCodeFromInvite, isDeviceId } from '$lib/social/codes';
-import type { Friend, FriendProfile, FriendStatus, SocialAnswer, SocialEvent, Watching } from '$lib/types';
+import type { Friend, FriendProfile, FriendStatus, Series, SocialAnswer, SocialEvent, Watching } from '$lib/types';
 
 function exact(record: Record<string, unknown>, ...keys: string[]): boolean {
   return Object.keys(record).length === keys.length && keys.every((key) => Object.hasOwn(record, key));
@@ -37,6 +37,18 @@ export function parseWatching(value: unknown): Watching | null {
     && !/[\p{Cc}\\/:\ufeff\u202a-\u202e\u2066-\u2069]/u.test(episode) ? { title, episode } : null;
 }
 
+export function parseSeries(value: unknown): Series | null {
+  if (!isRecord(value)) return null;
+  const { title, slug, imageUrl, anilistId } = value;
+  const keys = ['title', 'slug', 'imageUrl', ...(anilistId === undefined ? [] : ['anilistId'])];
+  if (!exact(value, ...keys) || typeof title !== 'string' || !parseWatching({ title, episode: '' })
+    || typeof slug !== 'string' || !/^[a-z0-9-]{1,120}$/.test(slug)
+    || typeof imageUrl !== 'string' || imageUrl.length > 500 || !/^(?:https:\/\/\S*|\/(?!\/)\S*)?$/.test(imageUrl)) return null;
+  if (anilistId === undefined) return { title, slug, imageUrl };
+  return typeof anilistId === 'number' && Number.isSafeInteger(anilistId) && anilistId > 0
+    ? { title, slug, imageUrl, anilistId } : null;
+}
+
 export function parseStatus(value: unknown, expectedId: string): FriendStatus | null {
   if (!isRecord(value) || !exact(value, 'person', 'watching', 'rejoin')) return null;
   const person = parseFriend(value.person);
@@ -54,6 +66,10 @@ export function parseSocialEvent(value: unknown): SocialEvent | null {
   const from = parseFriend(value.from);
   if (!from) return null;
   if (type === 'friendRequest' && exact(value, 'type', 'id', 'from')) return { type, id, from };
+  if (type === 'sync' && exact(value, 'type', 'id', 'from', 'series')) {
+    const series = parseSeries(value.series);
+    return series && { type, id, from, series };
+  }
   if (type !== 'invitation' || !exact(value, 'type', 'id', 'from', 'watching')) return null;
   const watching = parseWatching(value.watching);
   return value.watching === null || watching ? { type, id, from, watching } : null;

@@ -9,7 +9,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::torrent::{magnet_info_hash, validate_magnet};
 
-pub const ALPN: &[u8] = b"streamsplease/room/4";
+pub const ALPN: &[u8] = b"streamsplease/room/5";
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 pub const MAX_PARTICIPANTS: usize = 8;
 pub const MAX_QUEUE_ITEMS: usize = 20;
@@ -469,7 +469,7 @@ fn validate_room_magnet(magnet: &str) -> Result<(), String> {
     magnet_info_hash(magnet).map(|_| ())
 }
 
-fn is_episode(
+pub(super) fn is_episode(
     title: &str,
     episode: &str,
     slug: &str,

@@ -90,6 +90,8 @@ async function setup(t: TestContext, options: {
       return true;
     },
     playbackGeneration: () => generation,
+    savedPosition: () => 12,
+    unwatchedEpisode: () => undefined,
     showPlayer: async () => undefined,
     currentEpisode: () => active === undefined ? null : media(),
     adopt: () => {
@@ -115,8 +117,14 @@ async function setup(t: TestContext, options: {
   function join(friend: Friend, guestId = 1) {
     emit({ type: 'peerJoined', id: guestId, name: friend.name, friendCode: friend.code });
   }
+  async function sync(friend: Friend) {
+    const syncing = together.sync(media(), friend);
+    await settle();
+    reply(friend);
+    await syncing;
+  }
   return {
-    room, social, together, player, calls, channel, updates, followed, reply, emit, join, joins, values, time,
+    sync, room, social, together, player, calls, channel, updates, followed, reply, emit, join, joins, values, time,
     allowHost: () => { failHost = false; },
     setActive: (watching: boolean) => { active = watching; },
     friendAnswer: () => { answer = { friend: alice, invite: null }; },
@@ -247,12 +255,12 @@ test('adding a first friend from the guest roster opens a room after leaving', a
 
 test('automatic hosts can join each other and return to hosting after leaving or losing the room', async (t) => {
   const { room, social, together, emit } = await setup(t);
-  await together.join(previewInvite(alice), null);
+  await together.join(previewInvite(alice));
   assert.equal(room.role, 'guest');
   assert.equal(room.automatic, false);
   await together.leave();
   assert.equal(room.idleHost, true);
-  await together.join(previewInvite(alice), null);
+  await together.join(previewInvite(alice));
   emit({ type: 'closed', reason: 'ended' });
   await together.closed();
   assert.equal(room.idleHost, true);
@@ -309,7 +317,7 @@ test('friends sync to the current position even with activity hidden, leaving ke
   assert.equal(room.wantsPlay, true);
   assert.equal(room.roomState?.position, 58);
   assert.equal(room.roomState?.media?.title, 'Sintel');
-  assert.equal(together.badge(media()), 'Alice');
+  assert.equal(together.badge(media()), '');
   assert.equal(together.canShareEpisode, false);
   assert.equal(player.calls.some((action) => action.startsWith('load:')), false);
   emit({ type: 'peerLeft', id: 1, reason: 'left' });
@@ -317,7 +325,7 @@ test('friends sync to the current position even with activity hidden, leaving ke
   assert.equal(player.calls.includes('stop'), false);
   join(mika);
   assert.equal(room.roomState?.media?.title, 'Sintel');
-  assert.equal(together.groups(media()).length, 2);
+  assert.deepEqual(together.marks, []);
 });
 
 test('a paused episode syncs without playing, and a brief disconnect preserves the room', async (t) => {
@@ -371,19 +379,6 @@ test('a direct invitation starts syncing when the invited friend joins', async (
   assert.equal(room.roomState?.media?.title, 'Sintel');
 });
 
-test('removing a badge on the next episode keeps it removed through room updates', async (t) => {
-  const { room, together, join } = await setup(t, { active: true });
-  join(alice);
-  assert.equal(together.badge(media()), 'Alice');
-  room.load(media('02'), 0);
-  together.syncRoom();
-  together.unmark(media(), [other]);
-  room.pause();
-  together.syncRoom();
-  together.record(media('02'), 30, 200);
-  assert.equal(together.badge(media()), '');
-});
-
 test('friend requests are explicit and delayed responses cannot restore a previous session', async (t) => {
   const { social, channel, reply } = await setup(t);
   assert.equal(await social.send(self.code, { type: 'add' }), false);
@@ -406,11 +401,9 @@ test('friend requests are explicit and delayed responses cannot restore a previo
 });
 
 test('stale status responses cannot restore removed friends or their badges', async (t) => {
-  const { social, together, reply } = await setup(t);
-  await social.goOnline();
-  together.mark(media(), [other]);
-  together.mark(media(), [second, other]);
-  together.mark(media(), [second]);
+  const { social, together, reply, sync } = await setup(t);
+  await sync(alice);
+  await sync(mika);
   const refreshing = social.refresh(() => true);
   await together.remove(alice);
   reply(alice);
@@ -419,7 +412,7 @@ test('stale status responses cannot restore removed friends or their badges', as
   assert.equal(social.friend(other), undefined);
   assert.equal(social.presence[other], undefined);
   assert.equal(together.badge(media()), 'New name');
-  assert.equal(together.groups(media()).length, 1);
+  assert.deepEqual(together.synced(media())?.members, [second]);
 });
 
 test('poster playback waits for acceptance and the right guest, even if another friend joined first', async (t) => {
@@ -435,20 +428,14 @@ test('poster playback waits for acceptance and the right guest, even if another 
   emit({ type: 'peerLeft', id: 2, reason: 'left' });
   join(alice);
   await settle();
-  assert.equal(player.calls[0], 'load:01@0');
+  assert.equal(player.calls[0], 'load:01@12');
   assert.equal(together.waiting, '');
   assert.deepEqual(followed, ['Sintel']);
-  assert.equal(together.badge(media()), 'Alice');
-  together.record(media(), 33.6, 200);
-  assert.equal(together.resume(media()), 33);
-  together.unmark(media(), [other]);
-  together.syncRoom();
-  together.record(media(), 45, 200);
-  assert.equal(together.badge(media()), '');
+  assert.deepEqual(together.marks, []);
 });
 
 test('an early roster message cannot start playback before the answer arrives', async (t) => {
-  const { together, player, join, reply, values } = await setup(t);
+  const { together, player, join, reply } = await setup(t);
   const sending = together.sendInvites([alice], invitation);
   await settle();
   join(alice);
@@ -456,63 +443,108 @@ test('an early roster message cannot start playback before the answer arrives', 
   reply(alice);
   await sending;
   await settle();
+  assert.equal(player.calls[0], 'load:01@12');
+});
+
+test('syncing needs the friend to accept and is separate from playback', async (t) => {
+  const { social, together, player, room, reply, sync, followed } = await setup(t);
+  const declined = together.sync(media(), alice);
+  await settle();
+  reply(alice, null);
+  await declined;
+  assert.equal(together.badge(media()), '');
+  await sync(alice);
+  assert.equal(together.badge(media()), 'Alice');
+  assert.deepEqual(followed, ['Sintel']);
+  assert.match(social.notice?.text ?? '', /now synced with Alice/);
+  assert.equal(room.idleHost, true);
+  assert.deepEqual(player.calls, []);
+});
+
+test('accepting a sync request links the series and declining does not', async (t) => {
+  const { social, together, channel, friendAnswer, joins } = await setup(t);
+  friendAnswer();
+  const { slug, title, imageUrl, anilistId } = media();
+  const prompt: SocialRequest = { type: 'sync', id, from: alice, series: { slug, title, imageUrl, anilistId } };
+  channel.onmessage({ ...prompt, from: jo });
+  assert.equal(social.requests.length, 0);
+  channel.onmessage(prompt);
+  await together.answer(prompt, false);
+  assert.equal(together.badge(media()), '');
+  channel.onmessage(prompt);
+  await together.answer(prompt, true);
+  assert.equal(together.badge(media()), 'Alice');
+  assert.deepEqual(joins, []);
+});
+
+test('playing a synced series invites the missing friend and starts once they join', async (t) => {
+  const { together, player, reply, join, sync, values } = await setup(t);
+  await sync(alice);
+  assert.deepEqual(together.missing(media()), [alice]);
+  const playing = together.playSynced(media());
+  await settle();
+  assert.equal(together.waiting, 'Sintel');
+  reply(alice);
+  await playing;
+  assert.deepEqual(player.calls, []);
+  join(alice);
+  await settle();
+  assert.equal(player.calls[0], 'load:01@12');
   together.record(media(), 62, 200);
   assert.equal(together.resume(media()), 62);
   assert.match(values.get('streamsplease.watching.v1.' + id) ?? '', /"position":62/);
-  await together.leave();
-  together.record(media(), 91, 200);
-  const next = together.sendInvites([alice], invitation);
-  await settle();
-  reply(alice);
-  await next;
-  join(alice);
-  await settle();
-  assert.equal(player.calls.filter((call) => call === 'load:01@62').length, 1);
 });
 
-test('late arrivals form one group and temporarily missing members do not fork its bookmark', async (t) => {
-  const { together, join, emit, reply } = await setup(t);
-  const sending = together.sendInvites([alice, mika], invitation);
+test('a synced series waits for everyone and stays stopped when one friend declines', async (t) => {
+  const { social, together, player, reply, join, sync } = await setup(t);
+  await sync(alice);
+  await sync(mika);
+  const playing = together.playSynced(media());
   await settle();
   reply(alice);
   await settle();
   join(alice);
-  together.record(media(), 2, 200);
-  reply(mika);
-  await sending;
+  assert.deepEqual(player.calls, []);
+  reply(mika, null);
+  await playing;
+  assert.equal(together.waiting, '');
+  assert.match(social.notice?.text ?? '', /synced with Mika, who did not join/);
   join(mika, 2);
-  together.record(media(), 20, 200);
-  assert.equal(together.groups(media()).length, 1);
-  assert.deepEqual(together.groups(media())[0].members, [other, second].sort());
-  emit({ type: 'peerLeft', id: 2, reason: 'lost' });
-  together.record(media(), 30, 200);
-  assert.equal(together.groups(media()).length, 1);
-  assert.equal(together.groups(media())[0].position, 20);
-  join(mika, 2);
-  together.record(media(), 31, 200);
-  assert.equal(together.resume(media()), 31);
+  assert.deepEqual(player.calls, []);
+  together.startTogether(invitation);
+  await settle();
+  assert.equal(player.calls[0], 'load:01@12');
 });
 
-test('a previously saved pair survives a larger group invitation for the same show', async (t) => {
-  const { together, join, reply } = await setup(t);
-  const first = together.sendInvites([alice], invitation);
-  await settle();
-  reply(alice);
-  await first;
+test('unsyncing allows playback without that friend', async (t) => {
+  const { social, together, sync } = await setup(t);
+  await sync(alice);
+  together.unsync(media(), other);
+  assert.equal(together.badge(media()), '');
+  assert.deepEqual(together.missing(media()), []);
+  assert.match(social.notice?.text ?? '', /no longer synced with Alice/);
+});
+
+test('a synced episode leaves the queue when its friend leaves the room', async (t) => {
+  const { room, together, join, emit, sync } = await setup(t);
+  await sync(alice);
   join(alice);
-  together.record(media(), 111, 200);
-  await together.leave();
-  const sending = together.sendInvites([alice, mika], invitation);
-  await settle();
-  reply(alice);
-  await settle();
-  join(alice);
-  together.record(media(), 5, 200);
-  reply(mika);
-  await sending;
   join(mika, 2);
-  assert.equal(together.groups(media()).length, 2);
-  assert.equal(together.groups(media()).find((mark) => mark.members.length === 1)?.position, 111);
+  together.enqueue(media());
+  assert.equal(room.queue?.length, 1);
+  emit({ type: 'peerLeft', id: 1, reason: 'left' });
+  assert.equal(room.queue?.length, 0);
+  together.enqueue(media());
+  assert.equal(room.queue?.length, 0);
+});
+
+test('a synced episode is not shared with a different friend who joins', async (t) => {
+  const { room, join, sync } = await setup(t, { active: true });
+  await sync(alice);
+  join(mika);
+  assert.equal(Boolean(room.roomState?.media), false);
+  join(alice, 2);
+  assert.equal(room.roomState?.media?.title, 'Sintel');
 });
 
 test('declining a poster invitation leaves the automatic room open without a badge or playback', async (t) => {
@@ -546,7 +578,7 @@ test('leaving or replacing playback invalidates a pending poster invitation', as
   assert.deepEqual(together.marks, []);
 });
 
-test('an incoming episode invite marks the correct show only after a verified room event', async (t) => {
+test('an incoming episode invite joins the room without syncing the series', async (t) => {
   const { together, social, room, channel, emit } = await setup(t);
   await social.goOnline();
   channel.onmessage(request);
@@ -560,7 +592,7 @@ test('an incoming episode invite marks the correct show only after a verified ro
     { ...base, id: 0, name: alice.name, host: true, friendCode: alice.code },
     { ...base, id: 1, name: social.name, host: false, friendCode: self.code }
   ] });
-  assert.equal(together.badge(media()), 'Alice');
+  assert.deepEqual(together.marks, []);
   assert.equal(social.code, self.code);
   await together.sendInvites([mika]);
   assert.match(social.notice?.text ?? '', /Only the host/);
@@ -592,7 +624,7 @@ test('a friend who is already in the room starts the episode without another inv
   together.startTogether(invitation);
   await settle();
   assert.equal(player.calls.filter((call) => call.startsWith('load')).length, 1);
-  assert.equal(together.badge(media()), 'Alice');
+  assert.deepEqual(together.marks, []);
 });
 
 test('watching together adds a new series to the library once and says so', async (t) => {
@@ -602,7 +634,7 @@ test('watching together adds a new series to the library once and says so', asyn
   together.startTogether(invitation);
   await settle();
   assert.deepEqual(followed, ['Sintel']);
-  assert.match(social.notice?.text ?? '', /Sintel was added to your library\. Watching with Alice/);
+  assert.match(social.notice?.text ?? '', /Sintel was added to your library\./);
   social.notice = null;
   together.syncRoom();
   assert.equal(social.notice, null);

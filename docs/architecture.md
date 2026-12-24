@@ -78,7 +78,7 @@ Changes reach linked devices at most every 15 seconds during use. A device that 
 - `src/lib/room/`: watch-together sync: protocol types and guards, host-clock estimate, readiness, the reconciler, host and guest controllers, the backend transport, and the reactive `RoomSession`.
 - `src/lib/social/` contains the friend and activity guards, local bookmarks, social session and invitation coordination.
 - `src/lib/components/room/` and `src/lib/components/social/` contain the room panel, player overlay, friends list, poster menu, badges, picker, and popups.
-- `src/lib/backend/preview-room.ts` and `src/lib/backend/preview-social.ts` simulate the room and friends in browser preview. Alice has a joinable room by default. Use `?social=request` or `?social=invite` for incoming prompts, `?social=visitors` for guests joining your room, and `?social=empty`, `?social=decline`, `?social=locked` or `?social=offline` for other states.
+- `src/lib/backend/preview-room.ts` and `src/lib/backend/preview-social.ts` simulate the room and friends in browser preview. Alice has a joinable room by default. Use `?social=request`, `?social=invite` or `?social=sync` for incoming prompts, `?social=visitors` for guests joining your room, and `?social=empty`, `?social=decline`, `?social=locked` or `?social=offline` for other states.
 - `src/lib/async/`: reusable generation tokens, serial queue, polling, and operation tracking primitives.
 - `src/lib/library-store.svelte.ts`: reactive library state with injectable persistence.
 - `src/lib/backend/commands.ts`: the typed Tauri command contract shared by `src/lib/backend.ts` (desktop invocation) and `src/lib/backend/preview.ts` (deterministic preview fixtures).

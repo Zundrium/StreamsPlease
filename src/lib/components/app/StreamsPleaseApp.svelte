@@ -36,6 +36,7 @@
   import {
     WATCHED_PROGRESS_RATIO,
     findLibraryEntryIndex,
+    nextUnwatchedEpisode,
     libraryEntryMatches,
     resumePosition
   } from '$lib/library';
@@ -75,7 +76,7 @@
     type InlinePlacement
   } from '$lib/player/viewport';
   import { localNow } from '$lib/room/clock';
-  import { roomMediaFrom, type RoomMedia } from '$lib/room/protocol';
+  import { roomMediaFrom } from '$lib/room/protocol';
   import type { LocalPlayback, PlaybackPort } from '$lib/room/reconcile';
   import { setTogether } from '$lib/social/context';
   import { SocialSession } from '$lib/social/session.svelte';
@@ -324,7 +325,7 @@
       if (episodeOwnsPlayer()) await applySpeed(speed);
     }
   };
-  const room = new RoomSession({ port: playbackPort, resumeAt: roomResumeTime });
+  const room: RoomSession = new RoomSession({ port: playbackPort, resumeAt: (media) => together.resume(media) });
   const social = new SocialSession({ call: callBackend, channel: createRoomChannel });
   const ratings = new RatingsStore();
   setRatings(ratings);
@@ -345,6 +346,11 @@
     loadShow: releases.loadShow,
     playbackGeneration: () => episodeRequests.current,
     follow: library.followShared,
+    savedPosition: (episode) => savedResumeTime(episode),
+    unwatchedEpisode: (series) => {
+      const entry = library.entries[findLibraryEntryIndex(library.entries, series.anilistId, series.slug)];
+      return entry && nextUnwatchedEpisode(entry);
+    },
     showPlayer: () => changeActiveView('player'),
     currentEpisode: () => current && !trailerPlayback ? playingEpisode : null,
     adopt: () => {
@@ -649,7 +655,7 @@
   });
 
   $effect(() => {
-    if (isAndroid() && fullscreenMode && activeView !== 'player') untrack(() => void toggleFullscreen(false));
+    if (fullscreenMode && activeView !== 'player' && !trailerPlayback) untrack(() => void toggleFullscreen(false));
   });
 
   $effect(() => {
@@ -820,7 +826,7 @@
       'seek-forward': () =>
         trailer ? seekTrailerRelative(SEEK_STEP_SECONDS) : seekRelative(SEEK_STEP_SECONDS),
       'toggle-mute': trailer ? toggleTrailerMute : toggleMute,
-      'toggle-fullscreen': () => toggleFullscreen()
+      'toggle-fullscreen': () => (trailer || activeView === 'player') && toggleFullscreen()
     };
     void Promise.resolve()
       .then(actions[shortcut])
@@ -1346,7 +1352,7 @@
     recordResumePoint(playingEpisode, displayedPlaybackTime, playback.duration, playback.paused);
   }
 
-  function savedResumeTime(request: EpisodePlaybackRequest): number {
+  function savedResumeTime(request: Pick<EpisodePlaybackRequest, 'slug' | 'anilistId' | 'episode'>): number {
     const entries = library.entries;
     return resumePosition(
       entries[findLibraryEntryIndex(entries, request.anilistId, request.slug)],
@@ -1354,13 +1360,10 @@
     );
   }
 
-  function roomResumeTime(request: RoomMedia): number {
-    return together.resume(request) ?? savedResumeTime(request);
-  }
-
   async function continueFromDevice(): Promise<void> {
     const offer = handoff.take();
     if (!offer) return;
+    if (together.missing(offer.media).length) return requestEpisode(offer.media);
     flushResumePoint();
     await startEpisode(offer.media, offer.position);
   }
@@ -1370,9 +1373,13 @@
       together.enqueue(request);
       return;
     }
+    if (together.missing(request).length) {
+      void together.playSynced(request);
+      return;
+    }
     flushResumePoint();
     if (room.role === 'host' && !room.idleHost) {
-      if (!room.load(request, roomResumeTime(request))) together.panel = 'room';
+      if (!room.load(request, together.resume(request))) together.panel = 'room';
     } else await startEpisode(request, savedResumeTime(request));
   }
 

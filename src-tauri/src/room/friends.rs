@@ -9,7 +9,7 @@ use super::{
     identity::{Identity, Profile},
     invite::{friend_code, parse_friend},
     protocol::Timing,
-    social::{Answer, FriendStatus, Request, Social, SocialEvent, Watching},
+    social::{Answer, FriendStatus, Request, Series, Social, SocialEvent, Watching},
     RoomService, Session, HOST_ONLY, SUPERSEDED,
 };
 
@@ -97,6 +97,7 @@ pub enum Action {
     Add {},
     Status {},
     Invite { watching: Option<Watching> },
+    Sync { series: Series },
 }
 
 #[tauri::command]
@@ -121,6 +122,7 @@ pub async fn social_contact(
         let (request, host) = match action {
             Action::Add {} => (Request::Add {}, None),
             Action::Status {} => (Request::Status {}, None),
+            Action::Sync { series } => (Request::Sync { series }, None),
             Action::Invite { watching } => {
                 let Session::Host(host) = active else {
                     return Err(HOST_ONLY.into());

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Users } from '@lucide/svelte';
+  import { Link } from '@lucide/svelte';
   import { cn } from '$lib/utils';
   import { getTogether } from '$lib/social/context';
   import type { Series } from '$lib/social/watching';
@@ -17,10 +17,10 @@
       className
     )}
     aria-haspopup="dialog"
-    title={'Watching with ' + names}
-    onclick={() => together.openPicker(series)}
+    title={'Synced with ' + names}
+    onclick={() => together.openPicker(series, 'sync')}
   >
-    <Users class="size-3.5 shrink-0" />
-    <span class="line-clamp-2 text-left wrap-anywhere">Watching with {names}</span>
+    <Link class="size-3.5 shrink-0" />
+    <span class="line-clamp-2 text-left wrap-anywhere">Synced with {names}</span>
   </button>
 {/if}

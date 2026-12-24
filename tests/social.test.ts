@@ -50,6 +50,13 @@ test('activity and invitation popups reject paths, control codes and unknown fie
   for (const title of ['', ' ', '\\\\server\\file', ' /home/file', 'A\u202eB', MAGNET, 'MAGNET:?xt=abc', 'a'.repeat(201)]) {
     assert.equal(parseSocialEvent({ ...request, watching: { ...watching, title } }), null);
   }
+  const { slug, title, imageUrl, anilistId } = media();
+  const series = { slug, title, imageUrl, anilistId };
+  const sync = { id, from: alice, type: 'sync', series };
+  assert.deepEqual(parseSocialEvent(sync), sync);
+  for (const bad of [{ slug: '../file' }, { slug: '' }, { title: '' }, { anilistId: 0 }, { imageUrl: 'http://example.com/a.jpg' }, { imageUrl: '//example.com/a.jpg' }, { magnet: MAGNET }]) {
+    assert.equal(parseSocialEvent({ ...sync, series: { ...series, ...bad } }), null);
+  }
   assert.equal(parseWatching({ ...watching, episode: 'a/b' }), null);
   assert.equal(parseWatching({ ...watching, magnet: MAGNET }), null);
 });
@@ -67,22 +74,25 @@ test('an accepted invitation or rejoin must point to the expected friend', () =>
   assert.equal(parseStatus({ ...status, extra: true }, other), null);
 });
 
-test('bookmarks prefer AniList IDs, preserve independent groups and normalize saved data', () => {
+test('synced series prefer AniList IDs, keep one bookmark and normalize saved data', () => {
   const first = markSeries([], media(), [second, other], { episode: '01', position: 56.9, duration: 120 });
+  assert.equal(sharedPosition(first[0], '1'), 56);
+  assert.equal(sharedPosition(first[0], '02'), 0);
+  assert.equal(suggestedEpisode(['01', '02', '03'], first[0]), '01');
+  assert.equal(markSeries(first, media(), [other, second]), first);
   const marks = markSeries(first, media(), [other], { episode: '02', position: 119, duration: 120 });
-  assert.equal(marks.length, 2);
-  assert.equal(sharedPosition(marks[1], '1'), 56);
-  assert.equal(sharedPosition(marks[1], '02'), 0);
+  assert.equal(marks.length, 1);
+  assert.deepEqual(marks[0].members, [other]);
   assert.equal(sharedPosition(marks[0], '02'), 0);
   assert.equal(suggestedEpisode(['01', '02', '03'], marks[0]), '03');
-  assert.equal(suggestedEpisode(['01', '02', '03'], marks[1]), '01');
-  assert.equal(markSeries(marks, media(), [other, second]), marks);
+  assert.equal(suggestedEpisode(['01', '02', '03'], undefined, '2'), '02');
   assert.equal(sameSeries(media(), { slug: 'renamed', anilistId: 7 }), true);
   assert.equal(sameSeries(media(), { slug: 'sintel', anilistId: 8 }), false);
-  assert.equal(markSeries(marks, { ...media(), anilistId: 8 }, [other]).length, 3);
-  assert.deepEqual(parseMarks(marks, [other]), [marks[0]]);
+  assert.equal(markSeries(marks, { ...media(), anilistId: 8 }, [other]).length, 2);
+  assert.deepEqual(parseMarks([...marks, ...first], [other, second]), [{ ...marks[0], members: [other, second].sort() }]);
+  assert.deepEqual(parseMarks(first, [other]), [{ ...first[0], members: [other] }]);
   const invalid = [{ position: -1 }, { position: 1e9 }, { slug: '../file' }, { members: [other, other] }, { members: [] }, { completed: 'true' }];
-  assert.deepEqual(parseMarks([null, ...invalid.map((bad) => ({ ...marks[0], ...bad })), ...marks, ...marks], [other, second]), marks);
+  assert.deepEqual(parseMarks([null, ...invalid.map((bad) => ({ ...marks[0], ...bad })), ...marks], [other]), marks);
   assert.equal(JSON.stringify(marks).includes('magnet'), false);
   assert.equal(JSON.stringify(marks).includes('relay'), false);
 });

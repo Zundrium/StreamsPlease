@@ -161,7 +161,7 @@
       )
   );
   let filteredLibraryShows = $derived(filterEntries(libraryShows, query));
-  const withFriends = (entry: LibraryEntry) => together.groups(entry).length > 0;
+  const withFriends = (entry: LibraryEntry) => together.synced(entry) !== undefined;
   let filteredWatchingShows = $derived(
     watchingShows(filteredLibraryShows, now, scheduledPages).filter((entry) => !withFriends(entry))
   );
@@ -583,7 +583,7 @@
             </div>
           {/if}
           {@render showSection('watching', 'Watching', filteredWatchingShows)}
-          {@render showSection('friends', 'Watching with friends', filteredFriendShows)}
+          {@render showSection('friends', 'Synced with friends', filteredFriendShows)}
           {@render showSection('backlog', 'Backlog', filteredBacklogShows)}
           {@render showSection('completed', 'Completed', filteredCompletedShows)}
         {/if}

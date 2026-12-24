@@ -1,5 +1,6 @@
 use std::{
     collections::HashMap,
+    mem::{discriminant, Discriminant},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -18,7 +19,7 @@ use super::{
     host::HostSession,
     identity::{Friend, Identity},
     invite::{friend_code, new_ticket, parse_invite},
-    protocol::{clean_name, is_text, read_frame, write_frame, Rate, TokenBucket, ALPN},
+    protocol::{clean_name, is_episode, is_text, read_frame, write_frame, Rate, TokenBucket, ALPN},
     say_farewell,
 };
 
@@ -63,23 +64,56 @@ impl Watching {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Series {
+    pub title: String,
+    pub slug: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anilist_id: Option<u64>,
+    pub image_url: String,
+}
+
+impl Series {
+    pub fn validate(&self) -> Result<(), String> {
+        let title = Watching {
+            title: self.title.clone(),
+            episode: String::new(),
+        };
+        if title.validate().is_err()
+            || self.slug.is_empty()
+            || !is_episode(
+                &self.title,
+                "",
+                &self.slug,
+                self.anilist_id,
+                &self.image_url,
+            )
+        {
+            return Err("This series cannot be synced.".into());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
     Add {},
     Status {},
     Invite { watching: Option<Watching> },
+    Sync { series: Series },
 }
 
 impl Request {
     fn validate(&self) -> Result<(), String> {
-        if let Self::Invite {
-            watching: Some(watching),
-        } = self
-        {
-            watching.validate()?;
+        match self {
+            Self::Invite {
+                watching: Some(watching),
+            } => watching.validate(),
+            Self::Sync { series } => series.validate(),
+            _ => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -117,6 +151,11 @@ pub enum SocialEvent {
         id: String,
         from: Friend,
         watching: Option<Watching>,
+    },
+    Sync {
+        id: String,
+        from: Friend,
+        series: Series,
     },
     Expired {
         id: String,
@@ -171,7 +210,7 @@ struct Inbox {
     pending: HashMap<PublicKey, Pending>,
     rate: TokenBucket,
     contacts: TokenBucket,
-    last_request: HashMap<(PublicKey, bool), Instant>,
+    last_request: HashMap<(PublicKey, Discriminant<Request>), Instant>,
 }
 
 struct Availability {
@@ -398,7 +437,7 @@ impl Social {
             let _ = send_reply(&connection, &mut send, reply).await;
             return;
         }
-        if access.is_none() && matches!(request, Request::Invite { .. }) {
+        if access.is_none() && !matches!(request, Request::Add {}) {
             let _ = send_reply(&connection, &mut send, Reply::Unavailable {}).await;
             return;
         }
@@ -430,7 +469,7 @@ impl Social {
             let adding = matches!(request, Request::Add {});
             self.identity.remember(from.clone(), adding).await?;
             let reply = Reply::Accepted { status };
-            let invite = if adding {
+            let invite = if !matches!(request, Request::Invite { .. }) {
                 send_reply(&connection, &mut send, reply).await?;
                 None
             } else {
@@ -464,7 +503,7 @@ impl Social {
         let events = self.availability.read().await.events.clone();
         let mut inbox = self.inbox.lock().await;
         let now = Instant::now();
-        let key = (peer, matches!(request, Request::Invite { .. }));
+        let key = (peer, discriminant(request));
         inbox
             .last_request
             .retain(|_, last| now.duration_since(*last) < Duration::from_secs(5));
@@ -486,6 +525,11 @@ impl Social {
                 id: id.clone(),
                 from,
                 watching: watching.clone(),
+            },
+            Request::Sync { series } => SocialEvent::Sync {
+                id: id.clone(),
+                from,
+                series: series.clone(),
             },
             Request::Status {} => return None,
         };

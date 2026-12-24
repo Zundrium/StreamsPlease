@@ -1,5 +1,5 @@
 import { FRIEND_PREFIX, INVITE_PREFIX, friendId } from '$lib/social/codes';
-import { parseProfile, parseWatching } from '$lib/social/protocol';
+import { parseProfile, parseSeries, parseWatching } from '$lib/social/protocol';
 import type { RoomChannel } from '$lib/room/protocol';
 import type { Friend, FriendProfile, FriendStatus, SocialAction, SocialAnswer, SocialRequest } from '$lib/types';
 
@@ -78,6 +78,8 @@ export class PreviewSocial {
         ? { type: 'friendRequest', id, from: PREVIEW_PEOPLE.mika }
         : mode === 'invite' && this.friends.some((friend) => friend.code === PREVIEW_PEOPLE.alice.code)
           ? { type: 'invitation', id, from: PREVIEW_PEOPLE.alice, watching: { title: 'Grand Blue S3', episode: '03' } }
+        : mode === 'sync' && this.friends.some((friend) => friend.code === PREVIEW_PEOPLE.alice.code)
+          ? { type: 'sync', id, from: PREVIEW_PEOPLE.alice, series: { title: 'Sintel', slug: 'sintel', imageUrl: '' } }
           : null;
       if (request) {
         this.simulated = true;
@@ -108,6 +110,7 @@ export class PreviewSocial {
       if (action.watching && !parseWatching(action.watching)) throw new Error('Invalid shared activity.');
       invite(person);
     }
+    if (action.type === 'sync' && !parseSeries(action.series)) throw new Error('This series cannot be synced.');
     const sharing = action.type === 'status' && person.code === PREVIEW_PEOPLE.alice.code;
     return {
       person, watching: sharing ? { title: 'Grand Blue S3', episode: '03' } : null,

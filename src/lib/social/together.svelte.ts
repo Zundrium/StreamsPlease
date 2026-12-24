@@ -1,27 +1,28 @@
 import { Generation } from '$lib/async/generation';
-import { MAX_QUEUE_ITEMS } from '$lib/room/protocol';
+import { MAX_PARTICIPANTS, MAX_QUEUE_ITEMS } from '$lib/room/protocol';
 import { isSameEpisode } from '$lib/room/queue';
 import { friendCodeFromInvite, friendId } from '$lib/social/codes';
-import { markSeries, parseMarks, sameGroup, sameSeries, sharedPosition } from '$lib/social/watching';
+import { markSeries, parseMarks, sameSeries, sharedPosition } from '$lib/social/watching';
 import type { Series, WatchMark } from '$lib/social/watching';
 import type { SocialSession } from '$lib/social/session.svelte';
 import type { RoomSession } from '$lib/room/session.svelte';
-import type { EpisodePlaybackRequest, Friend, PlaybackQuality, SocialRequest, SubsPleaseShowResponse, Watching } from '$lib/types';
+import type { EpisodePlaybackRequest, Friend, PlaybackQuality, SocialRequest, SubsPleaseShowResponse } from '$lib/types';
 
 type Plan = {
   generation: number;
   mediaSeq: number;
   playback: number;
   episode: EpisodePlaybackRequest;
-  details: SubsPleaseShowResponse;
-  startAt: number;
+  details?: SubsPleaseShowResponse;
   accepted: Set<string>;
 };
 
 export type Invitation = {
   episode: EpisodePlaybackRequest;
-  details: SubsPleaseShowResponse;
+  details?: SubsPleaseShowResponse;
 };
+
+type Identity = Pick<Series, 'slug' | 'anilistId'>;
 
 type Options = {
   room: RoomSession;
@@ -29,6 +30,8 @@ type Options = {
   loadShow: (slug: string, timezone: string, anilistId?: number) => Promise<SubsPleaseShowResponse>;
   quality: () => PlaybackQuality;
   playbackGeneration: () => number;
+  savedPosition: (episode: Identity & { episode: string }) => number;
+  unwatchedEpisode: (series: Series) => string | undefined;
   follow: (series: Series, details?: SubsPleaseShowResponse) => boolean;
   showPlayer: () => Promise<void>;
   currentEpisode: () => EpisodePlaybackRequest | null;
@@ -36,7 +39,8 @@ type Options = {
 };
 
 export class WatchTogether {
-  panel = $state<'room' | 'friends' | 'invite' | null>(null);
+  panel = $state<'room' | 'friends' | 'invite' | 'sync' | null>(null);
+  picker = $state<'invite' | 'sync'>('invite');
   target = $state.raw<Series | null>(null);
   marks = $state.raw<WatchMark[]>([]);
   waiting = $state('');
@@ -45,18 +49,16 @@ export class WatchTogether {
   readonly social: SocialSession;
   readonly loadShow: Options['loadShow'];
   readonly quality: Options['quality'];
+  readonly unwatchedEpisode: Options['unwatchedEpisode'];
   private readonly options: Options;
   private readonly attempts = new Generation();
   private plan: Plan | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private accepted: { id: string; watching: Watching | null } | null = null;
   private returnToFriends = false;
   private disposed = false;
   private guests = new Set<number>();
-  private unmarkedMediaSeq: number | undefined;
   private followedMediaSeq: number | undefined;
   private seenQueueItem: number | undefined;
-  private tracking: { series: Series; members: string[]; before?: WatchMark; mediaSeq: number } | null = null;
 
   constructor(options: Options) {
     this.options = options;
@@ -64,6 +66,7 @@ export class WatchTogether {
     this.social = options.social;
     this.loadShow = options.loadShow;
     this.quality = options.quality;
+    this.unwatchedEpisode = options.unwatchedEpisode;
   }
 
   private get storageKey(): string {
@@ -103,8 +106,9 @@ export class WatchTogether {
   }
 
   get canShareEpisode(): boolean {
+    const episode = this.options.currentEpisode();
     return this.room.automatic && this.room.role === 'host' && this.room.roster.length > 1
-      && !this.room.roomState?.media && !this.waiting && Boolean(this.options.currentEpisode());
+      && !this.room.roomState?.media && !this.waiting && episode !== null && !this.missing(episode).length;
   }
 
   shareEpisode(): void {
@@ -129,7 +133,10 @@ export class WatchTogether {
     if (!this.canQueue) return;
     const label = `${episode.title} · Episode ${episode.episode}`;
     const playing = this.room.roomState?.media;
-    if (playing && isSameEpisode(playing, episode)) this.social.notify(`${label} is already playing.`);
+    const missing = this.missing(episode);
+    if (missing.length) {
+      this.social.notify(`${episode.title} is synced with ${this.listed(missing)}. They need to be in this room to play it.`, true);
+    } else if (playing && isSameEpisode(playing, episode)) this.social.notify(`${label} is already playing.`);
     else if (this.isQueued(episode)) this.social.notify(`${label} is already in the queue.`);
     else if ((this.room.queue?.length ?? 0) >= MAX_QUEUE_ITEMS) {
       this.social.notify('The queue is full. Remove an episode first.', true);
@@ -150,6 +157,16 @@ export class WatchTogether {
     this.social.notify(`${newest.addedByName} added ${newest.title} · Episode ${newest.episode} to the queue.`);
   }
 
+  private dropBlockedQueue(): void {
+    if (this.room.role !== 'host') return;
+    for (const item of this.room.queue ?? []) {
+      const missing = this.missing(item);
+      if (missing.length && this.room.dequeue(item.id)) {
+        this.social.notify(`${item.title} left the queue. It is synced with ${this.listed(missing)}, who is not in this room.`, true);
+      }
+    }
+  }
+
   private save(marks: WatchMark[]): void {
     if (marks === this.marks || !this.social.id) return;
     this.marks = marks;
@@ -160,8 +177,18 @@ export class WatchTogether {
     }
   }
 
-  groups(series: Series): WatchMark[] {
-    return this.marks.filter((mark) => sameSeries(mark, series));
+  synced(series: Identity): WatchMark | undefined {
+    return this.marks.find((mark) => sameSeries(mark, series));
+  }
+
+  missing(series: Identity): Friend[] {
+    const present = this.members;
+    return (this.synced(series)?.members ?? []).filter((id) => !present.includes(id))
+      .map((id) => this.social.friend(id)).filter((friend) => friend !== undefined);
+  }
+
+  private listed(people: Friend[]): string {
+    return people.map((friend) => friend.name).join(', ');
   }
 
   names(members: string[]): string {
@@ -174,13 +201,13 @@ export class WatchTogether {
   }
 
   badge(series: Series): string {
-    const ids = [...new Set(this.groups(series).flatMap((mark) => mark.members))];
-    return this.names(ids);
+    return this.names(this.synced(series)?.members ?? []);
   }
 
-  openPicker(series: Series): void {
+  openPicker(series: Series, picker: 'invite' | 'sync' = 'invite'): void {
     this.target = series;
-    this.panel = 'invite';
+    this.picker = picker;
+    this.panel = picker;
   }
 
   close = (): void => {
@@ -189,26 +216,41 @@ export class WatchTogether {
     this.room.dismissNotice();
   };
 
-  mark(series: Series, members: string[], details?: SubsPleaseShowResponse): boolean {
-    if (!members.length || members.some((id) => !this.social.friend(id))) return false;
-    this.save(markSeries(this.marks, series, members));
-    return this.options.follow(series, details);
+  async sync(series: Series, friend: Friend): Promise<void> {
+    const { title, slug, imageUrl, anilistId } = series;
+    if ((this.synced(series)?.members.length ?? 0) >= MAX_PARTICIPANTS - 1) {
+      this.social.notify('This series is already synced with the maximum number of friends.', true);
+      return;
+    }
+    const shared = { title, slug, imageUrl, ...(anilistId ? { anilistId } : {}) };
+    if (await this.social.send(friend.code, { type: 'sync', series: shared })) this.link(shared, friendId(friend.code));
   }
 
-  unmark(series: Series, members: string[]): void {
-    if (this.tracking && sameSeries(this.tracking.series, series) && sameGroup(this.tracking.members, members)) {
-      this.unmarkedMediaSeq = this.room.roomState?.mediaSeq;
-      this.tracking = null;
+  private link(series: Series, id: string): void {
+    const members = [...new Set([...(this.synced(series)?.members ?? []), id])];
+    this.save(markSeries(this.marks, series, members));
+    if (!this.synced(series)?.members.includes(id)) {
+      this.social.notify(`${series.title} could not be synced.`, true);
+      return;
     }
-    this.save(this.marks.filter((mark) => !sameSeries(mark, series) || !sameGroup(mark.members, members)));
+    this.options.follow(series);
+    this.social.notify(`${series.title} is now synced with ${this.names([id])}.`);
+  }
+
+  unsync(series: Series, id: string): void {
+    this.save(this.marks.flatMap((mark) => sameSeries(mark, series) ? this.without(mark, id) : mark));
+    this.social.notify(`${series.title} is no longer synced with ${this.names([id])}.`);
+  }
+
+  private without(mark: WatchMark, id: string): WatchMark[] {
+    const members = mark.members.filter((member) => member !== id);
+    return members.length ? [{ ...mark, members }] : [];
   }
 
   async remove(friend: Friend): Promise<void> {
     if (await this.social.remove(friend)) {
       const id = friendId(friend.code);
-      if (this.tracking?.members.includes(id)) this.tracking = null;
-      if (this.accepted?.id === id) this.accepted = null;
-      this.save(this.marks.filter((mark) => !mark.members.includes(id)));
+      this.save(this.marks.flatMap((mark) => this.without(mark, id)));
       if (!this.social.friends.length && this.room.automatic) await this.leave();
     }
   }
@@ -217,17 +259,13 @@ export class WatchTogether {
     const media = this.room.roomState?.media;
     if (!media || media.magnet !== episode.magnet || media.episode !== episode.episode
       || !sameSeries(media, episode)) return;
-    const members = this.members;
-    if (!members.length || (this.tracking && !sameGroup(this.tracking.members, members))) return;
-    if (!this.groups(episode).some((mark) => sameGroup(mark.members, members))) return;
-    this.save(markSeries(this.marks, episode, members, { episode: episode.episode, position, duration }));
+    const mark = this.synced(episode);
+    if (!mark || this.missing(episode).length) return;
+    this.save(markSeries(this.marks, episode, mark.members, { episode: episode.episode, position, duration }));
   }
 
-  resume(episode: EpisodePlaybackRequest): number | undefined {
-    const members = this.members;
-    if (!members.length) return undefined;
-    const group = this.groups(episode).find((mark) => sameGroup(mark.members, members));
-    return sharedPosition(group, episode.episode);
+  resume(episode: Identity & { episode: string }): number {
+    return sharedPosition(this.synced(episode), episode.episode) || this.options.savedPosition(episode);
   }
 
   async host(adopt: boolean, automatic = false): Promise<boolean> {
@@ -261,13 +299,13 @@ export class WatchTogether {
         this.social.notify(person.name + '’s room is no longer available.', true);
         return;
       }
-      await this.join(status.rejoin, null);
+      await this.join(status.rejoin);
     } finally {
       this.opening = false;
     }
   }
 
-  async join(invite: string, watching?: Watching | null): Promise<void> {
+  async join(invite: string): Promise<void> {
     if (this.social.connecting || this.room.role === 'connecting') return;
     const hostId = friendId(friendCodeFromInvite(invite.trim()));
     if (!hostId || hostId === this.social.id) {
@@ -279,11 +317,9 @@ export class WatchTogether {
     }
     this.reset(this.room.automatic || this.returnToFriends);
     const attempt = this.attempts.current;
-    this.accepted = watching === undefined ? null : { id: hostId, watching };
     const joined = await this.room.join(invite, this.social.name);
     if (!this.attempts.isCurrent(attempt)) return;
     if (!joined) {
-      this.accepted = null;
       this.panel = 'room';
       const error = this.room.error;
       if (await this.restoreHost()) this.room.error = error;
@@ -295,9 +331,11 @@ export class WatchTogether {
   }
 
   async answer(request: SocialRequest, accepted: boolean): Promise<void> {
-    const invite = await this.social.answer(request, accepted);
-    if (invite && request.type === 'invitation') await this.join(invite, request.watching);
-    else if (accepted && request.type === 'friendRequest') await this.hostAfterAdding();
+    const answer = await this.social.answer(request, accepted);
+    if (!answer) return;
+    if (request.type === 'sync') this.link(request.series, friendId(request.from.code));
+    else if (answer.invite) await this.join(answer.invite);
+    else await this.hostAfterAdding();
   }
 
   async sendInvites(people: Friend[], invitation?: Invitation): Promise<void> {
@@ -325,15 +363,12 @@ export class WatchTogether {
     const attempt = this.attempts.current;
     const media = invitation?.episode ?? this.room.roomState?.media ?? this.options.currentEpisode();
     const watching = media ? { title: media.title, episode: media.episode } : null;
-    const members = people.map((friend) => friendId(friend.code));
     if (invitation) {
-      const mark = this.groups(invitation.episode).find((group) => sameGroup(group.members, members));
       this.plan = {
         ...invitation,
         playback: originalPlayback,
         generation: this.room.generation,
         mediaSeq: this.room.roomState?.mediaSeq ?? 0,
-        startAt: sharedPosition(mark, invitation.episode.episode),
         accepted: new Set()
       };
       this.waiting = watching?.title ?? '';
@@ -346,48 +381,42 @@ export class WatchTogether {
     const results = await Promise.all(people.map(async (friend) => {
       const accepted = await this.social.send(friend.code, { type: 'invite', watching });
       if (accepted && this.attempts.isCurrent(attempt)) {
-        const id = friendId(friend.code);
-        if (!invitation) this.accepted = { id, watching };
-        else if (this.plan?.episode === invitation.episode) this.plan.accepted.add(id);
+        if (invitation && this.plan?.episode === invitation.episode) this.plan.accepted.add(friendId(friend.code));
         this.syncRoom();
       }
       return accepted;
     }));
-    if (!this.attempts.isCurrent(attempt) || results.some(Boolean)) return;
+    if (!this.attempts.isCurrent(attempt)) return;
+    const refused = people.filter((_, index) => !results[index]).map((friend) => friendId(friend.code));
+    const needed = invitation ? this.missing(invitation.episode).filter((friend) => refused.includes(friendId(friend.code))) : [];
+    if (invitation && needed.length) {
+      this.social.notify(`${invitation.episode.title} is synced with ${this.listed(needed)}, who did not join. Unsync the series to watch without them.`, true);
+    }
+    if (results.some(Boolean) && !needed.length) return;
     if (this.plan?.episode === invitation?.episode) this.clearPlan();
-    if (created && this.room.roster.length === 1 && !this.room.roomState?.media) await this.leave();
+    if (created && !results.some(Boolean) && this.room.roster.length === 1 && !this.room.roomState?.media) await this.leave();
   }
 
   startTogether({ episode, details }: Invitation): void {
-    if (this.room.role !== 'host' || !this.members.length) return;
-    if (this.room.load(episode, this.resume(episode) ?? 0)) {
-      this.track(episode, this.members, details);
+    if (this.room.role !== 'host' || !this.members.length || this.missing(episode).length) return;
+    if (this.room.load(episode, this.resume(episode))) {
+      this.follow(episode, details);
       this.close();
     } else {
       this.panel = 'room';
     }
   }
 
-  private track(series: Series, members: string[], details?: SubsPleaseShowResponse): void {
-    const previous = this.tracking;
-    const mediaSeq = this.room.roomState?.mediaSeq ?? 0;
-    if (previous && previous.mediaSeq === mediaSeq && sameSeries(previous.series, series)
-      && previous.members.length < members.length && previous.members.every((id) => members.includes(id))) {
-      const others = this.marks.filter((mark) => !sameSeries(mark, series) || !sameGroup(mark.members, previous.members));
-      this.save(previous.before ? [...others, previous.before] : others);
-    }
-    const before = this.groups(series).find((group) => sameGroup(group.members, members));
-    this.tracking = { series, members, before, mediaSeq };
-    if (this.mark(series, members, details)) {
-      this.social.notify(`${series.title} was added to your library. Watching with ${this.names(members)}.`);
-    }
+  async playSynced(episode: EpisodePlaybackRequest): Promise<void> {
+    if (this.waiting) this.social.notify('You already have an episode invitation pending.', true);
+    else await this.sendInvites(this.missing(episode), { episode });
   }
 
-  // Guests who joined by code are not friends, so there is nobody to link the series with.
-  private followWithoutFriends(series: Series, mediaSeq: number): void {
+  private follow(series: Series, details?: SubsPleaseShowResponse): void {
+    const mediaSeq = this.room.roomState?.mediaSeq;
     if (this.followedMediaSeq === mediaSeq) return;
     this.followedMediaSeq = mediaSeq;
-    if (this.options.follow(series)) this.social.notify(`${series.title} was added to your library.`);
+    if (this.options.follow(series, details)) this.social.notify(`${series.title} was added to your library.`);
   }
 
   syncRoom(): void {
@@ -404,24 +433,10 @@ export class WatchTogether {
       }
     }
     this.announceQueue();
+    this.dropBlockedQueue();
     const members = this.members;
     const media = this.room.roomState?.media;
-    if (!media || (this.tracking && !sameSeries(this.tracking.series, media))) this.tracking = null;
-    const expected = this.accepted?.watching;
-    if (media && this.accepted && members.includes(this.accepted.id) &&
-      (!expected || (expected.title === media.title && expected.episode === media.episode))) {
-      this.accepted = null;
-      this.track(media, members);
-    } else if (media && members.length && !this.tracking && !this.plan
-      && this.unmarkedMediaSeq !== this.room.roomState?.mediaSeq) {
-      this.track(media, members);
-    } else if (media && this.tracking && members.length > this.tracking.members.length
-      && this.tracking.members.every((id) => members.includes(id))) {
-      this.track(media, members);
-    }
-    if (media && !members.length && !this.plan && this.room.roster.length > 1) {
-      this.followWithoutFriends(media, this.room.roomState?.mediaSeq ?? 0);
-    }
+    if (media && !this.plan && this.room.roster.length > 1) this.follow(media);
     const plan = this.plan;
     if (!plan) return;
     if (this.room.role !== 'host' || this.room.generation !== plan.generation ||
@@ -429,10 +444,10 @@ export class WatchTogether {
       this.clearPlan();
       return;
     }
-    if (!members.some((id) => plan.accepted.has(id))) return;
+    if (!members.some((id) => plan.accepted.has(id)) || this.missing(plan.episode).length) return;
     this.clearPlan();
-    if (this.room.load(plan.episode, this.resume(plan.episode) || plan.startAt)) {
-      this.track(plan.episode, members, plan.details);
+    if (this.room.load(plan.episode, this.resume(plan.episode))) {
+      this.follow(plan.episode, plan.details);
       this.close();
     } else {
       this.panel = 'room';
@@ -449,9 +464,6 @@ export class WatchTogether {
   private reset(returnToFriends = false): void {
     this.attempts.next();
     this.clearPlan();
-    this.accepted = null;
-    this.tracking = null;
-    this.unmarkedMediaSeq = undefined;
     this.followedMediaSeq = undefined;
     this.returnToFriends = returnToFriends;
     this.guests.clear();

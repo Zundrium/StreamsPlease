@@ -4,14 +4,9 @@ import { sortEpisodeNumbers, WATCHED_PROGRESS_RATIO } from '$lib/library';
 import { sameEpisode } from '$lib/player/next-episode';
 import { MAX_PARTICIPANTS, MAX_POSITION_SECONDS, roomMediaFrom } from '$lib/room/protocol';
 import { isDeviceId } from '$lib/social/codes';
-import type { EpisodePlaybackRequest, PlaybackQuality, SubsPleaseShowResponse } from '$lib/types';
+import type { EpisodePlaybackRequest, PlaybackQuality, Series, SubsPleaseShowResponse } from '$lib/types';
 
-export type Series = {
-  slug: string;
-  anilistId?: number;
-  title: string;
-  imageUrl: string;
-};
+export type { Series };
 
 export type WatchMark = {
   slug: string;
@@ -22,14 +17,14 @@ export type WatchMark = {
   completed: boolean;
 };
 
-const MAX_GROUPS = 2_000;
+const MAX_SYNCED = 2_000;
 
 export function sameSeries(left: Pick<Series, 'slug' | 'anilistId'>, right: Pick<Series, 'slug' | 'anilistId'>): boolean {
   if (left.anilistId && right.anilistId) return left.anilistId === right.anilistId;
   return Boolean(left.slug && left.slug === right.slug);
 }
 
-export function sameGroup(left: readonly string[], right: readonly string[]): boolean {
+function sameGroup(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((member) => right.includes(member));
 }
 
@@ -47,13 +42,19 @@ function parseMark(value: unknown): WatchMark | null {
 }
 
 export function parseMarks(value: unknown, friends: readonly string[]): WatchMark[] {
-  if (!Array.isArray(value) || value.length > MAX_GROUPS) return [];
+  if (!Array.isArray(value) || value.length > MAX_SYNCED) return [];
   const allowed = new Set(friends);
   const marks: WatchMark[] = [];
   for (const raw of value) {
     const mark = parseMark(raw);
-    if (!mark || mark.members.some((id) => !allowed.has(id))) continue;
-    if (!marks.some((other) => sameSeries(other, mark) && sameGroup(other.members, mark.members))) marks.push(mark);
+    const members = mark?.members.filter((id) => allowed.has(id));
+    if (!mark || !members?.length) continue;
+    const index = marks.findIndex((other) => sameSeries(other, mark));
+    if (index < 0) marks.push({ ...mark, members });
+    else {
+      const merged = [...new Set([...marks[index].members, ...members])].slice(0, MAX_PARTICIPANTS - 1).sort();
+      marks[index] = { ...marks[index], members: merged };
+    }
   }
   return marks;
 }
@@ -64,7 +65,7 @@ export function markSeries(
   members: readonly string[],
   progress?: { episode: string; position: number; duration: number }
 ): WatchMark[] {
-  const previous = marks.find((item) => sameSeries(item, series) && sameGroup(item.members, members));
+  const previous = marks.find((item) => sameSeries(item, series));
   const episode = progress?.episode ?? previous?.episode ?? '';
   const position = progress ? Math.floor(progress.position) : previous?.position ?? 0;
   const completed = progress
@@ -74,14 +75,14 @@ export function markSeries(
     slug: series.slug, anilistId: series.anilistId ?? previous?.anilistId, members, episode,
     position: completed ? 0 : position, completed
   });
-  if (!mark || (previous && previous.episode === mark.episode && previous.position === mark.position
+  if (!mark || (previous && sameGroup(previous.members, mark.members) && previous.episode === mark.episode && previous.position === mark.position
     && previous.completed === mark.completed && previous.anilistId === mark.anilistId && previous.slug === mark.slug)) return marks;
-  return [mark, ...marks.filter((item) => item !== previous)].slice(0, MAX_GROUPS);
+  return [mark, ...marks.filter((item) => item !== previous)].slice(0, MAX_SYNCED);
 }
 
-export function suggestedEpisode(episodes: string[], mark?: WatchMark): string {
+export function suggestedEpisode(episodes: string[], mark?: WatchMark, unwatched = ''): string {
   const index = mark?.episode ? episodes.findIndex((value) => sameEpisode(value, mark.episode)) : -1;
-  if (index < 0) return episodes[0] ?? '';
+  if (index < 0) return episodes.find((value) => sameEpisode(value, unwatched)) ?? episodes[0] ?? '';
   return (mark?.completed ? episodes[index + 1] : undefined) ?? episodes[index];
 }
 

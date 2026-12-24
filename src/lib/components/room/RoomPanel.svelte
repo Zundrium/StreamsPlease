@@ -13,6 +13,7 @@
   import { startPolling } from '$lib/async/polling';
   import FriendsPanel from '$lib/components/social/FriendsPanel.svelte';
   import InvitePicker from '$lib/components/social/InvitePicker.svelte';
+  import SyncPicker from '$lib/components/social/SyncPicker.svelte';
   import SocialNotices from '$lib/components/social/SocialNotices.svelte';
   import { getTogether } from '$lib/social/context';
   import RoomQueue from '$lib/components/room/RoomQueue.svelte';
@@ -43,6 +44,7 @@
   let notice = $derived(room.error || (room.closeReason ? CLOSE_MESSAGES[room.closeReason] : ''));
   let eyebrow = $derived.by(() => {
     if (together.panel === 'invite') return 'Invite friends';
+    if (together.panel === 'sync') return 'Friends';
     if (together.panel === 'friends') return social.code ? 'Online' : room.role === 'connecting' ? 'Connecting' : 'On this device';
     if (room.role === 'host') return `${room.roster.length} in the room`;
     if (room.role === 'guest') return `Hosted by ${room.hostName}`;
@@ -58,7 +60,7 @@
   });
 
   $effect(() => {
-    if (!social.code || (together.panel !== 'friends' && together.panel !== 'invite')) return;
+    if (!social.code || !together.panel || together.panel === 'room') return;
     if (!social.friends.length) return;
     return startPolling((isActive) => untrack(() => social.refresh(isActive)), social.friends.length <= 8 ? 5_000 : 20_000);
   });
@@ -103,11 +105,11 @@
     <div class="flex items-center justify-between border-b border-(--text)/8 px-5 py-4">
       <div>
         <span class="text-[10px] uppercase tracking-[0.16em] text-(--text)/35">{eyebrow}</span>
-        <h2 id="room-title" class="font-medium">Watch together</h2>
+        <h2 id="room-title" class="font-medium">{together.panel === 'sync' ? 'Sync series' : 'Watch together'}</h2>
       </div>
-      <Button variant="ghost" size="icon" class="size-9" aria-label="Close watch together" onclick={onClose}><X class="size-4" /></Button>
+      <Button variant="ghost" size="icon" class="size-9" aria-label="Close" onclick={onClose}><X class="size-4" /></Button>
     </div>
-    {#if together.panel !== 'invite'}
+    {#if together.panel !== 'invite' && together.panel !== 'sync'}
       <Tabs value={together.panel ?? 'room'} onValueChange={(tab) => { if (tab === 'room' || tab === 'friends') together.panel = tab; }} class="px-5 pt-4">
         <TabsList aria-label="Watch together sections" class="w-full">
           <TabsTrigger value="room" class="flex-1">Room</TabsTrigger>
@@ -122,9 +124,11 @@
 
       {#if together.panel === 'invite' && together.target}
         <InvitePicker series={together.target} />
+      {:else if together.panel === 'sync' && together.target}
+        <SyncPicker series={together.target} />
       {:else if together.panel === 'friends'}
         {#if together.target}
-          <Button variant="ghost" class="max-w-full" onclick={() => (together.panel = 'invite')}>
+          <Button variant="ghost" class="max-w-full" onclick={() => (together.panel = together.picker)}>
             <span class="truncate">Back to {together.target.title}</span>
           </Button>
         {/if}

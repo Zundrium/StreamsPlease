@@ -14,16 +14,15 @@
   } = $props();
 
   const together = getTogether();
-  let names = $derived(together.badge(series));
 </script>
 
-<ActionMenu label="Watch together" onSelect={() => together.openPicker(series)} class={'group/social relative min-w-0 ' + className}>
+<ActionMenu label="Watch together" onSelect={() => together.openPicker(series)} onSync={() => together.openPicker(series, 'sync')} class={'group/social relative min-w-0 ' + className}>
   {@render children()}
   <button
     data-series-action
     type="button"
     aria-label={'Watch ' + series.title + ' together'}
-    title={names ? 'Watching with ' + names : 'Watch together'}
+    title="Watch together"
     aria-haspopup="dialog"
     class="absolute z-20 flex size-8 items-center justify-center rounded-full bg-black/70 text-white opacity-0 shadow-md backdrop-blur transition hover:bg-black/90 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-white group-hover/social:opacity-100 {compact ? 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2' : actionPosition}"
     onclick={() => together.openPicker(series)}

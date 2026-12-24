@@ -181,10 +181,12 @@ Use **Room → Lock room** to prevent new joins while staying online. Choose **F
 
 ### Choose an episode
 
-- Right-click a series poster and choose **Watch together**, or use the people button on the poster. Select one or more friends and choose **Link up**. Then choose **Watch together now** to send an invite for the episode shown, or **Cancel** to watch later. The link stays either way. Your friend sees the title, episode, and **Accept & join** or **Decline**. Playback starts once an invited friend joins and the room is ready.
-- The **Watching with** badge opens the saved group. Each group has a local bookmark, so watching ahead on your own leaves the group’s place intact. Select another combination of friends to save a different group for the same series. Linked series appear under **Watching with friends** in your library. When an episode starts in a room and the series isn’t in your library yet, it is added automatically and a short message appears at the top. It is linked with the friends in the room. **Change friends → Remove link** removes that group’s link and shared bookmark.
+- Right-click a series poster and choose **Watch together**, or use the people button on the poster. Select an episode and one or more friends, then choose **Invite to watch now**. Your friend sees the title, episode, and **Accept & join** or **Decline**. Playback starts once an invited friend joins and the room is ready. Watching together does not sync the series. If it isn’t in your library yet, it is added automatically and a short message appears at the top.
+- To sync a series, right-click its poster and choose **Sync with a friend**, or use the same button on its details page. Your friend needs to be online to accept. The series then shows **Synced with** their name and appears under **Synced with friends** in both libraries.
+- You can only start a synced series in a room with everyone it is synced with. If someone is missing when you choose **Play**, they get an invite and the episode starts once they join. If a friend leaves during an episode, you can finish it. As a guest, you still follow what the host plays.
+- Select the **Synced with** badge and choose **Unsync** to play the series freely again. This only changes your side. Links saved by older versions become synced series.
 - **Friends → Invite** sends a pop-up to a friend. If you’re offline, it also opens a room for you.
-- To invite someone without adding a friend, open **Room** and copy the invite code. Choose **Host a room** first if you’re offline. The guest pastes it under **Join with a code**. In an automatic room, you can choose **Share episode** for a guest who joined by code. Everyone needs the same room protocol version. Rooms and friend requests from version 2.11.0 do not connect to older versions.
+- To invite someone without adding a friend, open **Room** and copy the invite code. Choose **Host a room** first if you’re offline. The guest pastes it under **Join with a code**. In an automatic room, you can choose **Share episode** for a guest who joined by code. Everyone needs the same room protocol version. Rooms and friend requests from version 2.12.0 do not connect to older versions.
 
 ### During playback
 
@@ -204,8 +206,8 @@ The queue appears under **Room** and behind the queue button in the player. It s
 
 - **Share what I’m watching** is off by default. Turn it on in **Friends & profile** to show your current series and episode in friends’ lists while the player is visible and playing. Friends who join your room always sync to your current episode. Episode invitations also show the chosen title and episode. Your library and viewing history stay private.
 - Friend codes start with `spfriend1:`. They identify your device across sessions. Other room participants receive your name and friend code so they can send a request. Knowing a friend code alone does not grant room access. A room invite starts with `sproom2:` and expires when the host ends that room.
-- Removing a friend deletes their local contact, associated groups and personal join permission. Removing your last friend closes your automatic room. In a room that stays open, use the room controls to remove an existing guest.
-- Windows protects the device key and friend list with your Windows account. Android keeps them in app-private storage. Library exports and profile sync exclude the device key, contacts and group bookmarks. There is no StreamsPlease account or central friends directory.
+- Removing a friend deletes their local contact, synced series and personal join permission. Removing your last friend closes your automatic room. In a room that stays open, use the room controls to remove an existing guest.
+- Windows protects the device key and friend list with your Windows account. Android keeps them in app-private storage. Library exports and profile sync exclude the device key, contacts and synced series. There is no StreamsPlease account or central friends directory.
 - First contact uses a public [iroh](https://www.iroh.computer/) relay. Connections are encrypted and can become direct. The relay can see endpoint IDs and IP addresses. People you connect with can see your IP address. Each guest downloads and seeds the host’s chosen episode over BitTorrent. No video or local file paths travel through the room.
 
 ## Known limitations

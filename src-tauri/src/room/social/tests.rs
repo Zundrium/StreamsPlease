@@ -14,6 +14,15 @@ fn activity() -> Watching {
     }
 }
 
+fn series() -> Series {
+    Series {
+        title: "Sintel".into(),
+        slug: "sintel".into(),
+        anilist_id: Some(7),
+        image_url: "https://s4.anilist.co/sintel.jpg".into(),
+    }
+}
+
 async fn endpoint(key: SecretKey) -> Endpoint {
     Endpoint::builder(presets::Minimal)
         .secret_key(key)
@@ -247,6 +256,49 @@ async fn removing_a_friend_cancels_their_pending_invitation() {
 }
 
 #[tokio::test]
+async fn a_friend_can_accept_or_decline_syncing_a_series() {
+    let mut pair = Pair::new().await;
+    let request = Request::Sync { series: series() };
+    let (client, _send, mut recv) = pair.request(request.clone()).await;
+    assert!(matches!(
+        read_frame(&mut recv).await.unwrap(),
+        Reply::Unavailable {}
+    ));
+    client.close(0u32.into(), b"done");
+    assert!(pair.events.try_recv().is_err());
+
+    pair.social
+        .identity
+        .remember(pair.from.clone(), true)
+        .await
+        .unwrap();
+    for accepted in [true, false] {
+        pair.social.inbox.lock().await.last_request.clear();
+        let (client, _send, mut recv) = pair.request(request.clone()).await;
+        let SocialEvent::Sync {
+            id,
+            series: offered,
+            ..
+        } = pair.event().await
+        else {
+            panic!()
+        };
+        assert_eq!(offered, series());
+        let receive = async {
+            let reply = read_frame::<_, Reply>(&mut recv).await.unwrap();
+            assert_eq!(matches!(reply, Reply::Accepted { .. }), accepted);
+            assert_eq!(matches!(reply, Reply::Declined {}), !accepted);
+            client.close(0u32.into(), b"done");
+        };
+        let (answer, _) = tokio::join!(pair.social.answer(&id, accepted), receive);
+        let answer = answer.unwrap();
+        assert_eq!(answer.friend.is_some(), accepted);
+        assert!(answer.invite.is_none());
+    }
+    pair.close().await;
+}
+
+#[tokio::test]
 async fn disconnected_sender_withdraws_the_popup() {
     let mut pair = Pair::new().await;
     let (client, _send, _recv) = pair.request(Request::Add {}).await;
@@ -300,6 +352,31 @@ fn friend_frames_reject_paths_extra_fields_and_foreign_rooms() {
     .validate()
     .is_err());
     assert!(serde_json::from_str::<Request>(r#"{"type":"status","library":true}"#).is_err());
+    assert!(series().validate().is_ok());
+    for invalid in [
+        Series {
+            title: "C:\\video".into(),
+            ..series()
+        },
+        Series {
+            slug: String::new(),
+            ..series()
+        },
+        Series {
+            slug: "../file".into(),
+            ..series()
+        },
+        Series {
+            anilist_id: Some(0),
+            ..series()
+        },
+        Series {
+            image_url: "file:///poster.png".into(),
+            ..series()
+        },
+    ] {
+        assert!(invalid.validate().is_err());
+    }
     assert!(serde_json::from_str::<Request>(
         r#"{"type":"invite","watching":null,"invite":"forged"}"#
     )

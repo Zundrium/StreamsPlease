@@ -7,6 +7,7 @@
     CircleHelp,
     Film,
     Heart,
+    Link,
     ListChecks,
     ListPlus,
     Milestone,
@@ -623,6 +624,9 @@
             </Button>
             <Button variant="ghost" class={detailAction} aria-haspopup="dialog" onclick={() => together.openPicker(series)}>
               <Users /> Watch together
+            </Button>
+            <Button variant="ghost" class={detailAction} aria-haspopup="dialog" onclick={() => together.openPicker(series, 'sync')}>
+              <Link /> {together.synced(series) ? 'Synced' : 'Sync with a friend'}
             </Button>
           </div>
           {#if trailerError}<p class="text-reveal mt-3 text-sm text-red-500">{trailerError}</p>{/if}

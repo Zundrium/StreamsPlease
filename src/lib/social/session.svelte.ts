@@ -6,7 +6,7 @@ import { cleanDisplayName, type RoomChannel } from '$lib/room/protocol';
 import { loadSettings, saveSettings } from '$lib/settings';
 import { friendId } from '$lib/social/codes';
 import { parseAccepted, parseProfile, parseSocialEvent, parseStatus, parseWatching } from '$lib/social/protocol';
-import type { Friend, FriendStatus, SocialAction, SocialRequest, Watching } from '$lib/types';
+import type { Friend, FriendStatus, SocialAction, SocialAnswer, SocialRequest, Watching } from '$lib/types';
 
 type Options = {
   call: BackendCall;
@@ -199,18 +199,20 @@ export class SocialSession {
     if (!this.code && !(await this.goOnline())) return false;
     const generation = this.network.current;
     this.pending = { ...this.pending, [id]: action.type };
-    this.notify(adding ? 'Waiting for a response to your friend request.' : 'Inviting ' + friend?.name + '…');
+    const syncing = action.type === 'sync';
+    this.notify(adding ? 'Waiting for a response to your friend request.'
+      : syncing ? 'Waiting for ' + friend?.name + ' to accept.' : 'Inviting ' + friend?.name + '…');
     try {
       const reply = await this.call('social_contact', { code, action });
       if (!this.network.isCurrent(generation) || (!adding && !this.friend(id))) return false;
       if (reply === null) {
-        this.notify(adding ? 'Friend request declined.' : friend?.name + ' declined the invite.');
+        this.notify(adding ? 'Friend request declined.' : friend?.name + (syncing ? ' declined to sync.' : ' declined the invite.'));
         return false;
       }
       const status = parseStatus(reply, id);
       if (!status) throw new Error('The reply could not be verified.');
       this.remember(status.person, status);
-      this.notify(adding ? status.person.name + ' is now a friend.' : status.person.name + ' accepted your invite.');
+      this.notify(adding ? status.person.name + ' is now a friend.' : status.person.name + (syncing ? ' accepted.' : ' accepted your invite.'));
       return true;
     } catch (reason) {
       if (this.network.isCurrent(generation)) this.notify(errorMessage(reason), true);
@@ -223,7 +225,7 @@ export class SocialSession {
     }
   }
 
-  async answer(request: SocialRequest, accepted: boolean): Promise<string | null> {
+  async answer(request: SocialRequest, accepted: boolean): Promise<SocialAnswer | null> {
     if (this.responding || !this.requests.some((item) => item.id === request.id)) return null;
     const generation = this.network.current;
     this.responding = true;
@@ -233,10 +235,10 @@ export class SocialSession {
       const id = friendId(request.from.code);
       const joining = request.type === 'invitation';
       const result = parseAccepted(reply, id, joining);
-      if (!result?.friend || (joining && !this.friend(id))) throw new Error('This request could not be verified.');
+      if (!result?.friend || (request.type !== 'friendRequest' && !this.friend(id))) throw new Error('This request could not be verified.');
       this.remember(result.friend);
-      if (!joining) this.notify(result.friend.name + ' is now a friend.');
-      return result.invite;
+      if (request.type === 'friendRequest') this.notify(result.friend.name + ' is now a friend.');
+      return result;
     } catch (reason) {
       if (this.network.isCurrent(generation)) this.notify(errorMessage(reason), true);
       return null;
@@ -254,7 +256,7 @@ export class SocialSession {
       return;
     }
     const id = friendId(event.from.code);
-    if (id === this.id || (event.type === 'invitation' && !this.friend(id)) ||
+    if (id === this.id || (event.type !== 'friendRequest' && !this.friend(id)) ||
       this.requests.length >= 8 || this.requests.some((item) => item.id === event.id)) return;
     this.requests = [...this.requests, event];
   }
