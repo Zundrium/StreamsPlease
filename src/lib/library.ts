@@ -682,9 +682,9 @@ export function librarySection(entry: LibraryEntry): LibrarySection | undefined 
       ? 'backlog'
       : undefined;
   }
+  if (!entry.watchedEpisodes.length) return 'backlog';
   if (
     !isSeriesComplete(entry) ||
-    !entry.watchedEpisodes.length ||
     (entry.status === 'FINISHED' && entry.episodeCount && entry.watchedEpisodes.length < entry.episodeCount)
   ) {
     return 'watching';

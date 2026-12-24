@@ -106,7 +106,7 @@
       </div>
       <dialog
         bind:this={drawer} id="settings-drawer" aria-labelledby="account-title"
-        class="settings-drawer m-0 h-dvh max-h-none w-72 max-w-[calc(100vw-2rem)] overflow-hidden border-r border-(--text)/10 bg-(--bg) text-(--text) backdrop:bg-black/65"
+        class="m-0 p-0 h-dvh max-h-none w-72 max-w-[calc(100vw-2rem)] overflow-hidden border-r border-(--text)/10 bg-(--bg) text-(--text) backdrop:bg-black/65"
         onclose={() => expanded = false}
         onpointerdown={(event) => { if (event.target === drawer) drawer?.close(); }}
       >
@@ -125,9 +125,3 @@
     </div>
   </Tabs>
 </main>
-
-<style>
-  .settings-drawer {
-    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
-  }
-</style>

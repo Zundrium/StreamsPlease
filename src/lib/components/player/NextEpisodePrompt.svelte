@@ -27,7 +27,7 @@
 </script>
 
 <aside
-  class="next-episode-prompt pointer-events-auto absolute right-5 top-24 z-40 w-[calc(100%_-_2.5rem)] max-w-md"
+  class="next-episode-prompt player-chrome pointer-events-auto absolute right-5 top-24 z-40 w-[calc(100%_-_2.5rem)] max-w-md"
   aria-labelledby="next-episode-title"
   aria-live="polite"
 >

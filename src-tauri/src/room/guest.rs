@@ -75,7 +75,7 @@ impl OpenError {
     fn message(self) -> String {
         match self {
             Self::Unreachable => {
-                "The host did not answer. Check the invite code and that the room is still open."
+                "The host did not answer. Check the invite code, that the room is still open and that you both have the latest StreamsPlease."
             }
             Self::Refused(CloseReason::Full) => "The room is full.",
             Self::Refused(CloseReason::Locked) => "The host locked the room.",
@@ -157,6 +157,7 @@ impl GuestSession {
         let message = match message {
             RoomOutbound::Status { status } => GuestMessage::Status { status },
             RoomOutbound::Ping { ping_id, sent_at } => GuestMessage::Ping { ping_id, sent_at },
+            RoomOutbound::Playback { playing } => GuestMessage::Playback { playing },
             _ => return Err("Only the host can send this room message.".into()),
         };
         self.link.push(message);

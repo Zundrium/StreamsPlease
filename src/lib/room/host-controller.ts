@@ -245,6 +245,11 @@ export class HostController {
         if (this.reportsReady(guest)) guest.bypassed = false;
         break;
       }
+      case 'peerPlayback':
+        if (!this.guests.has(event.id)) return;
+        if (event.playing) this.play();
+        else this.pause();
+        return;
       case 'peerPing':
         this.options.transport.send({
           type: 'pong',
@@ -293,6 +298,7 @@ export class HostController {
     });
     this.detectEndOfFile();
     this.gate();
+    if (this.state.wantsPlay !== this.wantsPlay) this.commit({});
     this.reconciler.run(this.state, local, {
       hostNow: this.options.now(),
       synced: true,
@@ -311,7 +317,10 @@ export class HostController {
   }
 
   private commit(patch: Partial<RoomState>): void {
-    this.state = { ...this.state, hostTime: this.options.now(), ...patch, seq: this.state.seq + 1 };
+    this.state = {
+      ...this.state, hostTime: this.options.now(), ...patch,
+      wantsPlay: this.wantsPlay, seq: this.state.seq + 1
+    };
     this.stateBroadcast.request();
   }
 

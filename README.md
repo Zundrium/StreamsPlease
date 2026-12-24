@@ -47,7 +47,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 - **Series timeline.** Choose **Timeline** next to your rating to see related seasons in watch order. Jump to another title, check upcoming premiere dates or mark a season as watched and rate it.
 - **Search across seasons.** Search checks the enabled torrent providers alongside the metadata catalog. The results and episode rows show where releases were found.
 - **Set episode priority.** Under **Account settings → Providers → Torrent providers**, turn each source on or off and change its position. Both start enabled. SubsPlease gets first choice by default and Nyaa.si fills gaps, including series missing from the archive.
-- **Play season packs.** Pick one episode from a full-season torrent. StreamsPlease checks the file list and selects just that video. If a Nyaa.si release stalls, **Try another release** switches to an available alternative at the same quality.
+- **Play season packs.** Pick one episode from a full-season torrent. StreamsPlease checks the file list and selects just that video. If a release stalls, **Try next release** switches to the next torrent and steps down in resolution when needed.
 
 ### In-app playback
 
@@ -62,7 +62,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 
 ### A library that keeps track
 
-- **Watching, Backlog, Completed.** Airing shows come first in Watching. If you have episodes left, a series keeps its place for a week after the finale with a **Just finished airing** badge. Finish it sooner and it moves straight to Completed.
+- **Watching, Backlog, Completed.** A series stays in Backlog until you finish its first episode. Series linked with a friend appear under **Watching with friends**. Airing shows come first in Watching. If you have episodes left, a series keeps its place for a week after the finale with a **Just finished airing** badge. Finish it sooner and it moves straight to Completed.
 - **Next episode countdown.** Once you've watched every available episode of an airing show, its library card shows how long until the next episode if a schedule is available.
 - **Resume where you stopped.** The position in an unfinished episode is saved, and an episode counts as watched at 80%.
 - **Personal ratings.** Rate a finished series from 1 to 10 and see up to four suggestions for what to watch next. Everyone in a room rates privately. In **Completed**, your score replaces the progress bar. Select **?/10** to rate later.
@@ -87,9 +87,9 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 Once you have a friend, StreamsPlease goes online and opens a room by default. Choose **Watch together → Friends → Join** to drop into a friend’s room without an invitation. You’ll sync to their current episode and position, even if they’re paused.
 
 - **Add friends.** With no friends, you start offline. Choose **Watch together → Friends → Go online** to exchange friend codes, or right-click a name in a room.
-- **Invite a group.** Right-click a series poster, choose **Watch together**, pick an episode and invite friends. Select **Watching with** on the poster next time to pick up where you left off.
+- **Invite a group.** Right-click a series poster, choose **Watch together** and link up with friends. Then choose **Watch together now** to invite them. Select **Watching with** on the poster next time to pick up where you left off.
 - **Control who joins.** Lock your room or go offline at any time. In **Account settings → Account → Friends & profile**, you can turn off automatic startup or show your current episode in friends’ lists. That preview is off by default.
-- **One host and up to seven guests.** The host controls playback. The room waits for people who are loading or buffering. Everyone keeps their own audio and subtitle settings.
+- **One host and up to seven guests.** Everyone can play and pause. The host picks the episode and controls seeking and speed. The room waits for people who are loading or buffering. Everyone keeps their own audio and subtitle settings.
 - **Device privacy.** Your device keeps its own friend code, contacts and shared bookmarks, even when you enable profile sync. Each participant downloads the episode independently over BitTorrent. You can still invite guests with a room code.
 
 Both people need to be online in StreamsPlease. First contact uses a public [iroh](https://www.iroh.computer/) relay and connected peers can see each other’s IP addresses. A friend code identifies your device across rooms. Room codes expire when the room closes. See [Watch together](docs/usage.md#watch-together) for the controls and privacy details.
@@ -104,7 +104,7 @@ In version 2.6.0, **Account settings** groups the controls under **Account**, **
 2. Run the installer and start StreamsPlease.
 3. Open **Search**, look up a series you are authorized to watch, and select an episode.
 
-The app checks for a signed update at startup and asks before it downloads one.
+The app checks for a signed update at startup and asks before it downloads one. You can also choose **Check for updates** under **Account settings → Account → App updates**.
 
 ### Android 8 or later
 

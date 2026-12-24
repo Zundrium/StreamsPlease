@@ -172,7 +172,7 @@
         </li>
         {#if joinCode && joining === id}
           <li class="rounded-2xl bg-(--text)/5 p-3 text-xs" {@attach (element) => element.scrollIntoView({ block: 'nearest' })}>
-            <p class="leading-relaxed text-(--text)/65">Join {friend.name}’s room? {room.role === 'host' && !room.idleHost ? 'This ends your room. ' : ''}The host controls playback and can see your IP. Episodes download and seed over BitTorrent.</p>
+            <p class="leading-relaxed text-(--text)/65">Join {friend.name}’s room? {room.role === 'host' && !room.idleHost ? 'This ends your room. ' : ''}The host picks what plays and can see your IP. Episodes download and seed over BitTorrent.</p>
             <div class="mt-2 flex justify-end gap-2">
               <Button variant="ghost" size="sm" onclick={() => (joining = '')}>Cancel</Button>
               <Button size="sm" disabled={busy} onclick={() => void together.joinFriend(friend, () => joining === id)}>

@@ -1,5 +1,6 @@
-use std::{collections::HashSet, time::Duration};
+use std::{collections::HashSet, sync::LazyLock, time::Duration};
 
+use regex::Regex;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -15,19 +16,22 @@ use super::{
 use crate::seeding::normalize_info_hash;
 
 const CATEGORY: &str = "1_2";
+const FEED: (&str, &str) = ("page", "rss");
+const BY_SEEDERS: (&str, &str) = ("s", "seeders");
+const HTML_DOCTYPE: &[u8] = b"<!doctype html";
 const MAX_RESULTS: usize = 75;
 const MAX_TORRENT_BYTES: usize = 4 * 1024 * 1024;
 const DOWNLOAD_ROOT: &str = "https://nyaa.si/download/";
 static POLICY: ProviderPolicy = ProviderPolicy {
     label: "Nyaa.si",
-    accept: "application/rss+xml, application/xml, text/xml",
+    accept: "text/html, application/rss+xml, application/xml, text/xml",
     max_concurrent_requests: 1,
     request_interval: Duration::from_millis(750),
     cache_ttl: Duration::from_secs(300),
     cache_limit: 64,
     max_response_bytes: 512 * 1024,
     network_cooldown: Some(NETWORK_COOLDOWN),
-    interpret: interpret_feed,
+    interpret: interpret_results,
 };
 
 pub(crate) fn http_client() -> Result<reqwest::Client, String> {
@@ -78,16 +82,19 @@ pub(crate) async fn download_torrent(http: &reqwest::Client, id: u32) -> Result<
     read_bounded_body(response, MAX_TORRENT_BYTES, "Nyaa.si torrent").await
 }
 
-fn search_url(query: &str) -> Result<Url, String> {
+fn search_url(query: &str, (view, value): (&str, &str)) -> Result<Url, String> {
     validate_catalog_query(query)?;
     if query.len() > 160 || query.chars().any(char::is_control) {
         return Err("Invalid Nyaa.si search.".into());
     }
     let mut url = Url::parse("https://nyaa.si/").map_err(|error| error.to_string())?;
     url.query_pairs_mut()
-        .append_pair("page", "rss")
+        .append_pair(view, value)
         .append_pair("c", CATEGORY)
         .append_pair("q", query.trim());
+    if (view, value) == BY_SEEDERS {
+        url.query_pairs_mut().append_pair("o", "desc");
+    }
     Ok(url)
 }
 
@@ -129,6 +136,49 @@ struct Release {
     remake: bool,
 }
 
+static ROW: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r#"(?s)^(\w+)">.*?href="/\?c=(\d_\d)".*?<a href="/view/(\d+)" title="([^"]*)">"#,
+        r#".*?magnet:\?xt=urn:btih:(\w+).*?data-timestamp="\d+">(\d{4}-\d\d-\d\d) (\d\d:\d\d)</td>"#,
+        r#"\s*<td class="text-center">(\d+)</td>"#
+    ))
+    .expect("valid listing pattern")
+});
+
+fn parse_listing(body: &[u8]) -> Result<Vec<Release>, String> {
+    let html = std::str::from_utf8(body).map_err(|_| "Nyaa.si returned invalid text.")?;
+    let Some((_, table)) = html.split_once("<tbody>") else {
+        return if html.contains("No results found") {
+            Ok(Vec::new())
+        } else {
+            Err("Nyaa.si did not return a release list.".into())
+        };
+    };
+    let items: Vec<Item> = table
+        .split("<tr class=\"")
+        .skip(1)
+        .filter_map(|row| {
+            let (_, [kind, category, id, title, hash, day, time, seeders]) =
+                ROW.captures(row)?.extract();
+            let flag = |class| if kind == class { "Yes" } else { "No" }.to_string();
+            Some(Item {
+                title: quick_xml::escape::unescape(title).ok()?.into_owned(),
+                link: format!("{DOWNLOAD_ROOT}{id}.torrent"),
+                category_id: category.into(),
+                pub_date: format!("{day}T{time}Z"),
+                info_hash: hash.into(),
+                seeders: seeders.into(),
+                trusted: flag("success"),
+                remake: flag("danger"),
+            })
+        })
+        .collect();
+    if items.is_empty() {
+        return Err("Nyaa.si returned an unreadable release list.".into());
+    }
+    Ok(valid_releases(items))
+}
+
 fn parse_feed(body: &[u8]) -> Result<Vec<Release>, String> {
     let xml = std::str::from_utf8(body).map_err(|_| "Nyaa.si returned invalid text.")?;
     if xml.contains("<!DOCTYPE") {
@@ -136,9 +186,13 @@ fn parse_feed(body: &[u8]) -> Result<Vec<Release>, String> {
     }
     let Feed::Rss { channel } = quick_xml::de::from_str(xml)
         .map_err(|_| "Nyaa.si returned an invalid RSS feed. Try again later.")?;
+    Ok(valid_releases(channel.item))
+}
+
+fn valid_releases(items: Vec<Item>) -> Vec<Release> {
     let mut seen = HashSet::new();
     let mut releases = Vec::new();
-    for item in channel.item.into_iter().take(MAX_RESULTS) {
+    for item in items.into_iter().take(MAX_RESULTS) {
         let title = item.title.trim();
         if item.category_id != CATEGORY
             || title.is_empty()
@@ -168,27 +222,80 @@ fn parse_feed(body: &[u8]) -> Result<Vec<Release>, String> {
             remake: item.remake == "Yes",
         });
     }
-    Ok(releases)
+    releases
 }
 
-fn interpret_feed(
+fn interpret_results(
     policy: &ProviderPolicy,
     response: &ProviderResponse,
 ) -> Result<Value, ProviderFailure> {
     check_status(policy, response)?;
-    let releases = parse_feed(&response.body).map_err(ProviderFailure::new)?;
+    let listing = response
+        .body
+        .trim_ascii_start()
+        .get(..HTML_DOCTYPE.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(HTML_DOCTYPE));
+    let releases = if listing {
+        parse_listing(&response.body)
+    } else {
+        parse_feed(&response.body)
+    }
+    .map_err(ProviderFailure::new)?;
     serde_json::to_value(releases).map_err(|error| ProviderFailure::new(error.to_string()))
 }
 
 #[tauri::command]
 pub async fn nyaa_search(state: State<'_, CatalogState>, query: String) -> Result<Value, String> {
-    let url = search_url(&query)?;
-    state.nyaa.get_json(url).await
+    // Only the web listing can sort by seeders; the RSS feed ignores the option.
+    match state.nyaa.get_json(search_url(&query, BY_SEEDERS)?).await {
+        Ok(releases) => Ok(releases),
+        Err(reason) => state
+            .nyaa
+            .get_json(search_url(&query, FEED)?)
+            .await
+            .map_err(|_| reason),
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_feed, search_url, torrent_id};
+    use super::{parse_feed, parse_listing, search_url, torrent_id, BY_SEEDERS, FEED};
+
+    #[test]
+    fn reads_the_seeder_sorted_listing() {
+        let hash = "ab".repeat(20);
+        let row = |class: &str, id: u32, hash: &str, seeders: u32| {
+            format!(
+                r##"<tr class="{class}"><td><a href="/?c=1_2" title="Anime"></a></td>
+                <td colspan="2"><a href="/view/{id}#comments" class="comments" title="1 comment">1</a>
+                <a href="/view/{id}" title="[Group] Sky &amp; Sea&#39;s - 01 (1080p)">x</a></td>
+                <td><a href="/download/{id}.torrent"></a><a href="magnet:?xt=urn:btih:{hash}&amp;dn=x"></a></td>
+                <td class="text-center">1.4 GiB</td>
+                <td class="text-center" data-timestamp="1774018847">2026-03-20 15:00</td>
+
+                <td class="text-center">{seeders}</td><td class="text-center">2</td></tr>"##
+            )
+        };
+        let html = format!(
+            "<!DOCTYPE html><tbody>{}{}</tbody>",
+            row("success", 12, &hash, 574),
+            row("danger", 13, &"c".repeat(40), 9)
+        );
+        let releases = parse_listing(html.as_bytes()).unwrap();
+        assert_eq!(releases.len(), 2);
+        assert_eq!(releases[0].title, "[Group] Sky & Sea's - 01 (1080p)");
+        assert_eq!(releases[0].torrent_id, Some(12));
+        assert_eq!(releases[0].info_hash, hash);
+        assert_eq!(releases[0].published_at, "2026-03-20T15:00Z");
+        assert_eq!(releases[0].seeders, 574);
+        assert!(releases[0].trusted && !releases[0].remake);
+        assert!(releases[1].remake);
+        assert!(parse_listing(b"<h3>No results found</h3>")
+            .unwrap()
+            .is_empty());
+        assert!(parse_listing(b"<html>blocked</html>").is_err());
+        assert!(parse_listing(b"<tbody><tr class=\"new\"></tr></tbody>").is_err());
+    }
 
     #[test]
     fn only_uses_positive_release_ids_from_canonical_download_links() {
@@ -210,13 +317,18 @@ mod tests {
 
     #[test]
     fn restricts_search_to_the_anime_feed_and_encodes_input() {
-        let url = search_url("Two & Four?c=6_5#").unwrap();
+        let url = search_url("Two & Four?c=6_5#", FEED).unwrap();
         assert_eq!(
             url.as_str(),
             "https://nyaa.si/?page=rss&c=1_2&q=Two+%26+Four%3Fc%3D6_5%23"
         );
+        let sorted = search_url("Fool Night", BY_SEEDERS).unwrap();
+        assert_eq!(
+            sorted.as_str(),
+            "https://nyaa.si/?s=seeders&c=1_2&q=Fool+Night&o=desc"
+        );
         for bad in ["", "a", "foo\nbar", "title\u{0}", &"a".repeat(161)] {
-            assert!(search_url(bad).is_err());
+            assert!(search_url(bad, FEED).is_err());
         }
     }
 

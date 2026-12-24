@@ -48,7 +48,7 @@
       {#if joining}
         <p class="text-xs leading-relaxed text-(--text)/60">
           {switching ? (room.role === 'host' ? 'Joining ends your room. ' : 'Joining leaves your room. ') : ''}
-          The host controls playback and can see your IP. Episodes download and seed over BitTorrent.
+          The host picks what plays and can see your IP. Episodes download and seed over BitTorrent.
         </p>
       {/if}
       <div class="grid grid-cols-[auto_1fr] gap-2">

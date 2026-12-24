@@ -1,4 +1,17 @@
-import type { CurrentTorrent, MpvTrack, TorrentFile, TorrentStats } from '$lib/types';
+import type { CurrentTorrent, MpvTrack, TorrentFile, TorrentSource, TorrentStats } from '$lib/types';
+
+function magnetParameter(magnet: string, name: string): string | null {
+  return new URLSearchParams(magnet.slice(magnet.indexOf('?'))).get(name);
+}
+
+export function releaseName({ releaseTitle, magnet }: TorrentSource): string {
+  return releaseTitle || magnetParameter(magnet, 'dn') || '';
+}
+
+export function releasePage({ magnet }: TorrentSource): string | undefined {
+  const id = magnetParameter(magnet, 'xs')?.match(/^https:\/\/nyaa\.si\/download\/(\d+)\.torrent$/)?.[1];
+  return id && `https://nyaa.si/view/${id}`;
+}
 
 export type PlaybackBufferRange = {
   start: number;

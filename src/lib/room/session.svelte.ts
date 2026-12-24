@@ -164,9 +164,9 @@ export class RoomSession {
     return shared !== null;
   };
 
-  play = (): void => this.drive(() => this.hostController?.play());
+  play = (): void => this.drive(() => this.controller?.play());
 
-  pause = (): void => this.drive(() => this.hostController?.pause());
+  pause = (): void => this.drive(() => this.controller?.pause());
 
   seek = (target: number): void => this.drive(() => this.hostController?.seek(target));
 
@@ -197,12 +197,16 @@ export class RoomSession {
   };
 
   localChanged = (local: LocalPlayback): void =>
-    this.drive(() => (this.hostController ?? this.guestController)?.localChanged(local));
+    this.drive(() => this.controller?.localChanged(local));
 
   setAttached = (attached: boolean): void => {
     this.attached = attached;
     this.drive(() => this.guestController?.setAttached(attached));
   };
+
+  private get controller(): HostController | GuestController | null {
+    return this.hostController ?? this.guestController;
+  }
 
   private async command(run: () => Promise<void>, undo?: () => void): Promise<void> {
     if (this.role !== 'host') return;
@@ -302,6 +306,7 @@ export class RoomSession {
       this.roomState = guest.roomState;
       this.roster = guest.roster;
       this.link = guest.link;
+      this.wantsPlay = guest.roomState?.wantsPlay ?? false;
     }
   }
 
@@ -328,6 +333,9 @@ export class RoomSession {
       case 'inviteChanged':
         this.invite = event.invite;
         return;
+      case 'peerPlayback':
+        if (event.playing && !this.attached) return;
+        break;
       case 'peerLeft': {
         const { [event.id]: _left, ...routes } = this.routes;
         this.routes = routes;

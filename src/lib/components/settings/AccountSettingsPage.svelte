@@ -5,6 +5,7 @@
   import ProfileSettings from '$lib/components/social/ProfileSettings.svelte';
   import RatingsSettings from '$lib/components/settings/RatingsSettings.svelte';
   import ProfileSyncSettings from '$lib/components/settings/ProfileSyncSettings.svelte';
+  import UpdateSettings from '$lib/components/settings/UpdateSettings.svelte';
   import SeedingSettingsPanel from '$lib/components/settings/SeedingSettingsPanel.svelte';
   import TorrentProviderSettings from '$lib/components/settings/TorrentProviderSettings.svelte';
   import { Alert, AlertDescription, AlertTitle } from '$lib/components/ui/alert';
@@ -32,6 +33,7 @@
 
   let {
     appVersion,
+    onCheckForUpdate,
     preferredQuality,
     preferredSubtitleLanguage,
     torrentProviders,
@@ -42,6 +44,7 @@
     onLibraryImport
   }: {
     appVersion?: string;
+    onCheckForUpdate: () => Promise<boolean>;
     preferredQuality: PlaybackQuality;
     preferredSubtitleLanguage: SubtitleLanguage;
     torrentProviders: TorrentProviderPreference[];
@@ -368,6 +371,8 @@
       {/if}
     </div>
   </SettingsSection>
+
+  <UpdateSettings {appVersion} onCheck={onCheckForUpdate} />
 {/snippet}
 
 {#snippet ratings()}

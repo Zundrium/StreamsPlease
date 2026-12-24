@@ -192,7 +192,9 @@ impl HostSession {
                 };
                 self.room.deliver(&mut table, id, pong);
             }
-            RoomOutbound::Status { .. } | RoomOutbound::Ping { .. } => {
+            RoomOutbound::Status { .. }
+            | RoomOutbound::Ping { .. }
+            | RoomOutbound::Playback { .. } => {
                 return Err("Only a guest can send this room message.".into());
             }
         }
@@ -642,6 +644,7 @@ impl HostRoom {
                     ping_id,
                     sent_at,
                 },
+                GuestMessage::Playback { playing } => RoomEvent::PeerPlayback { id, playing },
             };
             if !self.forward(id, link, event, &connection, &mut route) {
                 return;

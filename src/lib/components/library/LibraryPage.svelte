@@ -45,6 +45,7 @@
   } from '$lib/library';
   import { formatPlaybackTime } from '$lib/player/playback-state';
   import { ratingSeries } from '$lib/ratings/model';
+  import { getTogether } from '$lib/social/context';
   import { getRatings } from '$lib/ratings/store.svelte';
   import type {
     AniListRelationNode,
@@ -129,6 +130,7 @@
   } = $props();
 
   const ratings = getRatings();
+  const together = getTogether();
   let progressFocus = $state<string>();
   let selectedShow = $state<SubsPleaseScheduleShow | null>(null);
   let schedule = $state<SubsPleaseScheduleResponse | null>(null);
@@ -155,11 +157,20 @@
       )
   );
   let filteredLibraryShows = $derived(filterEntries(libraryShows, query));
-  let filteredWatchingShows = $derived(watchingShows(filteredLibraryShows, now, scheduledPages));
+  const withFriends = (entry: LibraryEntry) => together.groups(entry).length > 0;
+  let filteredWatchingShows = $derived(
+    watchingShows(filteredLibraryShows, now, scheduledPages).filter((entry) => !withFriends(entry))
+  );
+  let filteredFriendShows = $derived(filterEntries(entries, query).filter((entry) => {
+    const section = librarySection(entry);
+    return (section === 'watching' || section === 'backlog') && withFriends(entry);
+  }));
   let filteredCompletedShows = $derived(
     filteredLibraryShows.filter((entry) => librarySection(entry) === 'completed')
   );
-  let filteredBacklogShows = $derived(filterEntries(backlogShows, query));
+  let filteredBacklogShows = $derived(
+    filterEntries(backlogShows, query).filter((entry) => !withFriends(entry))
+  );
   let selectedLibraryEntry = $derived(
     selectedShow
       ? entries.find(
@@ -196,7 +207,7 @@
   });
 
   onMount(() => {
-    const posterShows = [...libraryShows, ...backlogShows];
+    const posterShows = [...new Set([...libraryShows, ...backlogShows])];
     if (!posterShows.length) return;
     let cancelled = false;
     const timezone = localTimezone();
@@ -524,7 +535,7 @@
       </ContextToolbar>
 
       <div class="pb-24">
-        {#if query && filteredLibraryShows.length === 0 && filteredBacklogShows.length === 0}
+        {#if query && filteredLibraryShows.length === 0 && filteredBacklogShows.length === 0 && filteredFriendShows.length === 0}
           <div class="poster-layout grid min-h-[45vh] place-items-center text-center">
             <div class="max-w-sm">
               <Search class="mx-auto size-8 text-(--text)/25" />
@@ -551,6 +562,7 @@
           {/if}
 
           {@render showSection('watching', 'Watching', filteredWatchingShows)}
+          {@render showSection('friends', 'Watching with friends', filteredFriendShows)}
           {@render showSection('backlog', 'Backlog', filteredBacklogShows)}
           {@render showSection('completed', 'Completed', filteredCompletedShows)}
         {/if}

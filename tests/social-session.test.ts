@@ -84,7 +84,11 @@ async function setup(t: TestContext, options: {
   });
   const together = new WatchTogether({
     room, social, quality: () => '1080', loadShow: async () => details,
-    follow: (series) => followed.push(series.title),
+    follow: (series) => {
+      if (followed.includes(series.title)) return false;
+      followed.push(series.title);
+      return true;
+    },
     playbackGeneration: () => generation,
     showPlayer: async () => undefined,
     currentEpisode: () => active === undefined ? null : media(),
@@ -579,4 +583,39 @@ test('a bad room response cannot switch sessions and a failed join restores avai
   assert.equal(room.error, 'Locked');
   assert.equal(social.code, self.code);
   assert.deepEqual(calls.slice(-4), ['room_join', 'room_leave', 'room_host', 'room_send']);
+});
+
+test('a friend who is already in the room starts the episode without another invitation', async (t) => {
+  const { together, player, join } = await setup(t);
+  await together.goOnline();
+  join(alice);
+  together.startTogether(invitation);
+  await settle();
+  assert.equal(player.calls.filter((call) => call.startsWith('load')).length, 1);
+  assert.equal(together.badge(media()), 'Alice');
+});
+
+test('watching together adds a new series to the library once and says so', async (t) => {
+  const { together, social, join, followed } = await setup(t);
+  await together.goOnline();
+  join(alice);
+  together.startTogether(invitation);
+  await settle();
+  assert.deepEqual(followed, ['Sintel']);
+  assert.match(social.notice?.text ?? '', /Sintel was added to your library\. Watching with Alice/);
+  social.notice = null;
+  together.syncRoom();
+  assert.equal(social.notice, null);
+});
+
+test('watching with a guest who is not a friend adds the series without a link', async (t) => {
+  const { together, room, social, emit, followed } = await setup(t);
+  await together.goOnline();
+  emit({ type: 'peerJoined', id: 5, name: 'Stranger' });
+  room.load(media(), 0);
+  await settle();
+  together.syncRoom();
+  assert.deepEqual(followed, ['Sintel']);
+  assert.deepEqual(together.marks, []);
+  assert.equal(social.notice?.text, 'Sintel was added to your library.');
 });

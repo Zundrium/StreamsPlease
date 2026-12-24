@@ -27,7 +27,7 @@ type Options = {
   loadShow: (slug: string, timezone: string, anilistId?: number) => Promise<SubsPleaseShowResponse>;
   quality: () => PlaybackQuality;
   playbackGeneration: () => number;
-  follow: (series: Series, details?: SubsPleaseShowResponse) => void;
+  follow: (series: Series, details?: SubsPleaseShowResponse) => boolean;
   showPlayer: () => Promise<void>;
   currentEpisode: () => EpisodePlaybackRequest | null;
   adopt: () => void;
@@ -52,6 +52,7 @@ export class WatchTogether {
   private disposed = false;
   private guests = new Set<number>();
   private unmarkedMediaSeq: number | undefined;
+  private followedMediaSeq: number | undefined;
   private tracking: { series: Series; members: string[]; before?: WatchMark; mediaSeq: number } | null = null;
 
   constructor(options: Options) {
@@ -152,10 +153,10 @@ export class WatchTogether {
     this.room.dismissNotice();
   };
 
-  mark(series: Series, members: string[], details?: SubsPleaseShowResponse): void {
-    if (!members.length || members.some((id) => !this.social.friend(id))) return;
+  mark(series: Series, members: string[], details?: SubsPleaseShowResponse): boolean {
+    if (!members.length || members.some((id) => !this.social.friend(id))) return false;
     this.save(markSeries(this.marks, series, members));
-    this.options.follow(series, details);
+    return this.options.follow(series, details);
   }
 
   unmark(series: Series, members: string[]): void {
@@ -321,6 +322,16 @@ export class WatchTogether {
     if (created && this.room.roster.length === 1 && !this.room.roomState?.media) await this.leave();
   }
 
+  startTogether({ episode, details }: Invitation): void {
+    if (this.room.role !== 'host' || !this.members.length) return;
+    if (this.room.load(episode, this.resume(episode) ?? 0)) {
+      this.track(episode, this.members, details);
+      this.close();
+    } else {
+      this.panel = 'room';
+    }
+  }
+
   private track(series: Series, members: string[], details?: SubsPleaseShowResponse): void {
     const previous = this.tracking;
     const mediaSeq = this.room.roomState?.mediaSeq ?? 0;
@@ -331,7 +342,16 @@ export class WatchTogether {
     }
     const before = this.groups(series).find((group) => sameGroup(group.members, members));
     this.tracking = { series, members, before, mediaSeq };
-    this.mark(series, members, details);
+    if (this.mark(series, members, details)) {
+      this.social.notify(`${series.title} was added to your library. Watching with ${this.names(members)}.`);
+    }
+  }
+
+  // Guests who joined by code are not friends, so there is nobody to link the series with.
+  private followWithoutFriends(series: Series, mediaSeq: number): void {
+    if (this.followedMediaSeq === mediaSeq) return;
+    this.followedMediaSeq = mediaSeq;
+    if (this.options.follow(series)) this.social.notify(`${series.title} was added to your library.`);
   }
 
   syncRoom(): void {
@@ -355,12 +375,15 @@ export class WatchTogether {
       (!expected || (expected.title === media.title && expected.episode === media.episode))) {
       this.accepted = null;
       this.track(media, members);
-    } else if (media && this.room.automatic && members.length && !this.tracking && !this.plan
+    } else if (media && members.length && !this.tracking && !this.plan
       && this.unmarkedMediaSeq !== this.room.roomState?.mediaSeq) {
       this.track(media, members);
     } else if (media && this.tracking && members.length > this.tracking.members.length
       && this.tracking.members.every((id) => members.includes(id))) {
       this.track(media, members);
+    }
+    if (media && !members.length && !this.plan && this.room.roster.length > 1) {
+      this.followWithoutFriends(media, this.room.roomState?.mediaSeq ?? 0);
     }
     const plan = this.plan;
     if (!plan) return;
@@ -371,7 +394,7 @@ export class WatchTogether {
     }
     if (!members.some((id) => plan.accepted.has(id))) return;
     this.clearPlan();
-    if (this.room.load(plan.episode, plan.startAt)) {
+    if (this.room.load(plan.episode, this.resume(plan.episode) || plan.startAt)) {
       this.track(plan.episode, members, plan.details);
       this.close();
     } else {
@@ -392,6 +415,7 @@ export class WatchTogether {
     this.accepted = null;
     this.tracking = null;
     this.unmarkedMediaSeq = undefined;
+    this.followedMediaSeq = undefined;
     this.returnToFriends = returnToFriends;
     this.guests.clear();
     this.social.resetConnection();

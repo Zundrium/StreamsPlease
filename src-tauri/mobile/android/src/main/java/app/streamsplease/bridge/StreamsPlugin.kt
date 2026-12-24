@@ -2,6 +2,7 @@ package app.streamsplease.bridge
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -10,6 +11,7 @@ import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResult
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -37,6 +39,7 @@ class EventSubscription {
 class StreamsPlugin(private val activity: Activity) : Plugin(activity) {
     private var video: VideoPlayer? = null
     private var channel: Channel? = null
+    private var fullscreen = false
     private val back = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
             channel?.send(JSObject().apply { put("event", "back") })
@@ -51,10 +54,12 @@ class StreamsPlugin(private val activity: Activity) : Plugin(activity) {
             val root = host.findViewById<android.view.ViewGroup>(android.R.id.content)
             root.setBackgroundColor(Color.rgb(17, 17, 17))
             ViewCompat.setOnApplyWindowInsetsListener(root) { view, window ->
-                val inset = window.getInsets(WindowInsetsCompat.Type.systemBars() or
-                    WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+                val padded = if (fullscreen) WindowInsetsCompat.Type.ime() else WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
+                val inset = window.getInsets(padded)
                 view.setPadding(inset.left, inset.top, inset.right, inset.bottom)
-                WindowInsetsCompat.CONSUMED
+                // Consuming the insets leaves stale padding inside newer WebViews.
+                WindowInsetsCompat.Builder(window).setInsets(padded, Insets.NONE).build()
             }
             ViewCompat.requestApplyInsets(root)
             video = VideoPlayer(activity, webView) { channel?.send(it) }
@@ -81,8 +86,12 @@ class StreamsPlugin(private val activity: Activity) : Plugin(activity) {
                     "fullscreen" -> {
                         val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
                         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                        if (args.getBoolean("value")) bars.hide(WindowInsetsCompat.Type.systemBars())
+                        fullscreen = args.getBoolean("value")
+                        if (fullscreen) bars.hide(WindowInsetsCompat.Type.systemBars())
                         else bars.show(WindowInsetsCompat.Type.systemBars())
+                        activity.requestedOrientation = if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                        ViewCompat.requestApplyInsets(activity.findViewById(android.R.id.content))
                         invoke.resolve()
                     }
                     else -> video?.run(invoke) ?: invoke.reject("The Android window is unavailable.")

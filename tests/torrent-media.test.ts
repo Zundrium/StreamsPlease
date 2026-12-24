@@ -7,8 +7,11 @@ import {
   inferPieceLength,
   normalizeTracks,
   readableTitle,
+  releaseName,
+  releasePage,
   torrentPieceRanges
 } from '../src/lib/torrent/media.ts';
+import { playbackSource } from '../src/lib/catalog/media.ts';
 import type { CurrentTorrent, TorrentFile, TorrentStats } from '../src/lib/types.ts';
 
 function file(name: string, length: number): TorrentFile {
@@ -104,4 +107,25 @@ test('measures the contiguous buffer ahead of the playback position', () => {
   assert.equal(bufferedSecondsAhead({ total_bytes: 7 * megabyte } as TorrentStats, torrent, 600, 0), null);
   assert.equal(bufferedSecondsAhead(gapped, null, 600, 0), null);
   assert.equal(bufferedSecondsAhead(gapped, torrent, 0, 0), null);
+});
+
+test('fallbacks try the same resolution first and then lower ones', () => {
+  const download = (res: string, id: number, seeders: number) => ({
+    res, torrent: '', seeders, releaseTitle: `Show ${res}p #${id}`,
+    magnet: `magnet:?xt=urn:btih:${String(id).repeat(40)}&xs=${encodeURIComponent(`https://nyaa.si/download/${id}.torrent`)}`
+  });
+  const chosen = {
+    ...download('720', 1, 9),
+    alternates: [{ magnet: 'magnet:?second', quality: '720' }]
+  };
+  const source = playbackSource({
+    time: '', release_date: '', show: 'Show', episode: '01',
+    downloads: [download('480', 3, 2), download('1080', 2, 50), chosen]
+  }, chosen);
+  assert.equal(source.quality, '720');
+  assert.deepEqual(source.alternates?.map(({ quality }) => quality), ['720', '480']);
+  assert.equal(releaseName(source), 'Show 720p #1');
+  assert.equal(releasePage(source), 'https://nyaa.si/view/1');
+  assert.equal(releaseName({ magnet: 'magnet:?xt=urn:btih:x&dn=Named%20file', quality: '' }), 'Named file');
+  assert.equal(releasePage({ magnet: 'magnet:?xs=https%3A%2F%2Fexample.com%2Fdownload%2F1.torrent', quality: '' }), undefined);
 });

@@ -75,8 +75,11 @@ export class LibraryStore {
   followShared = (
     series: Parameters<typeof followSharedSeries>[1],
     details?: SubsPleaseShowResponse
-  ): void => {
-    this.commit(followSharedSeries(this.entries, series, details));
+  ): boolean => {
+    const followed = followSharedSeries(this.entries, series, details);
+    const added = followed !== this.entries;
+    this.commit(followed);
+    return added;
   };
 
   toggleShow = (details: SubsPleaseShowResponse, show: SubsPleaseScheduleShow, day?: DayName): void => {

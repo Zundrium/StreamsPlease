@@ -95,6 +95,7 @@ export class PreviewRoom {
       mediaSeq: 1,
       media: this.media,
       playing: false,
+      wantsPlay: true,
       position: 0,
       hostTime: this.now(),
       speed: 1
@@ -190,6 +191,13 @@ export class PreviewRoom {
       this.emit({ type: 'pong', pingId: message.pingId, sentAt: message.sentAt, hostTime: this.now() });
       return;
     }
+    if (message.type === 'playback') {
+      if (this.state) this.broadcast({
+        playing: false, wantsPlay: message.playing, position: this.livePosition(this.state), hostTime: this.now()
+      });
+      this.hostPlays();
+      return;
+    }
     if (message.type !== 'status') return;
     const wasReady = this.selfIsReady();
     this.selfStatus = message.status;
@@ -242,7 +250,7 @@ export class PreviewRoom {
   }
 
   private hostPlays(): void {
-    if (!this.state || this.state.playing || !this.selfIsReady()) return;
+    if (!this.state?.wantsPlay || this.state.playing || !this.selfIsReady()) return;
     const playing = this.broadcast({ playing: true, hostTime: this.now() + START_LEAD_MS });
     this.later(PLAY_FOR_MS, () => this.hostPauses(playing));
   }
@@ -255,6 +263,7 @@ export class PreviewRoom {
     if (!this.state || this.state !== playing) return;
     const paused = this.broadcast({
       playing: false,
+      wantsPlay: false,
       position: this.livePosition(this.state),
       hostTime: this.now()
     });
@@ -266,6 +275,7 @@ export class PreviewRoom {
     const target = paused.position + SEEK_BY_SECONDS;
     this.broadcast({
       epoch: paused.epoch + 1,
+      wantsPlay: true,
       position: target > LOOP_AFTER_SECONDS ? 0 : target,
       hostTime: this.now()
     });

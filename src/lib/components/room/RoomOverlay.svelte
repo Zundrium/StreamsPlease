@@ -3,14 +3,15 @@
   import RoomPerson from '$lib/components/room/RoomPerson.svelte';
   import { getTogether } from '$lib/social/context';
 
-  let { hasVideo }: { hasVideo: boolean } = $props();
+  let { hasVideo, visible }: { hasVideo: boolean; visible: boolean } = $props();
   const together = getTogether();
   const { room } = together;
   let expanded = $state(true);
 </script>
 
 <aside
-  class="absolute right-5 z-30 max-h-[50%] cursor-auto overflow-y-auto rounded-2xl bg-black/55 p-1.5 text-white shadow-lg backdrop-blur-md {hasVideo ? 'top-16' : 'top-5'} {expanded ? 'w-52' : ''}"
+  inert={!visible}
+  class="player-chrome absolute right-5 z-30 max-h-[50%] cursor-auto overflow-y-auto rounded-2xl bg-black/55 p-1.5 text-white shadow-lg backdrop-blur-md transition-opacity duration-300 {visible ? 'opacity-100' : 'pointer-events-none opacity-0'} {hasVideo ? 'top-16' : 'top-5'} {expanded ? 'w-52' : ''}"
   aria-label="Room status"
 >
   <div class="flex items-center justify-between gap-1">

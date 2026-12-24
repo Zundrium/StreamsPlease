@@ -73,7 +73,7 @@ Apply the same pattern to other commands below.
 - The room endpoint exists only while hosting or joined, serves only the room ALPN, and carries control messages only.
 - The device endpoint exists only while a QR code is shown or a device is linked, uses its own key and ALPN, and carries only the profile document. Unknown devices can only redeem the current one-time code. A wire change gets a new ALPN version.
 - Every room message is validated in Rust in both directions and narrowed from `unknown` in TypeScript.
-- Guests never control playback. The host is the only writer of room state.
+- Guests can only ask the host to play or pause. The host applies the request and is the only writer of room state.
 - Room sync uses existing `MpvCommands` methods only. Do not add an mpv property, format, or command for it.
 - A wire change to the room protocol gets a new ALPN version.
 - Keep Tauri capabilities and CSP as narrow as possible. Add origins or permissions only for a concrete feature.

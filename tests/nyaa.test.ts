@@ -42,7 +42,7 @@ test('maps bounded season packs into one episode per number with one torrent per
     assert.equal(episode.provider, 'nyaa');
     assert.equal(episode.downloads.length, 2);
     assert.ok(episode.downloads.every((item) => item.batch));
-    assert.equal(episode.downloads[0].magnet, 'magnet:?xt=urn:btih:' + 'a'.repeat(40));
+    assert.equal(episode.downloads[0].magnet, 'magnet:?xt=urn:btih:' + 'b'.repeat(40));
   }
   assert.equal(nyaaEpisodes(series, [release('[Group] Fool Night S1 (Dual-Audio) 1080p')]).length, 12);
   assert.equal(nyaaEpisodes({ ...series, status: 'RELEASING' }, [release('Fool Night S1 720p')]).length, 0);
@@ -71,17 +71,20 @@ test('unrelated shows, other seasons, specials and impossible ranges do not crea
   assert.equal(hasNyaaEpisodes({ title: 'Example' }, [release('Example - 01-9999 [1080p]')]), false);
 });
 
-test('prefers available individual releases and then trusted, non-remake releases, regardless of feed order', () => {
+test('orders releases by total seeders regardless of feed order and trust breaks ties', () => {
   const results = [
     release('Fool Night - 01-12 [720p]', 'a', 100),
     release('Fool Night - 01 [720p]', 'b', 11),
     { ...release('Fool Night - 01 [720p]', 'c', 5), trusted: true },
     { ...release('Fool Night - 01 [720p]', 'd', 99), trusted: true, remake: true },
-    release('Fool Night - 02 [720p]', 'e', 0)
+    release('Fool Night - 02 [720p]', 'e', 0),
+    release('Fool Night - 03 [720p]', '1', 200),
+    { ...release('Fool Night - 03 [720p]', '2', 200), trusted: true }
   ];
   const episodes = nyaaEpisodes(series, results);
   assert.deepEqual(episodes, nyaaEpisodes(series, results.reverse()));
-  assert.ok(episodes.find((item) => item.episode === '01')?.downloads[0].magnet.endsWith('c'.repeat(40)));
+  assert.ok(episodes.find((item) => item.episode === '01')?.downloads[0].magnet.endsWith('a'.repeat(40)));
+  assert.ok(episodes.find((item) => item.episode === '03')?.downloads[0].magnet.endsWith('2'.repeat(40)));
   assert.ok(episodes.find((item) => item.episode === '02')?.downloads[0].magnet.endsWith('a'.repeat(40)));
 });
 
@@ -197,11 +200,14 @@ test('alternate magnets are limited to seeded releases of the same episode and r
     release('Fool Night - 01 ~ 12 [1080p]', 'c', 0),
     release('Fool Night - 01 ~ 12 [720p]', 'd', 30)
   ]);
-  assert.equal(rows[0].downloads[0].alternateMagnets, undefined);
-  assert.deepEqual(rows[1].downloads[0].alternateMagnets, ['magnet:?xt=urn:btih:' + 'b'.repeat(40)]);
-  assert.equal(rows[4].downloads[0].alternateMagnets, undefined);
+  assert.equal(rows[0].downloads[0].alternates, undefined);
+  assert.deepEqual(rows[1].downloads[0].alternates, [{
+    magnet: 'magnet:?xt=urn:btih:' + 'b'.repeat(40), quality: '1080',
+    releaseTitle: 'Fool Night - 02 ~ 04 [1080p]', seeders: 80
+  }]);
+  assert.equal(rows[4].downloads[0].alternates, undefined);
   const many = Array.from({ length: 10 }, (_, i) => release('Fool Night S01 1080p', String(i), 50 - i));
-  assert.equal(nyaaEpisodes(series, many)[0].downloads[0].alternateMagnets?.length, 3);
+  assert.equal(nyaaEpisodes(series, many)[0].downloads[0].alternates?.length, 3);
 });
 
 test('a bare alias cannot pull a first-season pack into an explicitly numbered sequel', () => {

@@ -36,15 +36,11 @@
 </script>
 
 {#if countdown}
-  <div class="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-(--bg-elevated)/72 px-5 whitespace-nowrap backdrop-blur max-sm:flex-auto max-sm:px-3">
-    <CalendarClock class="size-4 shrink-0 text-(--text)/70" aria-hidden="true" />
-    <div class="flex flex-col">
-      <span role="timer" class="text-sm leading-4 font-medium text-(--text)/75">
-        Next airing in <strong class="tabular-nums text-(--text)">{countdown}</strong>
-      </span>
-      <time class="text-xs leading-4 text-(--text)/60" datetime={new Date(airingAt).toISOString()}>
-        {weekday.format(airingAt)} at {time.format(airingAt)}
-      </time>
-    </div>
-  </div>
+  <p class="flex items-start gap-2 text-sm text-(--text)/75">
+    <CalendarClock class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+    <span>
+      <span role="timer">Next airing in <strong class="tabular-nums text-(--text)">{countdown}</strong></span>
+      <time class="text-(--text)/60" datetime={new Date(airingAt).toISOString()}>· {weekday.format(airingAt)} at {time.format(airingAt)}</time>
+    </span>
+  </p>
 {/if}

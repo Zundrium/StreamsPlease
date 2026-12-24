@@ -67,7 +67,7 @@
     onSkipIntro?: (seconds: number) => void;
     onToggleMute: () => void | Promise<void>;
     onChangeVolume: (volume: number) => void | Promise<void>;
-    onToggleTheater: () => void | Promise<void>;
+    onToggleTheater?: () => void | Promise<void>;
     onToggleFullscreen: () => void | Promise<void>;
     secondaryControls?: Snippet;
   } = $props();
@@ -78,7 +78,7 @@
 </script>
 
 <div
-  class="absolute inset-x-0 bottom-0 z-20 space-y-2 bg-gradient-to-t from-black/95 via-black/60 to-transparent px-3 pb-3 pt-10 text-white transition-opacity duration-300 sm:space-y-3 sm:px-5 sm:pb-4 sm:pt-16 {visible ? 'opacity-100' : 'pointer-events-none opacity-0'}"
+  class="player-chrome absolute inset-x-0 bottom-0 z-20 space-y-2 bg-gradient-to-t from-black/95 via-black/60 to-transparent px-3 pb-3 pt-10 text-white transition-opacity duration-300 sm:space-y-3 sm:px-5 sm:pb-4 sm:pt-16 {visible ? 'opacity-100' : 'pointer-events-none opacity-0'}"
   onclick={(event) => event.stopPropagation()}
   role="presentation"
 >
@@ -107,7 +107,6 @@
         size="icon"
         class="size-11 bg-white text-black hover:bg-white/85"
         aria-label={paused ? `Play ${playbackLabel.toLowerCase()}` : `Pause ${playbackLabel.toLowerCase()}`}
-        disabled={transportLocked}
         onclick={() => void onTogglePlayback()}
       >
         {#if paused}<Play class="size-5" fill="currentColor" />{:else}<Pause class="size-5" fill="currentColor" />{/if}
@@ -139,30 +138,32 @@
         onValueChange={(value) => void onChangeVolume(Number(value))}
       />
       {#if transportLocked}
-        <span class="ml-2 truncate text-xs text-white/55 max-lg:sr-only">The host controls playback</span>
+        <span class="ml-2 truncate text-xs text-white/55 max-lg:sr-only">The host controls seeking and speed</span>
       {/if}
     </div>
 
     <div class="flex shrink-0 items-center gap-1 max-[35rem]:w-full max-[35rem]:max-w-sm max-[35rem]:justify-evenly">
       {@render secondaryControls?.()}
+      {#if onToggleTheater}
+        <Button
+          variant="ghost"
+          size="icon"
+          class="text-white hover:bg-white/10 hover:text-white"
+          aria-label={theaterMode ? 'Close theater mode' : 'Open theater mode'}
+          aria-pressed={theaterMode}
+          onclick={() => void onToggleTheater()}
+        >
+          {#if theaterMode}
+            <PanelTopOpen class="size-4" />
+          {:else}
+            <PanelTopClose class="size-4" />
+          {/if}
+        </Button>
+      {/if}
       <Button
         variant="ghost"
         size="icon"
-        class="text-white hover:bg-white/10 hover:text-white"
-        aria-label={theaterMode ? 'Close theater mode' : 'Open theater mode'}
-        aria-pressed={theaterMode}
-        onclick={() => void onToggleTheater()}
-      >
-        {#if theaterMode}
-          <PanelTopOpen class="size-4" />
-        {:else}
-          <PanelTopClose class="size-4" />
-        {/if}
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon"
-        class="text-white hover:bg-white/10 hover:text-white"
+        class="text-white hover:bg-white/10 hover:text-white {onToggleTheater ? '' : 'size-11 bg-white/20'}"
         aria-label={fullscreenMode ? 'Exit full screen' : 'Full screen'}
         aria-pressed={fullscreenMode}
         onclick={() => void onToggleFullscreen()}

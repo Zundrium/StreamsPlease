@@ -10,6 +10,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.Surface
 import android.view.TextureView
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
@@ -36,6 +37,10 @@ internal class VideoPlayer(
     private var pending: Invoke? = null
     private var viewport: JSObject? = null
     private var playing = false
+    // Margins are ratios, so a rotation can change the size without a new viewport message.
+    private val resized = View.OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+        if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) main.post { layout() }
+    }
     private val audio = activity.getSystemService(AudioManager::class.java)
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
@@ -128,6 +133,7 @@ internal class VideoPlayer(
         view.isOpaque = true
         view.surfaceTextureListener = this
         root.addView(view, 0, FrameLayout.LayoutParams(-1, -1))
+        webView.addOnLayoutChangeListener(resized)
         layout()
         main.postDelayed({
             if (pending === invoke) dispose()
@@ -218,6 +224,7 @@ internal class VideoPlayer(
         observer?.let { mpv?.removeObserver(it) }
         observer = null
         mpv?.destroy()
+        webView.removeOnLayoutChangeListener(resized)
         texture?.surfaceTextureListener = null
         texture?.let { (it.parent as? ViewGroup)?.removeView(it) }
         texture = null

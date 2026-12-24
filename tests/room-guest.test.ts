@@ -187,3 +187,15 @@ test('rosters are kept for the UI and a disposed guest stays silent', async () =
   assert.equal(room.transport.sent.length, sent);
   assert.deepEqual(room.player.calls, []);
 });
+
+test('a guest asks the host to pause without spamming the room', async () => {
+  const room = setup();
+  room.guest.pause();
+  assert.equal(room.transport.of('playback').length, 0);
+  await follow(room);
+  for (let press = 0; press < 5; press += 1) room.guest.pause();
+  assert.deepEqual(room.transport.of('playback'), [{ type: 'playback', playing: false }]);
+  await room.time.advance(300);
+  room.guest.play();
+  assert.deepEqual(room.transport.last('playback'), { type: 'playback', playing: true });
+});

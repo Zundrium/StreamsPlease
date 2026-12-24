@@ -3,6 +3,7 @@ import {
   CLOCK_BURST_INTERVAL_MS,
   CLOCK_BURST_SAMPLES,
   CLOCK_SAMPLE_INTERVAL_MS,
+  PLAYBACK_REQUEST_INTERVAL_MS,
   STATUS_HEARTBEAT_MS,
   STATUS_PROGRESS_INTERVAL_MS,
   TICK_MS
@@ -44,6 +45,7 @@ export class GuestController {
   private attached = true;
   private reported: GuestStatus | null = null;
   private reportedAt = Number.NEGATIVE_INFINITY;
+  private requestedAt = Number.NEGATIVE_INFINITY;
   private nextPingId = 0;
   private burstLeft = CLOCK_BURST_SAMPLES;
   private cancelPing: (() => void) | null = null;
@@ -73,6 +75,14 @@ export class GuestController {
 
   get link(): RoomLinkStatus {
     return this.linkStatus;
+  }
+
+  play(): void {
+    this.requestPlayback(true);
+  }
+
+  pause(): void {
+    this.requestPlayback(false);
   }
 
   localChanged(local: LocalPlayback): void {
@@ -121,6 +131,14 @@ export class GuestController {
     this.cancelTick?.();
     this.cancelPing = null;
     this.cancelTick = null;
+  }
+
+  // A held key must not exceed the host's message limit, which drops the guest.
+  private requestPlayback(playing: boolean): void {
+    const now = this.options.now();
+    if (!this.state?.media || now - this.requestedAt < PLAYBACK_REQUEST_INTERVAL_MS) return;
+    this.requestedAt = now;
+    this.options.transport.send({ type: 'playback', playing });
   }
 
   private refresh(): void {

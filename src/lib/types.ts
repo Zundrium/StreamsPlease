@@ -414,11 +414,18 @@ export interface NyaaRelease {
   remake: boolean;
 }
 
+export interface TorrentSource {
+  magnet: string;
+  quality: string;
+  releaseTitle?: string;
+  seeders?: number;
+}
+
 export interface SubsPleaseDownload {
   res: string;
   torrent: string;
   magnet: string;
-  alternateMagnets?: string[];
+  alternates?: TorrentSource[];
   xdcc?: string;
   releaseTitle?: string;
   seeders?: number;
@@ -531,15 +538,13 @@ export interface LibraryBackupEntry {
   updatedAt: string;
 }
 
-export interface EpisodePlaybackRequest {
+export interface EpisodePlaybackRequest extends TorrentSource {
   anilistId?: number;
   slug: string;
   title: string;
   imageUrl: string;
   episode: string;
-  magnet: string;
-  alternateMagnets?: string[];
-  quality: string;
+  alternates?: TorrentSource[];
   day?: DayName;
   airingTime?: string;
 }

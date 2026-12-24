@@ -5,17 +5,15 @@
     BookmarkPlus,
     CheckCircle2,
     CircleHelp,
-    Clock3,
-    ExternalLink,
     Film,
     Heart,
     Milestone,
     Meh,
     Play,
     Search,
-    Star,
     ThumbsDown,
     Tv2,
+    Users,
     X
   } from '@lucide/svelte';
   import { Alert, AlertDescription, AlertTitle } from '$lib/components/ui/alert';
@@ -32,10 +30,11 @@
     SelectItem,
     SelectTrigger
   } from '$lib/components/ui/select';
+  import { detailAction } from '$lib/components/catalog/detail-action';
+  import { getTogether } from '$lib/social/context';
   import { Separator } from '$lib/components/ui/separator';
   import { Spinner } from '$lib/components/ui/spinner';
   import { Switch } from '$lib/components/ui/switch';
-  import WatchingBadge from '$lib/components/social/WatchingBadge.svelte';
   import RevealImage from '$lib/components/shared/RevealImage.svelte';
   import ContextToolbar from '$lib/components/shared/ContextToolbar.svelte';
   import SectionHeader from '$lib/components/shared/SectionHeader.svelte';
@@ -78,6 +77,12 @@
   import { localTimezone } from '$lib/time';
 
   const TEXT_REVEAL_DURATION_MS = 360;
+  const tastes = [
+    { value: 'unknown', label: 'Unknown', icon: CircleHelp, color: '' },
+    { value: 'love', label: 'Love', icon: Heart, color: 'text-chart-5' },
+    { value: 'maybe', label: 'OK', icon: Meh, color: 'text-chart-3' },
+    { value: 'pass', label: 'Not for me', icon: ThumbsDown, color: 'text-(--text)/60' }
+  ];
 
   let {
     show,
@@ -138,6 +143,7 @@
 
   const timezone = localTimezone();
   const ratings = getRatings();
+  const together = getTogether();
   const navigation = createSeriesNavigation((ids) => loadSeriesLinks(ids));
   let page: HTMLElement;
   const calendarDayFormatter = new Intl.DateTimeFormat('en-US', {
@@ -246,9 +252,20 @@
     return seriesStart(details, show)?.current;
   });
   const premiere = $derived(timeline?.status === 'NOT_YET_RELEASED' ? seriesDate(timeline) : undefined);
+  const taste = $derived(tastes.find((option) => option.value === discoveryVerdict) ?? tastes[0]);
+  const canSave = $derived(Boolean(sources.length || libraryEntry || details?.subsplease_id || details?.metadata_id));
+  const completed = $derived(Boolean(libraryEntry && librarySection(libraryEntry) === 'completed'));
+  const facts = $derived(!details ? [] : [
+    details.year,
+    details.format && metadataLabel(details.format),
+    details.status && metadataLabel(details.status),
+    details.episode_count && `${details.episode_count} episodes`,
+    details.duration && `${details.duration} min`,
+    details.average_score && `★ ${details.average_score}%`,
+    ...sources
+  ].filter(Boolean));
   const canMarkCurrent = $derived.by(() => {
-    if (!detailsReady || !details || !selectedId) return false;
-    if (libraryEntry && librarySection(libraryEntry) === 'completed') return false;
+    if (!detailsReady || !details || !selectedId || completed) return false;
     const rating = ratings.index.find({ anilistId: selectedId, malId: details.mal_id, slug: details.slug });
     if (!libraryEntry && rating?.listStatus === 'Completed') return false;
     return canMarkSeriesWatched(details.status ?? libraryEntry?.status,
@@ -534,25 +551,18 @@
           <h1 class:text-reveal={Boolean(details)} class="max-w-4xl text-4xl font-semibold leading-[0.98] tracking-[-0.06em] wrap-anywhere sm:text-5xl lg:text-7xl">
             {decodeEntities(details.title)}
           </h1>
-          <div class:text-reveal={Boolean(details)} class="mt-5 flex flex-wrap gap-2" aria-label="Show tags and details">
-            <WatchingBadge {series} />
-            {#each details?.genres?.slice(0, 4) ?? [] as genre (genre)}
-              <Badge class="bg-blue-500/22 text-blue-100 backdrop-blur">{genre}</Badge>
-            {/each}
-            {#if libraryEntry}
-              <Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur"><BookMarked class="size-3" /> In your library</Badge>
+          <div class="text-reveal mt-4 space-y-3">
+            <p class="text-sm leading-6 text-(--text)/75">{facts.join(' · ')}</p>
+            {#if details.genres?.length}
+              <div class="flex flex-wrap gap-2" aria-label="Genres">
+                {#each details.genres.slice(0, 4) as genre (genre)}
+                  <Badge class="bg-blue-500/22 text-blue-100 backdrop-blur">{genre}</Badge>
+                {/each}
+              </div>
             {/if}
-            {#each sources as source}
-              <Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur"><Tv2 class="size-3" /> {source}</Badge>
-            {/each}
-            {#if details?.year}<Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur">{details.year}</Badge>{/if}
-            {#if details?.format}<Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur">{metadataLabel(details.format)}</Badge>{/if}
-            {#if details?.status}<Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur">{metadataLabel(details.status)}</Badge>{/if}
-            {#if details?.episode_count}<Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur">{details.episode_count} episodes</Badge>{/if}
-            {#if details?.duration}<Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur"><Clock3 class="size-3" /> {details.duration} min</Badge>{/if}
-            {#if details?.average_score}<Badge class="bg-(--bg-elevated)/75 text-(--text)/70 backdrop-blur"><Star class="size-3" fill="currentColor" /> {details.average_score}%</Badge>{/if}
+            {#if airingAt}<AiringBar {airingAt} />{/if}
           </div>
-          <div class="mt-5 flex flex-wrap gap-2 sm:mt-7 max-sm:[&_button]:flex-auto max-sm:[&_button]:px-3 max-sm:[&_button]:text-sm">
+          <div class="mt-6 grid max-w-2xl gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
             {#if nextEpisodeRelease && nextEpisodeDownload}
               <Button
                 size="lg"
@@ -570,76 +580,44 @@
                   {continuingSeries ? 'Continue' : 'Play'} episode {nextEpisodeRelease.episode}
                 {/if}
               </Button>
+            {:else}
+              <Button size="lg" class="gap-2" disabled><Play class="size-4" fill="currentColor" /> No episodes to play</Button>
             {/if}
-            <Button
-              variant={nextEpisodeRelease && nextEpisodeDownload ? 'ghost' : 'default'}
-              size="lg"
-              class="gap-2 {nextEpisodeRelease && nextEpisodeDownload ? 'bg-(--bg-elevated)/72 backdrop-blur' : ''}"
-              disabled={detailsLoading}
-              onclick={() => void openTrailer()}
-            >
-              {#if detailsLoading}<Spinner class="size-4 border-(--bg)/20 border-t-(--bg)" />{:else}<Film class="size-4" />{/if}
-              Watch trailer <ExternalLink class="size-3.5 opacity-55" />
+            <Button variant="ghost" size="lg" class="gap-2 bg-(--bg-elevated)/72 backdrop-blur" onclick={() => void openTrailer()}>
+              <Film class="size-4" /> Watch trailer
             </Button>
           </div>
-          <div class="mt-2 flex flex-wrap gap-2 max-sm:[&_button]:flex-auto max-sm:[&_button]:px-3 max-sm:[&_button]:text-sm">
+          <div class="mt-2 grid max-w-2xl grid-cols-3 gap-1 rounded-3xl bg-(--bg-elevated)/72 p-1.5 backdrop-blur sm:grid-cols-6" role="group" aria-label="Series options">
+            <Button variant="ghost" class="{detailAction} {libraryEntry ? 'text-chart-1 hover:text-chart-1' : ''}" disabled={!canSave}
+              aria-label={libraryEntry ? 'Remove from library' : 'Add to library'} title={libraryEntry ? 'Remove from library' : 'Add to library'}
+              onclick={() => details && onToggleLibrary(details, show, day)}>
+              {#if libraryEntry}<BookMarked /> In library{:else}<BookmarkPlus /> Add to library{/if}
+            </Button>
+            <Button variant="ghost" class="{detailAction} {completed ? 'text-emerald-400' : ''}" disabled={!canMarkCurrent} onclick={() => markWatched()}>
+              <CheckCircle2 /> {completed ? 'Watched' : 'Mark watched'}
+            </Button>
             <PersonalScoreButton
               series={{ ...series, malId: details.mal_id ?? undefined, episodes: details.episode_count }}
               entry={libraryEntry}
               detail
             />
-            {#if timeline}
-              <Button variant="ghost" size="lg" class="gap-2 bg-(--bg-elevated)/72 backdrop-blur focus-visible:outline-2 focus-visible:outline-chart-1"
-                aria-haspopup="dialog" onclick={openTimeline}>
-                <Milestone class="size-4" /> Timeline
-              </Button>
-            {/if}
-            {#if airingAt}<AiringBar {airingAt} />{/if}
-            {#if canMarkCurrent}
-              <Button variant="ghost" size="lg" class="gap-2 bg-(--bg-elevated)/72 backdrop-blur focus-visible:outline-2 focus-visible:outline-chart-1"
-                onclick={() => markWatched()}>
-                <CheckCircle2 class="size-4" /> Mark as watched
-              </Button>
-            {/if}
-            {#if sources.length || libraryEntry || details.subsplease_id || details.metadata_id}
-            <Select
-              type="single"
-              value={discoveryVerdict ?? 'unknown'}
-              onValueChange={setDiscoveryVerdict}
-            >
-              <SelectTrigger
-                class="h-11 min-w-28 rounded-3xl bg-(--bg-elevated)/72 backdrop-blur sm:min-w-36"
-                disabled={!details}
-                aria-label="Taste status"
-                title={`Taste: ${discoveryVerdict === 'love' ? 'Love' : discoveryVerdict === 'maybe' ? 'OK' : discoveryVerdict === 'pass' ? 'Not for me' : 'Unknown'}`}
-              >
-                {#if discoveryVerdict === 'love'}
-                  <Heart class="size-4 text-chart-5" fill="currentColor" /> <span>Love</span>
-                {:else if discoveryVerdict === 'maybe'}
-                  <Meh class="size-4 text-chart-3" /> <span>OK</span>
-                {:else if discoveryVerdict === 'pass'}
-                  <ThumbsDown class="size-4 text-(--text)/60" /> <span>Not for me</span>
-                {:else}
-                  <CircleHelp class="size-4 text-(--text)/45" /> <span>Unknown</span>
-                {/if}
+            <Select type="single" value={taste.value} onValueChange={setDiscoveryVerdict}>
+              <SelectTrigger class="{detailAction} [&>svg:nth-of-type(2)]:hidden" disabled={!canSave} aria-label={`Taste: ${taste.label}`}>
+                <taste.icon class={taste.color} fill={taste.value === 'love' ? 'currentColor' : 'none'} />
+                {taste.value === 'unknown' ? 'Your taste' : taste.label}
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="unknown"><span class="flex items-center gap-2"><CircleHelp class="size-4 text-(--text)/45" /> Unknown</span></SelectItem>
-                <SelectItem value="love"><span class="flex items-center gap-2"><Heart class="size-4 text-chart-5" fill="currentColor" /> Love</span></SelectItem>
-                <SelectItem value="maybe"><span class="flex items-center gap-2"><Meh class="size-4 text-chart-3" /> OK</span></SelectItem>
-                <SelectItem value="pass"><span class="flex items-center gap-2"><ThumbsDown class="size-4 text-(--text)/60" /> Not for me</span></SelectItem>
+                {#each tastes as option (option.value)}
+                  <SelectItem value={option.value}><span class="flex items-center gap-2"><option.icon class="size-4 {option.color}" fill={option.value === 'love' ? 'currentColor' : 'none'} /> {option.label}</span></SelectItem>
+                {/each}
               </SelectContent>
             </Select>
-            <Button
-              variant="ghost"
-              size="lg"
-              class="gap-2 bg-(--bg-elevated)/72 backdrop-blur"
-              disabled={!details}
-              onclick={() => details && onToggleLibrary(details, show, day)}
-            >
-              {#if libraryEntry}<BookMarked class="size-4" /> Remove from library{:else}<BookmarkPlus class="size-4" /> Add to library{/if}
+            <Button variant="ghost" class={detailAction} disabled={!timeline} aria-haspopup="dialog" onclick={openTimeline}>
+              <Milestone /> Timeline
             </Button>
-            {/if}
+            <Button variant="ghost" class={detailAction} aria-haspopup="dialog" onclick={() => together.openPicker(series)}>
+              <Users /> Watch together
+            </Button>
           </div>
           {#if trailerError}<p class="text-reveal mt-3 text-sm text-red-500">{trailerError}</p>{/if}
           {#if !timelineOpen && watchError}<p class="mt-3 text-sm text-red-400" role="alert">{watchError}</p>{/if}

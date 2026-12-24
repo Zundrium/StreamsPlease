@@ -6,7 +6,8 @@ import type {
   SubsPleaseDownload,
   SubsPleaseRelease,
   SubsPleaseScheduleResponse,
-  SubsPleaseScheduleShow
+  SubsPleaseScheduleShow,
+  TorrentSource
 } from '$lib/types';
 
 export interface TrailerSource {
@@ -43,16 +44,27 @@ export function trailerLinks(trailer: TrailerSource | null | undefined, origin =
   return { watchUrl: '', embedUrl: '' };
 }
 
+function downloadSources({ magnet, res, releaseTitle, seeders, alternates = [] }: SubsPleaseDownload): TorrentSource[] {
+  return [{
+    magnet, quality: res,
+    ...(releaseTitle ? { releaseTitle } : {}),
+    ...(seeders === undefined ? {} : { seeders })
+  }, ...alternates];
+}
+
+// Alternates start with the same resolution and then step down.
 export function playbackSource(
   release: SubsPleaseRelease,
   download: SubsPleaseDownload,
   currentMagnet?: string
-): Pick<EpisodePlaybackRequest, 'magnet' | 'quality' | 'alternateMagnets'> {
-  const { magnet, res: quality } = download;
-  if (release.provider !== 'nyaa' || !download.alternateMagnets?.length) return { magnet, quality };
-  const sources = [magnet, ...download.alternateMagnets];
-  const index = currentMagnet ? Math.max(0, sources.indexOf(currentMagnet)) : 0;
-  return { magnet: sources[index], quality, alternateMagnets: sources.slice(index + 1) };
+): TorrentSource & Pick<EpisodePlaybackRequest, 'alternates'> {
+  const lower = release.downloads
+    .filter(({ magnet, res }) => magnet && Number(res) > 0 && Number(res) < Number(download.res))
+    .sort((left, right) => Number(right.res) - Number(left.res));
+  const sources = [download, ...lower].flatMap(downloadSources);
+  const index = Math.max(0, sources.findIndex(({ magnet }) => magnet === currentMagnet));
+  const alternates = sources.slice(index + 1);
+  return { ...sources[index], ...(alternates.length ? { alternates } : {}) };
 }
 
 export function preferredDownload(

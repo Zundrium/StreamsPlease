@@ -7,6 +7,7 @@ export const READY_BUFFER_SECONDS = 10;
 export const READY_SETTLE_MS = 300;
 export const STATUS_HEARTBEAT_MS = 2_000;
 export const STATUS_PROGRESS_INTERVAL_MS = 500;
+export const PLAYBACK_REQUEST_INTERVAL_MS = 300;
 export const STATE_HEARTBEAT_PLAYING_MS = 2_000;
 export const STATE_HEARTBEAT_PAUSED_MS = 5_000;
 export const STATE_BROADCAST_INTERVAL_MS = 100;
@@ -49,6 +50,7 @@ export type RoomState = {
   mediaSeq: number;
   media: RoomMedia | null;
   playing: boolean;
+  wantsPlay: boolean;
   position: number;
   hostTime: number;
   speed: number;
@@ -81,6 +83,7 @@ export type RoomEvent =
   | { type: 'peerLeft'; id: number; reason: PeerLeftReason }
   | { type: 'peerStatus'; id: number; status: GuestStatus }
   | { type: 'peerPing'; id: number; pingId: number; sentAt: number }
+  | { type: 'peerPlayback'; id: number; playing: boolean }
   | { type: 'inviteChanged'; invite: string }
   | { type: 'state'; state: RoomState }
   | { type: 'roster'; participants: Participant[] }
@@ -94,7 +97,8 @@ export type RoomOutbound =
   | { type: 'roster'; participants: Participant[] }
   | { type: 'pong'; id: number; pingId: number; sentAt: number; hostTime: number }
   | { type: 'status'; status: GuestStatus }
-  | { type: 'ping'; pingId: number; sentAt: number };
+  | { type: 'ping'; pingId: number; sentAt: number }
+  | { type: 'playback'; playing: boolean };
 
 export interface RoomTransport {
   send(message: RoomOutbound): void;
@@ -115,6 +119,7 @@ export const INITIAL_ROOM_STATE: RoomState = {
   mediaSeq: 0,
   media: null,
   playing: false,
+  wantsPlay: false,
   position: 0,
   hostTime: 0,
   speed: 1
@@ -227,11 +232,11 @@ export function roomMediaFrom(source: RoomMedia): RoomMedia | null {
 export function parseRoomState(value: unknown): RoomState | null {
   if (
     !isRecord(value) ||
-    !hasExactKeys(value, ['seq', 'epoch', 'mediaSeq', 'media', 'playing', 'position', 'hostTime', 'speed'])
+    !hasExactKeys(value, ['seq', 'epoch', 'mediaSeq', 'media', 'playing', 'wantsPlay', 'position', 'hostTime', 'speed'])
   ) {
     return null;
   }
-  const { seq, epoch, mediaSeq, playing, position, hostTime, speed } = value;
+  const { seq, epoch, mediaSeq, playing, wantsPlay, position, hostTime, speed } = value;
   const media = value.media === null ? null : parseRoomMedia(value.media);
   if (
     !isCount(seq) ||
@@ -239,6 +244,7 @@ export function parseRoomState(value: unknown): RoomState | null {
     !isCount(mediaSeq) ||
     (value.media !== null && !media) ||
     typeof playing !== 'boolean' ||
+    typeof wantsPlay !== 'boolean' ||
     !isInRange(position, 0, MAX_POSITION_SECONDS) ||
     !isClockTime(hostTime) ||
     !isPlaybackSpeed(speed) ||
@@ -246,7 +252,7 @@ export function parseRoomState(value: unknown): RoomState | null {
   ) {
     return null;
   }
-  return { seq, epoch, mediaSeq, media, playing, position, hostTime, speed };
+  return { seq, epoch, mediaSeq, media, playing, wantsPlay, position, hostTime, speed };
 }
 
 export function parseGuestStatus(value: unknown): GuestStatus | null {
@@ -325,6 +331,12 @@ export function parseRoomEvent(value: unknown): RoomEvent | null {
       const { id, pingId, sentAt } = value;
       return exact('id', 'pingId', 'sentAt') && isCount(id) && id > 0 && isCount(pingId) && isClockTime(sentAt)
         ? { type: 'peerPing', id, pingId, sentAt }
+        : null;
+    }
+    case 'peerPlayback': {
+      const { id, playing } = value;
+      return exact('id', 'playing') && isCount(id) && id > 0 && typeof playing === 'boolean'
+        ? { type: 'peerPlayback', id, playing }
         : null;
     }
     case 'inviteChanged': {

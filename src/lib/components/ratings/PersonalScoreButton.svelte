@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Star, UserRound } from '@lucide/svelte';
+  import { Star } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
+  import { detailAction } from '$lib/components/catalog/detail-action';
   import { ratingSeries, type RatingSeries } from '$lib/ratings/model';
   import { getRatings } from '$lib/ratings/store.svelte';
   import type { LibraryEntry } from '$lib/types';
@@ -26,9 +27,9 @@
 
 <Button
   variant="ghost"
-  size={detail ? 'lg' : 'sm'}
+  size="sm"
   class="relative z-10 tabular-nums focus-visible:outline-2 focus-visible:outline-chart-1 {detail
-    ? 'gap-2 bg-(--bg-elevated)/72 backdrop-blur max-sm:px-3 max-sm:text-sm'
+    ? detailAction
     : 'h-[clamp(1.625rem,14cqw,2.25rem)] min-h-7 w-full gap-[3cqw] rounded-full bg-(--text)/8 px-[5cqw] text-[clamp(0.6875rem,5.8cqw,0.875rem)] hover:bg-(--text)/14 max-sm:h-10 pointer-coarse:h-10'}"
   aria-label={label}
   title={score ? `Your rating · ${score}/10` : 'Give this series a rating'}
@@ -36,10 +37,11 @@
   onclick={() => ratings.open(target, !score && target.listStatus === 'Completed')}
 >
   {#if detail}
-    <UserRound class="size-[1em]" /> Your rating
+    <Star class={score ? 'fill-amber-300 text-amber-300' : ''} />
+    {score ? `Your rating ${score}/10` : 'Rate'}
   {:else}
     <Star class="size-[1.1em] {score ? 'fill-amber-300 text-amber-300' : 'text-(--text)/60'}" />
     <span class="mr-auto text-(--text)/75 @max-[8rem]:sr-only">Your rating</span>
+    <span><strong class={score ? 'text-(--text)' : ''}>{score ?? '?'}</strong><span class="text-(--text)/55">/10</span></span>
   {/if}
-  <span><strong class={score ? 'text-(--text)' : ''}>{score ?? '?'}</strong><span class="text-(--text)/55">/10</span></span>
 </Button>

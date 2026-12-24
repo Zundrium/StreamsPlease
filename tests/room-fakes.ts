@@ -23,6 +23,7 @@ export function roomState(patch: Partial<RoomState> = {}): RoomState {
     mediaSeq: 1,
     media: media(),
     playing: false,
+    wantsPlay: patch.playing ?? false,
     position: 0,
     hostTime: 0,
     speed: 1,

@@ -134,20 +134,19 @@
           <Film class="size-8 text-(--text)/22" />
         </span>
       </div>
-      {#if verdict || airing || subsplease}
-        <div class="pointer-events-none absolute bottom-2 left-2 right-12 flex flex-col items-start gap-1 @min-[12rem]:bottom-3 @min-[12rem]:left-3 @min-[12rem]:right-14 @min-[12rem]:gap-1.5">
-          <TasteIndicator {verdict} class="@max-[12rem]:size-7" />
-          {#if airing}
-            <Badge class="{badgeStyle} justify-center text-balance">
-              <span class="size-1.5 shrink-0 rounded-full {airing === 'Airing' ? 'bg-emerald-400' : 'bg-amber-300'}" aria-hidden="true"></span>
-              {airing}
-            </Badge>
-          {/if}
-          {#if subsplease}
-            <Badge class={badgeStyle}>SubsPlease</Badge>
-          {/if}
-        </div>
-      {/if}
+      <div class="pointer-events-none absolute bottom-2 left-2 right-12 flex flex-col items-start gap-1 @min-[12rem]:bottom-3 @min-[12rem]:left-3 @min-[12rem]:right-14 @min-[12rem]:gap-1.5">
+        <TasteIndicator {verdict} class="@max-[12rem]:size-7" />
+        {#if airing}
+          <Badge class="{badgeStyle} justify-center text-balance">
+            <span class="size-1.5 shrink-0 rounded-full {airing === 'Airing' ? 'bg-emerald-400' : 'bg-amber-300'}" aria-hidden="true"></span>
+            {airing}
+          </Badge>
+        {/if}
+        {#if subsplease}
+          <Badge class={badgeStyle}>SubsPlease</Badge>
+        {/if}
+        <WatchingBadge {series} class="{badgeStyle} pointer-events-auto rounded-2xl hover:bg-black" />
+      </div>
       {#if rank}
         <PosterRankBadge {rank} finish={podium[rank - 1] ?? 'platinum'} />
       {/if}
@@ -165,7 +164,6 @@
             {/if}
           </div>
         {/if}
-        <WatchingBadge {series} />
         {#if footer}
           {@render footer()}
         {/if}

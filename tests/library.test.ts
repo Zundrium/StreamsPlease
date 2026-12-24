@@ -287,24 +287,25 @@ test('finished titles lose their countdown even when a weekly time survives a pr
   assert.equal(saved.nextAiringAt, next.airingAt);
   const refreshed = syncLibraryShow([saved], show, schedule);
   assert.equal(refreshed[0].nextAiringAt, next.airingAt);
-  assert.equal(librarySection(refreshed[0]), 'watching');
+  assert.equal(librarySection(refreshed[0]), 'backlog');
   assert.equal(libraryAiringBadge(refreshed[0]), 'Airing');
 
   const [finished] = syncLibraryShow(refreshed, { ...show, status: 'FINISHED', next_airing_episode: next }, schedule);
   assert.equal(finished.nextAiringAt, undefined);
   assert.equal(finished.airingTime, '12:00');
-  assert.equal(librarySection(finished), 'watching');
+  assert.equal(librarySection(finished), 'backlog');
   assert.equal(librarySection({ ...finished, watchedEpisodes: finished.availableEpisodes }), 'completed');
   assert.equal(librarySection({ ...finished, watchedEpisodes: finished.availableEpisodes, episodeCount: 12 }), 'watching');
-  assert.equal(librarySection({ ...finished, status: 'CANCELLED' }), 'watching');
-  assert.equal(librarySection({ ...saved, episodeCount: 3 }), 'watching');
+  assert.equal(librarySection({ ...finished, status: 'CANCELLED' }), 'backlog');
+  assert.equal(librarySection({ ...saved, episodeCount: 3, watchedEpisodes: ['01'] }), 'watching');
 });
 
-test('librarySection groups ongoing and unfinished series together in Watching', () => {
+test('librarySection keeps series in the backlog until the first episode is watched', () => {
   const watched = ['01', '02', '03'];
-  assert.equal(librarySection(entry({ episodeCount: 12 })), 'watching');
+  assert.equal(librarySection(entry({ episodeCount: 12 })), 'backlog');
+  assert.equal(librarySection(entry({ episodeCount: 12, watchedEpisodes: ['01'] })), 'watching');
   assert.equal(librarySection(entry({ watchedEpisodes: watched })), 'watching');
-  assert.equal(librarySection(entry({ episodeCount: 3 })), 'watching');
+  assert.equal(librarySection(entry({ episodeCount: 3 })), 'backlog');
   assert.equal(librarySection(entry({ episodeCount: 3, watchedEpisodes: ['01'] })), 'watching');
   assert.equal(librarySection(entry({ episodeCount: 3, watchedEpisodes: watched })), 'completed');
   assert.equal(librarySection(entry({ following: false, discoveryVerdict: 'maybe' })), 'backlog');
@@ -319,16 +320,16 @@ test('librarySection groups ongoing and unfinished series together in Watching',
 
 test('recent finales keep their position among airing series until watched or seven days pass', () => {
   const end = Date.parse(T1) / 1000;
-  const old = entry({ status: 'FINISHED', finishedAt: Date.parse(T0) / 1000 });
-  const airing = entry({ status: 'RELEASING', anilistId: 2, slug: 'ongoing' });
+  const old = entry({ status: 'FINISHED', finishedAt: Date.parse(T0) / 1000, watchedEpisodes: ['01'] });
+  const airing = entry({ status: 'RELEASING', anilistId: 2, slug: 'ongoing', watchedEpisodes: ['01'] });
   const finale = entry({ status: 'FINISHED', finishedAt: end, anilistId: 3, slug: 'finale',
     episodeCount: 3, watchedEpisodes: ['01', '02'] });
   const upcoming = entry({ status: 'NOT_YET_RELEASED', availableEpisodes: [] });
   const entries = [old, finale, upcoming, airing, entry({ following: false, discoveryVerdict: 'maybe' })];
-  assert.deepEqual(watchingShows(entries, end * 1000 + 1), [finale, airing, old, upcoming]);
-  assert.deepEqual(watchingShows(entries, end * 1000 + 604_800_000), [airing, old, finale, upcoming]);
+  assert.deepEqual(watchingShows(entries, end * 1000 + 1), [finale, airing, old]);
+  assert.deepEqual(watchingShows(entries, end * 1000 + 604_800_000), [airing, old, finale]);
   const completed = setEpisodeWatched(entries, finale, '03', true, T1);
-  assert.deepEqual(watchingShows(completed, end * 1000 + 10), [airing, old, upcoming]);
+  assert.deepEqual(watchingShows(completed, end * 1000 + 10), [airing, old]);
   assert.equal(librarySection(completed[1]), 'completed');
   assert.equal(librarySection({ ...finale, availableEpisodes: ['01', '02'] }), 'watching');
   assert.equal(entries[0], old);
@@ -336,9 +337,9 @@ test('recent finales keep their position among airing series until watched or se
 
 test('a current weekly schedule identifies older entries without overriding finished or paused shows', () => {
   const now = Date.parse(T1);
-  const legacy = entry({ day: 'Friday', airingTime: '15:30' });
+  const legacy = entry({ day: 'Friday', airingTime: '15:30', watchedEpisodes: ['01'] });
   const scheduled = new Set([legacy.slug]);
-  const old = entry({ slug: 'old', status: 'FINISHED' });
+  const old = entry({ slug: 'old', status: 'FINISHED', watchedEpisodes: ['01'] });
   assert.equal(libraryAiringBadge(legacy, now), undefined);
   assert.equal(libraryAiringBadge(legacy, now, scheduled), 'Airing');
   assert.deepEqual(watchingShows([old, legacy], now, scheduled), [legacy, old]);

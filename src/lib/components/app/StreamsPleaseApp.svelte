@@ -94,6 +94,8 @@
     formatBytes,
     normalizeTracks,
     readableTitle,
+    releaseName,
+    releasePage,
     torrentPieceRanges
   } from '$lib/torrent/media';
   import { TorrentSession } from '$lib/torrent/session';
@@ -132,6 +134,7 @@
     RuntimeInfo,
     SubtitleLanguage,
     TrailerPlaybackRequest,
+    TorrentSource,
     TorrentStats,
     TorrentProviderPreference
   } from '$lib/types';
@@ -458,7 +461,7 @@
     roomDrivesPlayback && room.roomState ? room.roomState.speed : playback.speed
   );
   let roomWaitingLabel = $derived(
-    phase === 'ready' && !room.roomState?.playing && (room.role === 'guest' || room.wantsPlay)
+    phase === 'ready' && !room.roomState?.playing && room.wantsPlay
       ? room.waitingLabel
       : ''
   );
@@ -636,6 +639,10 @@
     const view = activeView;
     const trailer = trailerPlayback;
     if (view !== 'player' && current && !trailer) void pausePlayback();
+  });
+
+  $effect(() => {
+    if (isAndroid() && fullscreenMode && activeView !== 'player') untrack(() => void toggleFullscreen(false));
   });
 
   $effect(() => {
@@ -1376,9 +1383,9 @@
 
   function tryAnotherRelease() {
     const request = retryEpisode;
-    if (!request?.alternateMagnets?.length) return;
-    const [magnet, ...alternateMagnets] = request.alternateMagnets;
-    void requestEpisode({ ...request, magnet, alternateMagnets });
+    if (!request?.alternates?.length) return;
+    const [next, ...alternates] = request.alternates;
+    void requestEpisode({ ...request, releaseTitle: undefined, seeders: undefined, ...next, alternates });
   }
 
   function dismissNextEpisode(): void {
@@ -1398,7 +1405,6 @@
 
   function returnToShowDetails() {
     if (!playingEpisode) return;
-    if (isAndroid() && fullscreenMode) void toggleFullscreen(false);
     const useCatalogId = !archiveEnabled || episodeOriginView === 'subsplease';
     requestedShowSlug = playingLibraryEntry?.slug ?? (useCatalogId && playingEpisode.anilistId
       ? catalogPage(playingEpisode.anilistId) : playingEpisode.slug);
@@ -1426,8 +1432,8 @@
   }
 
   async function togglePlayback() {
-    if (!current || followsRoom) return;
-    if (!hostsRoom) await applyPaused(!playback.paused);
+    if (!current) return;
+    if (!roomDrivesPlayback) await applyPaused(!playback.paused);
     else if (room.wantsPlay) room.pause();
     else room.play();
   }
@@ -1650,6 +1656,11 @@
     void updateController.check();
   }
 
+  async function checkForAppUpdate(): Promise<boolean> {
+    if (updateStatus?.phase !== 'downloading') await updateController.check();
+    return updateStatus !== null;
+  }
+
   function acceptAppUpdate() {
     if (!isTauri()) return;
     void updateController.accept();
@@ -1657,16 +1668,45 @@
 
 </script>
 
+{#snippet releaseLink(source: TorrentSource)}
+  {@const page = releasePage(source)}
+  {#if page}
+    <a class="underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-chart-1" href={page} target="_blank" rel="noopener noreferrer">{releaseName(source)}</a>
+  {:else}
+    {releaseName(source)}
+  {/if}
+  {#if source.seeders !== undefined}<span class="whitespace-nowrap opacity-60">· {source.seeders} {source.seeders === 1 ? 'seeder' : 'seeders'}</span>{/if}
+{/snippet}
+
 {#snippet retryActions(waiting: boolean)}
-  <div class="pointer-events-auto col-start-2 mt-3 flex flex-wrap gap-2" class:justify-center={waiting}>
-    <Button variant="ghost" size="sm" onclick={() => void retryPlayback()}>{waiting ? 'Retry connection' : 'Try again'}</Button>
-    {#if retryEpisode?.alternateMagnets?.length}
-      <Button size="sm" onclick={tryAnotherRelease}>Try another release</Button>
+  {@const next = retryEpisode?.alternates?.[0]}
+  <div class="pointer-events-auto col-start-2 mt-4 flex max-w-md flex-col gap-3 text-sm" class:items-center={waiting}>
+    {#if retryEpisode && releaseName(retryEpisode)}
+      <p class="wrap-anywhere">
+        <span class="block text-xs opacity-60">This torrent isn’t working</span>
+        {@render releaseLink(retryEpisode)}
+      </p>
+      {#if next}
+        <p class="wrap-anywhere">
+          <span class="block text-xs opacity-60">Try the next one?</span>
+          {@render releaseLink(next)}
+        </p>
+      {:else}
+        <p class="text-xs opacity-60">There are no other releases to try for this episode.</p>
+      {/if}
     {/if}
+    <div class="flex flex-wrap gap-2" class:justify-center={waiting}>
+      <Button variant="ghost" size="sm" onclick={() => void retryPlayback()}>{waiting ? 'Retry connection' : 'Try again'}</Button>
+      {#if next}
+        <Button size="sm" onclick={tryAnotherRelease}>
+          Try next release{next.quality && next.quality !== retryEpisode?.quality ? ` in ${next.quality}p` : ''}
+        </Button>
+      {/if}
+    </div>
   </div>
 {/snippet}
 
-<div inert={roomPanelOpen} class="app-shell grid min-h-0 grid-cols-[minmax(0,1fr)] overflow-hidden text-(--text)" class:immersive={immersiveMode}>
+<div inert={roomPanelOpen} class="app-shell grid min-h-0 grid-cols-[minmax(0,1fr)] overflow-hidden text-(--text)" class:immersive={immersiveMode} class:fullscreen={fullscreenMode}>
   {#if !immersiveMode}
   <AppNavigation
     {activeView}
@@ -1770,6 +1810,7 @@
   {:else if activeView === 'account'}
     <AccountSettingsPage
       appVersion={runtime?.appVersion}
+      onCheckForUpdate={checkForAppUpdate}
       {torrentProviders}
       onTorrentProvidersChange={updateTorrentProviders}
       {preferredQuality}
@@ -1792,7 +1833,7 @@
           onfocusin={() => revealPlayerUi()}
         >
           {#if (room.role === 'host' && !room.idleHost) || room.role === 'guest'}
-            <RoomOverlay hasVideo={Boolean(current)} />
+            <RoomOverlay hasVideo={Boolean(current)} visible={playerUiVisible || !current} />
           {/if}
           {#if !current && phase === 'idle'}
             <div class="grid size-full place-items-center px-6 text-center text-white/42">
@@ -1854,11 +1895,11 @@
           {/if}
 
           {#if current}
-            <Button variant="ghost" class="absolute inset-0 z-0 h-auto w-full rounded-none bg-transparent hover:bg-transparent" aria-label={playback.paused ? 'Play' : 'Pause'} disabled={followsRoom} onclick={pressVideoSurface}></Button>
-            {#if playback.paused && phase === 'ready' && !followsRoom && !roomWaitingLabel}
+            <Button variant="ghost" class="absolute inset-0 z-0 h-auto w-full rounded-none bg-transparent hover:bg-transparent" aria-label={playback.paused ? 'Play' : 'Pause'} onclick={pressVideoSurface}></Button>
+            {#if playback.paused && phase === 'ready' && !roomWaitingLabel}
               <Button size="icon" class="absolute left-1/2 top-1/2 z-10 size-16 -translate-x-1/2 -translate-y-1/2 shadow-xl transition-opacity duration-300 {playerUiVisible ? 'opacity-100' : 'pointer-events-none opacity-0'}" aria-label="Play" onclick={() => void togglePlayback()}><Play class="size-7" fill="currentColor" /></Button>
             {/if}
-            <div class="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-wrap items-start gap-2 bg-gradient-to-b from-black/78 to-transparent p-3 text-white transition-opacity duration-300 sm:gap-4 sm:p-5 {playerUiVisible ? 'opacity-100' : 'opacity-0'}">
+            <div class="player-chrome pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-wrap items-start gap-2 bg-gradient-to-b from-black/78 to-transparent p-3 text-white transition-opacity duration-300 sm:gap-4 sm:p-5 {playerUiVisible ? 'opacity-100' : 'opacity-0'}">
               {#if playingEpisode}
                 {@const playingVerdict = libraryEntries.find((entry) => libraryEntryMatches(entry, playingEpisode?.anilistId, playingEpisode?.slug))?.discoveryVerdict}
                 <div class="pointer-events-auto flex min-w-0 flex-1 items-start gap-3 rounded-2xl p-1">
@@ -1964,7 +2005,7 @@
               onSkipIntro={playerUi === 'active' && phase === 'ready' && room.role !== 'guest' ? requestSeek : undefined}
               onToggleMute={toggleMute}
               onChangeVolume={changeVolume}
-              onToggleTheater={() => toggleTheater()}
+              onToggleTheater={isAndroid() ? undefined : () => toggleTheater()}
               onToggleFullscreen={toggleFullscreen}
               secondaryControls={episodeSecondaryControls}
             />

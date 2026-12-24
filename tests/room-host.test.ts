@@ -46,7 +46,7 @@ test('a load waits for every guest and then schedules a shared start', async () 
   assert.deepEqual(room.player.calls, ['load:01@42', 'speed:1']);
   assert.deepEqual(
     { ...room.host.roomState, hostTime: 0, seq: 0 },
-    { seq: 0, epoch: 1, mediaSeq: 1, media: media(), playing: false, position: 42, hostTime: 0, speed: 1 }
+    { seq: 0, epoch: 1, mediaSeq: 1, media: media(), playing: false, wantsPlay: true, position: 42, hostTime: 0, speed: 1 }
   );
 
   room.status(1, 1, 'loading', 0.4);
@@ -218,7 +218,7 @@ test('a speed change re-anchors a playing room', async () => {
   await settle();
   assert.deepEqual(
     { ...room.host.roomState, seq: 0, epoch: 0, mediaSeq: 0, media: null },
-    { seq: 0, epoch: 0, mediaSeq: 0, media: null, playing: true, position: 100, hostTime: room.time.now, speed: 2 }
+    { seq: 0, epoch: 0, mediaSeq: 0, media: null, playing: true, wantsPlay: true, position: 100, hostTime: room.time.now, speed: 2 }
   );
   assert.equal(room.player.calls.at(-1), 'speed:2');
 });
@@ -266,7 +266,7 @@ test('pause, play, and stop are host intents', async () => {
   await settle();
   assert.deepEqual(
     { ...room.host.roomState, seq: 0, hostTime: 0 },
-    { seq: 0, epoch: epoch + 1, mediaSeq: mediaSeq + 1, media: null, playing: false, position: 0, hostTime: 0, speed: 1 }
+    { seq: 0, epoch: epoch + 1, mediaSeq: mediaSeq + 1, media: null, playing: false, wantsPlay: false, position: 0, hostTime: 0, speed: 1 }
   );
   assert.equal(room.player.calls.at(-1), 'stop');
   assert.equal(room.host.roster[0].phase, 'idle');
@@ -297,4 +297,27 @@ test('pings are answered with the host clock and changes are announced', async (
   });
   assert.equal(room.changes(), before + 1);
   assert.equal(room.host.roster[1].phase, 'idle');
+});
+
+test('a guest can pause and resume the room for everyone', async () => {
+  const room = setup();
+  await openRoom(room);
+  room.join(1, 'Alice');
+  room.status(1, room.host.roomState.epoch, 'ready');
+  await room.time.advance(1_000);
+  assert.equal(room.host.roomState.playing, true);
+
+  room.host.handleEvent({ type: 'peerPlayback', id: 9, playing: false });
+  assert.equal(room.host.wantsPlay, true);
+  room.host.handleEvent({ type: 'peerPlayback', id: 1, playing: false });
+  assert.equal(room.host.roomState.playing, false);
+  assert.equal(room.host.wantsPlay, false);
+  room.host.handleEvent({ type: 'peerPlayback', id: 1, playing: true });
+  assert.equal(room.host.roomState.playing, true);
+
+  room.status(1, room.host.roomState.epoch, 'loading', 0.5);
+  assert.equal(room.host.roomState.wantsPlay, true);
+  room.host.handleEvent({ type: 'peerPlayback', id: 1, playing: false });
+  assert.equal(room.host.roomState.wantsPlay, false);
+  assert.equal(room.host.roomState.playing, false);
 });

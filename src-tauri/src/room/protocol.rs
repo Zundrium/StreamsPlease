@@ -9,7 +9,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::torrent::{magnet_info_hash, validate_magnet};
 
-pub const ALPN: &[u8] = b"streamsplease/room/2";
+pub const ALPN: &[u8] = b"streamsplease/room/3";
 pub const MAX_FRAME_BYTES: usize = 16 * 1024;
 pub const MAX_PARTICIPANTS: usize = 8;
 pub const MAX_NAME_CHARS: usize = 24;
@@ -75,6 +75,7 @@ pub struct RoomState {
     pub media_seq: u64,
     pub media: Option<RoomMedia>,
     pub playing: bool,
+    pub wants_play: bool,
     pub position: f64,
     pub host_time: f64,
     pub speed: f64,
@@ -88,6 +89,7 @@ impl Default for RoomState {
             media_seq: 0,
             media: None,
             playing: false,
+            wants_play: false,
             position: 0.0,
             host_time: 0.0,
             speed: 1.0,
@@ -175,13 +177,14 @@ pub enum Route {
 pub enum GuestMessage {
     Status { status: GuestStatus },
     Ping { ping_id: u64, sent_at: f64 },
+    Playback { playing: bool },
     Bye {},
 }
 
 impl GuestMessage {
     pub fn validate(&self) -> Result<(), String> {
         match self {
-            Self::Bye {} => Ok(()),
+            Self::Bye {} | Self::Playback { .. } => Ok(()),
             Self::Status { status } => validate_status(status),
             Self::Ping { ping_id, sent_at } => {
                 validate_count(*ping_id)?;
@@ -280,6 +283,9 @@ pub enum RoomOutbound {
         ping_id: u64,
         sent_at: f64,
     },
+    Playback {
+        playing: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -307,6 +313,10 @@ pub enum RoomEvent {
         id: u32,
         ping_id: u64,
         sent_at: f64,
+    },
+    PeerPlayback {
+        id: u32,
+        playing: bool,
     },
     InviteChanged {
         invite: String,
@@ -499,6 +509,7 @@ impl RoomOutbound {
                 validate_count(*ping_id)?;
                 validate_clock_time(*sent_at)
             }
+            Self::Playback { .. } => Ok(()),
         }
     }
 }
@@ -602,6 +613,7 @@ pub mod tests {
             media_seq: 1,
             media: Some(media()),
             playing: true,
+            wants_play: true,
             position: 12.5,
             host_time: 1_800_000_000_000.0,
             speed: 1.25,
@@ -673,6 +685,7 @@ pub mod tests {
     fn wire_shapes_match_the_frontend_contract() {
         let state_json = serde_json::to_value(state()).unwrap();
         assert_eq!(state_json["mediaSeq"], 1);
+        assert_eq!(state_json["wantsPlay"], true);
         assert_eq!(state_json["hostTime"], 1_800_000_000_000.0);
         assert_eq!(state_json["media"]["anilistId"], 7);
         assert_eq!(
@@ -726,7 +739,14 @@ pub mod tests {
             "status": { "epoch": 1, "phase": "ready", "progress": null }
         });
         let roster = json!({ "type": "roster", "participants": [] });
+        let playback = json!({ "type": "playback", "playing": false });
 
+        assert!(parse::<GuestMessage>(playback.clone()).is_ok());
+        assert!(parse::<HostMessage>(playback).is_err());
+        assert!(parse::<GuestMessage>(
+            json!({ "type": "playback", "playing": false, "position": 3 })
+        )
+        .is_err());
         assert!(parse::<GuestMessage>(status.clone()).is_ok());
         assert!(parse::<HostMessage>(status).is_err());
         assert!(parse::<HostMessage>(roster.clone()).is_ok());

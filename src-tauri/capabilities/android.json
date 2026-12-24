@@ -11,6 +11,8 @@
         { "url": "https://www.youtube.com/watch?v=*" },
         { "url": "https://www.youtube.com/results?search_query=*" },
         { "url": "https://www.dailymotion.com/video/*" },
+        { "url": "https://nyaa.si/view/*" },
+        { "url": "https://github.com/Zundrium/StreamsPlease/releases/latest" },
         { "url": "https://myanimelist.net/panel.php?go=export" }
       ]
     }

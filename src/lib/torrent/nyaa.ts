@@ -177,12 +177,11 @@ function candidates(series: ReleaseSeries, releases: readonly NyaaRelease[]): Ca
 }
 
 function compareCandidates(a: Candidate, b: Candidate): number {
-  return Number(b.release.seeders > 0) - Number(a.release.seeders > 0)
+  return b.release.seeders - a.release.seeders
     || Number(a.inferred) - Number(b.inferred)
     || Number(a.batch) - Number(b.batch)
     || Number(b.release.trusted) - Number(a.release.trusted)
     || Number(a.release.remake) - Number(b.release.remake)
-    || b.release.seeders - a.release.seeders
     || a.release.infoHash.localeCompare(b.release.infoHash);
 }
 
@@ -215,8 +214,13 @@ function buildEpisodes(series: ReleaseSeries, matches: Candidate[]): SubsPleaseR
         const primary = current.downloads.find((item) => item.res === resolution);
         if (!primary) current.downloads.push({ ...download });
         else if (release.seeders > 0 && primary.magnet !== download.magnet) {
-          const others = primary.alternateMagnets ??= [];
-          if (others.length < 3 && !others.includes(download.magnet)) others.push(download.magnet);
+          const others = primary.alternates ??= [];
+          if (others.length < 3 && !others.some(({ magnet }) => magnet === download.magnet)) {
+            others.push({
+              magnet: download.magnet, quality: resolution,
+              releaseTitle: release.title, seeders: release.seeders
+            });
+          }
         }
       } else {
         episodes.set(number, {
