@@ -28,6 +28,7 @@ regex = "1"
 quick-xml = { version = "0.37.5", features = ["serialize"] }
 tempfile = "3"
 blake3 = "1"
+qrcode = { version = "0.14.1", default-features = false }
 iroh = { version = "1.5", default-features = false, features = ["tls-ring"] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]

@@ -54,6 +54,7 @@ Apply the same pattern to other commands below.
 - `src-tauri/src/lib.rs`: plugin setup and Tauri command registration.
 - `src-tauri/src/torrent.rs`: librqbit state, torrent commands, and the local stream server.
 - `src-tauri/src/room/`: iroh endpoint, invite codes, admission, frame codec, message validation, rate limits, fan-out, and the room commands. It knows roles, not playback.
+- `src-tauri/src/devices/`: iroh endpoint for linked devices, QR pairing codes, the device protocol, and the local copy of the linked profile. `src-tauri/src/profile_sync.rs` routes profile reads and writes to it or to the chosen file. It never merges profiles; `src/lib/sync/` does.
 - `src-tauri/src/runtime.rs`, `src-tauri/src/library_file.rs`: bundled-runtime discovery and library file import/export.
 - `src-tauri/src/catalog/`: provider adapters, the shared provider HTTP layer (`http.rs`), identity resolution, input validation, parsers, and provider tests.
 - `tests/`: frontend catalog, library, player, and room regression tests using Node 24's built-in test runner; `tests/room-fakes.ts` holds the fake clock, transport, and player.
@@ -68,7 +69,9 @@ Apply the same pattern to other commands below.
 ## Architecture invariants
 
 - The torrent HTTP server must remain bound to `127.0.0.1` on an ephemeral port and must remain read-only. Mutations belong in Tauri commands.
-- The room endpoint is the only listener that other machines can reach, as a deliberate, scoped exception. It exists only while hosting or joined, serves only the room ALPN, and carries control messages only. No media and no file paths cross it.
+- Only two listeners can be reached by other machines, as deliberate, scoped exceptions. No media and no file paths cross either one.
+- The room endpoint exists only while hosting or joined, serves only the room ALPN, and carries control messages only.
+- The device endpoint exists only while a QR code is shown or a device is linked, uses its own key and ALPN, and carries only the profile document. Unknown devices can only redeem the current one-time code. A wire change gets a new ALPN version.
 - Every room message is validated in Rust in both directions and narrowed from `unknown` in TypeScript.
 - Guests never control playback. The host is the only writer of room state.
 - Room sync uses existing `MpvCommands` methods only. Do not add an mpv property, format, or command for it.

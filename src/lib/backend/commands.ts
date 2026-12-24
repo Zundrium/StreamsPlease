@@ -4,6 +4,7 @@ import type { RoomChannel, RoomOutbound } from '$lib/room/protocol';
 import type {
   AddTorrentResponse,
   CatalogMedia,
+  DevicePairing,
   EpisodeSegment,
   FriendProfile,
   FriendStatus,
@@ -51,9 +52,15 @@ export type BackendCommands = {
   import_library_file: Command<NoArgs, string | null>;
   profile_status: Command<NoArgs, ProfileLink | null>;
   profile_select: Command<{ initial: string | null }, ProfileLink | null>;
-  profile_read: Command<{ id: string }, ProfileRead>;
-  profile_write: Command<{ id: string; expected: string; contents: string }, boolean>;
+  profile_read: Command<{ id: string; device: string | null }, ProfileRead>;
+  profile_write: Command<{ id: string; device: string | null; expected: string; contents: string }, boolean>;
   profile_disconnect: Command<NoArgs, void>;
+  device_listen: Command<{ onEvent: RoomChannel }, void>;
+  device_pair: Command<{ initial: string }, DevicePairing>;
+  device_pair_stop: Command<NoArgs, void>;
+  device_link: Command<{ code: string }, ProfileLink>;
+  device_scan: Command<NoArgs, string | null>;
+  device_remove: Command<{ device: string }, ProfileLink | null>;
   rating_mappings: Command<{ source: 'anilist' | 'myanimelist'; ids: number[] }, RatingMapping[]>;
   export_mal_ratings: Command<{ ratings: MalRating[] }, boolean>;
   catalog_providers: Command<NoArgs, unknown>;

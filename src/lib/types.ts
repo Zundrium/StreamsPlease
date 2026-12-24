@@ -14,7 +14,9 @@ export type AppView = 'player' | 'library' | 'search' | 'discovery' | 'subspleas
 export type PlaybackQuality = '480' | '720' | '1080';
 export type SubtitleLanguage = 'en' | 'ja' | 'nl';
 export type DiscoveryVerdict = 'love' | 'maybe' | 'pass';
-export type ProfileLink = { id: string; name: string };
+export type LinkedDevice = { id: string; name: string };
+export type ProfileLink = { id: string; name: string; devices?: LinkedDevice[] };
+export type DevicePairing = { code: string; modules: string; expiresIn: number };
 export type ProfileRead = { contents: string; revision: string };
 export type MobileAction =
   | { type: 'init'; language: string }

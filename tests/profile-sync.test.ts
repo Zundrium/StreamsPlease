@@ -157,6 +157,16 @@ test('an unrelated, malformed, oversized or ambiguous profile cannot replace loc
   }
 });
 
+function createJournal() {
+  const saved = new Map<string, string>();
+  const journal: SyncJournal = {
+    read: async (key) => saved.get(key),
+    save: async (key, value) => { saved.set(key, value); },
+    remove: async (key) => { saved.delete(key); }
+  };
+  return { journal, saved };
+}
+
 function createDrive() {
   let contents = '';
   let revision = 0;
@@ -167,12 +177,7 @@ function createDrive() {
 
   function device(initial: ProfileData) {
     let link: ProfileLink | null = null;
-    const saved = new Map<string, string>();
-    const journal: SyncJournal = {
-      read: async (id) => saved.get(id),
-      save: async (id, value) => { saved.set(id, value); },
-      remove: async (id) => { saved.delete(id); }
-    };
+    const { journal, saved } = createJournal();
     const call = (async (command: string, args?: { initial?: string; expected?: string; contents?: string }) => {
       switch (command) {
         case 'profile_status': return link;
@@ -200,7 +205,7 @@ function createDrive() {
     }) as BackendCall;
     const state = { current: initial };
     function session() {
-      return new ProfileSync({ call, journal, snapshot: () => state.current, apply: (data) => { state.current = data; } });
+      return new ProfileSync({ call, channel: () => ({ onmessage: () => undefined }), journal, snapshot: () => state.current, apply: (data) => { state.current = data; } });
     }
     return { state, session, saved };
   }
@@ -307,4 +312,185 @@ test('two sessions merge, retry conflicts, recover offline edits after restart a
   assert.equal(drive.writes(), writes);
   a.dispose();
   b.dispose();
+});
+
+function createHome() {
+  type Machine = {
+    name: string; contents: string; revision: number; links: string[]; online: boolean; dials: number; writes: number;
+    channel?: { onmessage: (event: unknown) => void };
+  };
+  const machines = new Map<string, Machine>();
+  let offer: { from: string; contents: string } | undefined;
+  let relay = Promise.resolve();
+
+  function device(name: string, initial: ProfileData) {
+    const own: Machine = { name, contents: '', revision: 0, links: [], online: true, dials: 0, writes: 0 };
+    machines.set(name, own);
+    const { journal, saved } = createJournal();
+    const link = (): ProfileLink | null => own.links.length
+      ? { id: JSON.parse(own.contents).id, name: '', devices: own.links.map((id) => ({ id, name: id })) } : null;
+    const reach = (id: string | null) => {
+      if (!id) return own;
+      own.dials++;
+      const peer = machines.get(id)!;
+      if (!peer.online || !own.online || !peer.links.length) throw new Error('Not reachable');
+      if (!peer.links.includes(name)) throw new Error('Unlinked');
+      return peer;
+    };
+    const call = (async (command: string, args: Record<string, any> = {}) => {
+      switch (command) {
+        case 'profile_status': return link();
+        case 'device_listen': own.channel = args.onEvent; return;
+        case 'device_pair': offer = { from: name, contents: args.initial }; await relay; return { code: 'code', modules: '1', expiresIn: 300 };
+        case 'device_pair_stop': offer = undefined; return;
+        case 'device_scan': return 'code';
+        case 'device_link': {
+          if (!offer) throw new Error('Expired');
+          const host = machines.get(offer.from)!;
+          host.contents ||= offer.contents;
+          host.links.push(name);
+          own.contents = host.contents;
+          own.links = [host.name];
+          offer = undefined;
+          host.channel?.onmessage({ type: 'linked' });
+          return link();
+        }
+        case 'device_remove': own.links = own.links.filter((id) => id !== args.device); return link();
+        case 'profile_disconnect': own.links = []; return;
+        case 'profile_read': {
+          const target = reach(args.device);
+          return { contents: target.contents, revision: String(target.revision) };
+        }
+        case 'profile_write': {
+          const target = reach(args.device);
+          if (String(target.revision) !== args.expected) return false;
+          target.contents = args.contents;
+          target.revision++;
+          target.writes++;
+          if (args.device) target.channel?.onmessage({ type: 'changed' });
+          return true;
+        }
+        default: throw new Error('Unexpected ' + command);
+      }
+    }) as BackendCall;
+    const state = { current: initial };
+    const sync = new ProfileSync({
+      call, channel: () => ({ onmessage: () => undefined }), journal,
+      snapshot: () => state.current, apply: (next) => { state.current = next; }
+    });
+    return { own, state, sync, saved };
+  }
+
+  const offered = () => Boolean(offer);
+  const writes = () => [...machines.values()].reduce((sum, machine) => sum + machine.writes, 0);
+  return { device, offered, writes, waitFor: (ready: Promise<void>) => { relay = ready; } };
+}
+
+async function settle(...devices: { sync: ProfileSync }[]) {
+  for (let round = 0; round < 20; round++) await new Promise((resolve) => setImmediate(resolve));
+  for (const { sync } of devices) assert.equal(sync.error, '');
+}
+
+async function linkedDevices() {
+  const home = createHome();
+  const desktop = home.device('desktop', data());
+  const phone = home.device('phone', data());
+  await Promise.all([desktop.sync.start(), phone.sync.start()]);
+  await desktop.sync.pair();
+  await phone.sync.join('code');
+  await settle(desktop, phone);
+  return { desktop, phone };
+}
+
+test('two linked devices merge, push changes directly and then stay quiet', async () => {
+  const home = createHome();
+  const desktop = home.device('desktop', data());
+  const phone = home.device('phone', { ...data(), library: [show(8)], ratings: [] });
+  await Promise.all([desktop.sync.start(), phone.sync.start()]);
+  await desktop.sync.pair();
+  assert.equal(desktop.sync.pairing?.code, 'code');
+  assert.equal(Boolean(desktop.sync.link), false);
+  await phone.sync.scan();
+  await settle(desktop, phone);
+
+  assert.equal(desktop.sync.pairing, null);
+  assert.equal(desktop.sync.link?.devices?.[0].id, 'phone');
+  assert.equal(phone.sync.link?.devices?.[0].id, 'desktop');
+  assert.equal(desktop.own.contents, phone.own.contents);
+  assert.equal(desktop.state.current.library.length, 2);
+  assert.equal(phone.state.current.library.length, 2);
+  assert.equal(phone.state.current.ratings.length, 1);
+
+  phone.state.current = { ...phone.state.current, library: [show(1, ['01', '02'], start + 1), show(8)] };
+  await phone.sync.sync();
+  await settle(desktop, phone);
+  assert.deepEqual(desktop.state.current.library[0].watchedEpisodes, ['01', '02']);
+  assert.ok(desktop.sync.devices.phone.at);
+
+  const writes = home.writes();
+  await desktop.sync.sync();
+  await phone.sync.sync();
+  await settle(desktop, phone);
+  assert.equal(home.writes(), writes);
+  desktop.sync.dispose();
+  phone.sync.dispose();
+});
+
+test('an unreachable device keeps offline edits until it returns and is not dialed for every change', async () => {
+  const { desktop, phone } = await linkedDevices();
+
+  phone.own.online = false;
+  desktop.state.current = { ...desktop.state.current, ratings: [] };
+  phone.state.current = { ...phone.state.current, library: [show(1, ['01', '03'], start + 5)] };
+  await desktop.sync.sync();
+  await phone.sync.sync();
+  assert.match(desktop.sync.devices.phone.error!, /Not reachable/);
+  assert.equal(desktop.sync.error, '');
+  const dials = desktop.own.dials;
+  await desktop.sync.sync(false);
+  assert.equal(desktop.own.dials, dials);
+
+  phone.own.online = true;
+  await phone.sync.sync();
+  await settle(desktop, phone);
+  assert.deepEqual(phone.state.current.ratings, []);
+  assert.deepEqual(desktop.state.current.library[0].watchedEpisodes, ['01', '03']);
+  desktop.sync.dispose();
+  phone.sync.dispose();
+});
+
+test('removing the last device ends the link and keeps the local profile', async () => {
+  const { desktop, phone } = await linkedDevices();
+  const before = desktop.state.current;
+  await desktop.sync.removeDevice('phone');
+  assert.equal(desktop.sync.link, null);
+  assert.equal(desktop.saved.size, 0);
+  assert.equal(desktop.state.current, before);
+  await phone.sync.sync();
+  assert.match(phone.sync.devices.desktop.error!, /Not reachable/);
+  desktop.sync.dispose();
+  phone.sync.dispose();
+});
+
+test('leaving settings before the code arrives withdraws it', async () => {
+  const home = createHome();
+  const { sync } = home.device('desktop', data());
+  await sync.start();
+  const relay = Promise.withResolvers<void>();
+  home.waitFor(relay.promise);
+  const pending = sync.pair();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(home.offered(), true);
+  const stopped = sync.stopPairing();
+  relay.resolve();
+  await pending;
+  assert.equal(sync.pairing, null);
+  await stopped;
+  assert.equal(home.offered(), false);
+
+  await sync.pair();
+  assert.equal(home.offered(), true);
+  await sync.stopPairing();
+  assert.equal(home.offered(), false);
+  sync.dispose();
 });

@@ -16,6 +16,9 @@ mod invite;
 mod protocol;
 mod social;
 
+pub use invite::new_ticket;
+pub use protocol::clean_name;
+
 use guest::GuestSession;
 use host::HostSession;
 use protocol::{write_frame, EventSink, RoomEvent, RoomOutbound, Route};

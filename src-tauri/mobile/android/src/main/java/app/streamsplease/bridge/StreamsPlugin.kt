@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
@@ -21,6 +22,9 @@ import app.tauri.plugin.Channel
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import com.google.zxing.client.android.Intents
+import com.journeyapps.barcodescanner.ScanIntentResult
+import com.journeyapps.barcodescanner.ScanOptions
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
@@ -230,6 +234,32 @@ class StreamsPlugin(private val activity: Activity) : Plugin(activity) {
             val source = read(document(result.data?.data), 5_000_000)
             invoke.resolveObject(source)
         }
+    }
+
+    @Command
+    fun deviceName(invoke: Invoke) = invoke.resolveObject(Build.MODEL)
+
+    @Command
+    fun scanCode(invoke: Invoke) {
+        val options = ScanOptions()
+            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setPrompt("Scan the QR code on your other device")
+            .setBeepEnabled(false)
+            .setOrientationLocked(false)
+        try {
+            startActivityForResult(invoke, options.createScanIntent(activity), "codeScanned")
+        } catch (e: Exception) {
+            invoke.reject("The camera is unavailable. Copy the code from your other device instead.")
+        }
+    }
+
+    @ActivityCallback
+    fun codeScanned(invoke: Invoke, result: ActivityResult) {
+        if (result.data?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true) {
+            return invoke.reject("Allow camera access to scan, or copy the code from your other device.")
+        }
+        val code = ScanIntentResult.parseActivityResult(result.resultCode, result.data).contents
+        if (code == null) invoke.resolve() else invoke.resolveObject(code)
     }
 
     override fun onDestroy(activity: AppCompatActivity) {

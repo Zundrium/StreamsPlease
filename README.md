@@ -68,7 +68,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 - **Personal ratings.** Rate a finished series from 1 to 10 and see up to four suggestions for what to watch next. Everyone in a room rates privately. In **Completed**, your score replaces the progress bar. Select **?/10** to rate later.
 - **MyAnimeList transfer.** Import ratings from a [MyAnimeList anime list export](https://myanimelist.net/panel.php?go=export) or save scores to XML under **Account settings → Ratings → MyAnimeList**. Turn off automatic prompts in **Ratings**.
 - **Backups.** Export the library to a file and import it again.
-- **Optional profile sync.** Create one private file in Google Drive and open it on your other device under **Account settings → Account → Profile sync**. Library changes, episode progress, ratings and viewing preferences sync automatically. [Set up profile sync](docs/usage.md#sync-a-profile-with-google-drive).
+- **Optional profile sync.** Scan a QR code under **Account settings → Account → Profile sync** to link your devices directly, or share one private file through Google Drive. Library changes, episode progress, ratings and viewing preferences sync automatically. [Set up profile sync](docs/usage.md#link-devices-with-a-qr-code).
 
 ### Discovery
 

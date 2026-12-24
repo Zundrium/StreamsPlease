@@ -8,7 +8,9 @@ SvelteKit UI + Lily components (Tauri WebView)
   ├─ Tauri commands ──> librqbit session ──> trackers / DHT / peers
   ├─ player controls ─> in-process libmpv playback ──> episodes on Windows and Android
   ├─ trailers ────────> Windows libmpv + yt-dlp + Deno / Android provider embed or link
-  ├─ profile sync ────> local journal + native file grant ──> optional synced document
+  ├─ profile sync ────> local journal ──> optional synced document
+  │                        ├─ linked devices ──> iroh QUIC endpoint <──> your other devices
+  │                        └─ native file grant ──> cloud folder
   ├─ room session ────> host gate / guest follower ──> reconciler ──> player controls
   │                        └─ Tauri commands + channel ──> iroh QUIC endpoint <──> other participants
   └─ media URL ───────> 127.0.0.1:<random>/torrents/:id/stream/:file
@@ -16,7 +18,7 @@ SvelteKit UI + Lily components (Tauri WebView)
 
 The stream server binds exclusively to `127.0.0.1`, selects a random available port on every launch, and exposes read-only routes only. Mutations are handled through protected Tauri commands.
 
-The room endpoint is the only listener reachable from another machine. It serves the room ALPN and carries control messages. Each participant gets the video independently through librqbit. Playback stays in the existing in-process libmpv renderer.
+Two listeners can be reached from another machine. The room endpoint serves the room ALPN and carries control messages. The device endpoint serves linked devices and carries the profile document. Each participant gets the video independently through librqbit. Playback stays in the existing in-process libmpv renderer.
 
 ## Android
 
@@ -33,6 +35,14 @@ When a paused player resizes, the Android plugin sends the new dimensions to mpv
 The versioned document includes a random profile identifier and timestamped changes for series, episodes, scores and individual preferences. Device-generated writer identifiers break time ties. Episode history tracks explicit unwatch operations. Deletions retain markers so an older copy cannot restore cleared scores. AniList IDs are canonical. Ambiguous provider identities fail validation. The app rejects mismatched IDs, malformed files and data above 8 MB.
 
 The backend stores the chosen path or Android document URI in app-private configuration. The WebView gets the file name and profile ID. Windows opens the selected JSON file exclusively during revision checks and writes. Android requests a persistent read/write grant through the [Storage Access Framework](https://developer.android.com/guide/topics/providers/document-provider) and releases it on disconnect. A stale revision triggers another read and merge. These checks cover changes visible to the device. Remote propagation, independent offline copies and conflict files remain under the cloud provider’s control.
+
+### Linked devices
+
+`src-tauri/src/devices` keeps a copy of the profile document on each device. The frontend merges into its own copy first. It then reads, merges and writes the copy on every linked device with the same revision check that file sync uses. A device that receives a write tells its frontend, which merges the change and passes it on. Identical copies are never sent again.
+
+The endpoint has its own key and the `streamsplease/devices/1` ALPN. It opens while a QR code is shown or a device is linked. A `spdevice1:` code contains the device ID and a random ticket that works once and expires after five minutes. An unknown device can only redeem that ticket, and a few slots limit how many can try at once. The key and the list of linked devices live in `devices-v1.bin`, protected for the current Windows user. Devices dial each other through every default iroh relay, so no address is stored.
+
+Changes reach linked devices at most every 15 seconds during use. A device that did not answer is tried again once a minute, on focus and on **Sync now**.
 
 ## Friends and rooms
 

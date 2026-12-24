@@ -1,16 +1,16 @@
 use std::{
     collections::HashSet,
     fs::{self, File},
-    io::{ErrorKind, Read, Write},
+    io::{ErrorKind, Read},
     path::{Path, PathBuf},
 };
 
 use iroh::{PublicKey, SecretKey};
 use serde::{Deserialize, Serialize};
-use tempfile::NamedTempFile;
 use tokio::sync::Mutex;
 
 use super::{invite::parse_friend, protocol::is_clean_name};
+use crate::protected;
 
 const MAX_FRIENDS: usize = 128;
 const MAX_PROFILE_BYTES: u64 = 128 * 1024;
@@ -75,7 +75,7 @@ impl Identity {
                 if bytes.len() as u64 > MAX_PROFILE_BYTES {
                     return Err(INVALID_PROFILE.into());
                 }
-                let plain = protect(&bytes, false)?;
+                let plain = protected::protect(&bytes, false)?;
                 serde_json::from_slice::<SavedProfile>(&plain).map_err(|_| INVALID_PROFILE)?
             }
             Err(error) if error.kind() == ErrorKind::NotFound => {
@@ -182,49 +182,7 @@ fn storage_error(error: std::io::Error) -> String {
 
 fn save(path: &Path, profile: &SavedProfile, create: bool) -> Result<(), String> {
     let plain = serde_json::to_vec(profile).map_err(|_| INVALID_PROFILE)?;
-    let bytes = protect(&plain, true)?;
-    let mut file =
-        NamedTempFile::new_in(path.parent().ok_or(INVALID_PROFILE)?).map_err(storage_error)?;
-    file.write_all(&bytes).map_err(storage_error)?;
-    file.as_file().sync_all().map_err(storage_error)?;
-    if create {
-        file.persist_noclobber(path)
-    } else {
-        file.persist(path)
-    }
-    .map_err(|error| storage_error(error.error))?;
-    Ok(())
-}
-
-#[cfg(windows)]
-fn protect(bytes: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
-    use windows::{
-        core::{Array, HSTRING},
-        Security::Cryptography::{CryptographicBuffer, DataProtection::DataProtectionProvider},
-    };
-    let transform = || -> windows::core::Result<Vec<u8>> {
-        let buffer = CryptographicBuffer::CreateFromByteArray(bytes)?;
-        let result = if encrypt {
-            DataProtectionProvider::CreateOverloadExplicit(&HSTRING::from("LOCAL=user"))?
-                .ProtectAsync(&buffer)?
-                .get()?
-        } else {
-            DataProtectionProvider::new()?
-                .UnprotectAsync(&buffer)?
-                .get()?
-        };
-        let mut output = Array::new();
-        CryptographicBuffer::CopyToByteArray(&result, &mut output)?;
-        Ok(output.to_vec())
-    };
-    transform().map_err(|error| {
-        format!("Windows could not access your protected friends profile: {error}")
-    })
-}
-
-#[cfg(not(windows))]
-fn protect(bytes: &[u8], _: bool) -> Result<Vec<u8>, String> {
-    Ok(bytes.to_vec())
+    protected::save(path, &plain, create)
 }
 
 #[cfg(test)]

@@ -1,10 +1,14 @@
+use std::sync::Arc;
+
 use tauri::Manager;
 
 mod catalog;
+mod devices;
 mod library_file;
 #[cfg(any(target_os = "android", test))]
 mod mobile;
 mod profile_sync;
+mod protected;
 mod room;
 mod runtime;
 mod seeding;
@@ -39,6 +43,9 @@ pub fn run() {
             app.manage(torrent_state);
             app.manage(catalog_state);
             app.manage(profile_sync::ProfileSync::default());
+            app.manage(Arc::new(devices::Devices::new(
+                app.path().app_local_data_dir()?,
+            )));
             app.manage(room::RoomService::new());
             Ok(())
         })
@@ -57,6 +64,13 @@ pub fn run() {
             profile_sync::profile_read,
             profile_sync::profile_write,
             profile_sync::profile_disconnect,
+            devices::device_listen,
+            devices::device_pair,
+            devices::device_pair_stop,
+            devices::device_link,
+            devices::device_remove,
+            #[cfg(target_os = "android")]
+            devices::device_scan,
             torrent::add_magnet,
             torrent::torrent_status,
             torrent::stream_url,
@@ -97,7 +111,10 @@ pub fn run() {
         .expect("error while running StreamsPlease")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                tauri::async_runtime::block_on(app.state::<room::RoomService>().shutdown());
+                tauri::async_runtime::block_on(async {
+                    app.state::<room::RoomService>().shutdown().await;
+                    app.state::<Arc<devices::Devices>>().shutdown().await;
+                });
             }
         });
 }

@@ -12,6 +12,20 @@
 
 Select the account icon in the top bar. Choose **Account**, **Playback**, **Ratings**, **Providers** or **Seeding & cache** on the left to see all its controls on the right. The sidebar and form scroll independently. The application version stays at the bottom of the sidebar. On a narrow screen, tap **Account settings** to open the menu. Tap a category to return to the form or use Back to dismiss the menu.
 
+## Link devices with a QR code
+
+Linked devices sync your library, progress, ratings and viewing preferences directly. You need no account.
+
+1. On the device with your current library, open **Account settings → Account → Profile sync** and choose **Show QR code**.
+2. On your Android phone, open the same settings and choose **Scan QR code**. Android asks for camera access the first time. On a computer, choose **Enter code** and paste the code shown under the QR code.
+3. Both profiles merge. When a preference or score differs, the device that showed the code normally takes precedence.
+
+The code works once and expires after five minutes. To link another device, choose **Add a device** on a linked one. One device can have up to eight links. A device syncs with the devices it was linked to, and they pass changes on.
+
+Changes sync while StreamsPlease is open on both devices. Edits made while the other device is off are merged the next time both are open. An internet connection is required, because devices find each other through a public [iroh](https://www.iroh.computer/) relay. The connection is encrypted between your devices, and the relay cannot read your profile.
+
+Removing a device stops it from syncing with this one. **Disconnect** removes all links on this device. Both keep the local profile. Remove the link on the other device too. If linking is interrupted, the device that showed the code can list a device that never syncs. Remove that entry and show a new code. A profile uses linked devices or a file, so disconnect one before you choose the other.
+
 ## Sync a profile with Google Drive
 
 Sync starts off. You can use every local library and rating feature without connecting a file. Version 2.5.0 and later include **Profile sync** as the first section in **Account settings**.

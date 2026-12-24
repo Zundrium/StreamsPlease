@@ -1,13 +1,20 @@
-use std::{fs, path::PathBuf, sync::Mutex};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, State};
 
-use crate::library_file::write_export;
+use crate::{
+    devices::{Device, Devices},
+    library_file::write_export,
+};
 
-const LIMIT: usize = 8_000_000;
+pub const LIMIT: usize = 8_000_000;
 const INVALID: &str = "Choose a valid StreamsPlease profile file.";
-const WRONG_FILE: &str = "The selected profile changed. Disconnect and open the correct file.";
+pub const WRONG_FILE: &str = "The selected profile changed. Disconnect and open the correct file.";
 #[cfg(desktop)]
 const UNAVAILABLE: &str =
     "Cannot read the profile file. Check your Drive connection and file access.";
@@ -17,8 +24,10 @@ pub struct ProfileSync(Mutex<()>);
 
 #[derive(Serialize, Deserialize)]
 pub struct ProfileLink {
-    id: String,
-    name: String,
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub devices: Option<Vec<Device>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -29,11 +38,20 @@ struct Grant {
 
 #[derive(Serialize)]
 pub struct ProfileRead {
-    contents: String,
-    revision: String,
+    pub contents: String,
+    pub revision: String,
 }
 
-fn profile_id(source: &str) -> Result<String, String> {
+impl ProfileRead {
+    pub fn new(contents: String) -> Self {
+        Self {
+            revision: revision(&contents),
+            contents,
+        }
+    }
+}
+
+pub fn profile_id(source: &str) -> Result<String, String> {
     if source.len() > LIMIT {
         return Err("The profile is larger than 8 MB.".into());
     }
@@ -81,7 +99,7 @@ fn current(app: &AppHandle, id: &str) -> Result<Grant, String> {
         .ok_or_else(|| WRONG_FILE.into())
 }
 
-fn revision(source: &str) -> String {
+pub fn revision(source: &str) -> String {
     blake3::hash(source.as_bytes()).to_hex().to_string()
 }
 
@@ -98,16 +116,38 @@ async fn serialized<T: Send + 'static>(
     .map_err(|_| "The profile operation was interrupted.")?
 }
 
+async fn file_link(app: &AppHandle) -> Result<Option<ProfileLink>, String> {
+    serialized(app.clone(), |app| {
+        Ok(saved_grant(app)?.map(|grant| grant.link))
+    })
+    .await
+}
+
+pub async fn has_file(app: &AppHandle) -> Result<bool, String> {
+    Ok(file_link(app).await?.is_some())
+}
+
 #[tauri::command]
-pub async fn profile_status(app: AppHandle) -> Result<Option<ProfileLink>, String> {
-    serialized(app, |app| Ok(saved_grant(app)?.map(|grant| grant.link))).await
+pub async fn profile_status(
+    app: AppHandle,
+    devices: State<'_, Arc<Devices>>,
+) -> Result<Option<ProfileLink>, String> {
+    match file_link(&app).await? {
+        Some(link) => Ok(Some(link)),
+        None => devices.link().await,
+    }
 }
 
 #[tauri::command]
 pub async fn profile_select(
     app: AppHandle,
+    devices: State<'_, Arc<Devices>>,
     initial: Option<String>,
 ) -> Result<Option<ProfileLink>, String> {
+    devices.stop_pairing().await;
+    if devices.link().await?.is_some() {
+        return Err("Disconnect your linked devices before choosing a profile file.".into());
+    }
     serialized(app, move |app| {
         if saved_grant(app)?.is_some() {
             return Err("Disconnect before choosing another profile.".into());
@@ -126,7 +166,11 @@ pub async fn profile_select(
             };
             let grant = Grant {
                 location: location.clone(),
-                link: ProfileLink { id, name },
+                link: ProfileLink {
+                    id,
+                    name,
+                    devices: None,
+                },
             };
             let path = config_path(app)?;
             fs::create_dir_all(path.parent().ok_or("Cannot find app data.")?)
@@ -144,17 +188,22 @@ pub async fn profile_select(
 }
 
 #[tauri::command]
-pub async fn profile_read(app: AppHandle, id: String) -> Result<ProfileRead, String> {
+pub async fn profile_read(
+    app: AppHandle,
+    devices: State<'_, Arc<Devices>>,
+    id: String,
+    device: Option<String>,
+) -> Result<ProfileRead, String> {
+    if !has_file(&app).await? {
+        return devices.read(&id, device.as_deref()).await;
+    }
     serialized(app, move |app| {
         let grant = current(app, &id)?;
         let contents = storage::read(app, &grant.location)?;
         if profile_id(&contents)? != id {
             return Err(WRONG_FILE.into());
         }
-        Ok(ProfileRead {
-            revision: revision(&contents),
-            contents,
-        })
+        Ok(ProfileRead::new(contents))
     })
     .await
 }
@@ -162,10 +211,17 @@ pub async fn profile_read(app: AppHandle, id: String) -> Result<ProfileRead, Str
 #[tauri::command]
 pub async fn profile_write(
     app: AppHandle,
+    devices: State<'_, Arc<Devices>>,
     id: String,
+    device: Option<String>,
     expected: String,
     contents: String,
 ) -> Result<bool, String> {
+    if !has_file(&app).await? {
+        return devices
+            .write(&id, device.as_deref(), expected, contents)
+            .await;
+    }
     serialized(app, move |app| {
         if expected.len() != 64 || profile_id(&contents)? != id {
             return Err(WRONG_FILE.into());
@@ -177,7 +233,11 @@ pub async fn profile_write(
 }
 
 #[tauri::command]
-pub async fn profile_disconnect(app: AppHandle) -> Result<(), String> {
+pub async fn profile_disconnect(
+    app: AppHandle,
+    devices: State<'_, Arc<Devices>>,
+) -> Result<(), String> {
+    devices.disconnect().await?;
     serialized(app, |app| {
         let grant = saved_grant(app).ok().flatten();
         match fs::remove_file(config_path(app)?) {

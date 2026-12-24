@@ -6,7 +6,9 @@ import { PreviewSocial } from '$lib/backend/preview-social';
 import { previewJoJo, previewSeries } from '$lib/backend/preview-series';
 import { previewSynopsis } from '$lib/backend/preview-synopses';
 import { PreviewRoom } from '$lib/backend/preview-room';
-import { normalizeMyAnimeListClientId } from '$lib/settings';
+import type { RoomChannel } from '$lib/room/protocol';
+import { DEFAULT_SETTINGS, normalizeMyAnimeListClientId } from '$lib/settings';
+import { captureProfile, profilePreferences, profileToken, serializeProfile } from '$lib/sync/profile';
 import type {
   BackendArgs,
   BackendArgsTuple,
@@ -470,12 +472,34 @@ type PreviewHandlers = {
 let demoLink: ProfileLink | null = null;
 let demoProfile = '';
 let demoRevision = 0;
+let demoEvents: RoomChannel | undefined;
+let demoPairing: ReturnType<typeof setTimeout> | undefined;
+const DEMO_CODE = 'spdevice1:preview#preview';
+
+function linkDemo(device: string): ProfileLink {
+  const devices = [...demoLink?.devices ?? [], { id: device.toLowerCase() + '-' + Date.now(), name: device }];
+  demoLink = { id: JSON.parse(demoProfile).id, name: '', devices };
+  return demoLink;
+}
+
+function demoModules(): string {
+  const size = 41;
+  const fromFinder = (value: number) => Math.abs(Math.min(value, size - 1 - value) - 3);
+  return Array.from({ length: size * size }, (_, index) => {
+    const x = index % size;
+    const y = Math.floor(index / size);
+    const ring = Math.max(fromFinder(x), fromFinder(y));
+    if (ring <= 4 && Math.min(x, y) < size / 2) return ring === 2 || ring === 4 ? '0' : '1';
+    return (x * 7 + y * 13 + x * y) % 5 < 2 ? '1' : '0';
+  }).join('');
+}
 
 const previewHandlers: PreviewHandlers = {
   mobile_events: () => undefined,
   mobile_player: ({ action }) => action.type === 'buffering' ? false : action.type === 'position' ? 0 : null,
   profile_status: () => demoLink,
   profile_select: ({ initial }) => {
+    clearTimeout(demoPairing);
     if (initial) {
       demoProfile = initial;
       demoRevision++;
@@ -494,7 +518,37 @@ const previewHandlers: PreviewHandlers = {
     demoRevision++;
     return true;
   },
-  profile_disconnect: () => { demoLink = null; },
+  profile_disconnect: () => {
+    clearTimeout(demoPairing);
+    demoLink = null;
+  },
+  device_listen: ({ onEvent }) => { demoEvents = onEvent; },
+  device_pair: ({ initial }) => {
+    if (!demoLink) demoProfile = initial;
+    clearTimeout(demoPairing);
+    demoPairing = setTimeout(() => {
+      linkDemo('Phone');
+      demoEvents?.onmessage({ type: 'linked' });
+    }, 6_000);
+    return { code: DEMO_CODE, modules: demoModules(), expiresIn: 300 };
+  },
+  device_pair_stop: () => clearTimeout(demoPairing),
+  device_link: ({ code }) => {
+    if (!code.startsWith('spdevice1:')) {
+      throw new Error('This is not a StreamsPlease device code. Show the QR code on your other device.');
+    }
+    demoProfile ||= serializeProfile(captureProfile(undefined, {
+      library: [], ratings: [], preferences: profilePreferences(DEFAULT_SETTINGS, true)
+    }, profileToken(), profileToken(), 0));
+    return linkDemo('Desktop');
+  },
+  device_scan: () => DEMO_CODE,
+  device_remove: ({ device }) => {
+    const devices = demoLink?.devices?.filter((known) => known.id !== device) ?? [];
+    demoLink = demoLink && devices.length ? { ...demoLink, devices } : null;
+    if (!demoLink) clearTimeout(demoPairing);
+    return demoLink;
+  },
   runtime_info: () => ({
     appVersion: `${manifest.version} (preview)`,
     engine: 'librqbit',

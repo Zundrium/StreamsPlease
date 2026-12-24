@@ -1,6 +1,7 @@
 import { onDestroy, untrack } from 'svelte';
 import { callBackend } from '$lib/backend';
 import type { LibraryStore } from '$lib/library-store.svelte';
+import { createRoomChannel } from '$lib/room/transport';
 import type { RatingsStore } from '$lib/ratings/store.svelte';
 import { loadSettings, readSettings, saveSettings, SETTINGS_SAVED, type AppSettings } from '$lib/settings';
 import type { SocialSession } from '$lib/social/session.svelte';
@@ -20,6 +21,7 @@ export function connectProfileSync(
 ): void {
   const sync = new ProfileSync({
     call: callBackend,
+    channel: createRoomChannel,
     journal: syncJournal,
     snapshot: () => {
       if (!ratings.ready) throw new Error('Your local ratings profile is unavailable.');
