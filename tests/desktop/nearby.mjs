@@ -29,6 +29,33 @@ async function linkProfiles(host, guest) {
 }
 
 async function confirmProfiles(host, guest) {
+  await acceptProfiles(host, guest);
+  await disconnect(host);
+  await button(guest, 'Sync now').click();
+  await expect(linked(guest)).toContainText('Offline', { timeout: 30_000 });
+  await joinGroup(host, guest);
+  await disconnect(guest);
+  await button(host, 'Sync now').click();
+  await expect(linked(host)).toContainText('Offline', { timeout: 30_000 });
+  await disconnect(host);
+  console.log('Passed native discovery, matching numbers, refusal, retry, sync, online and offline status, joining a group and disconnect');
+}
+
+async function joinGroup(host, guest) {
+  await button(host, 'My devices').click();
+  await button(host, 'Add a device').click();
+  const name = await host.getByText(/^Visible as Windows PC · /).innerText();
+  await button(guest, 'Find nearby').click();
+  await compare(guest, host, name.slice('Visible as '.length));
+  await acceptProfiles(host, guest);
+  await expect(linked(guest).getByRole('listitem')).toHaveCount(2);
+  const joined = linked(guest).getByRole('listitem').last();
+  await expect(joined).toContainText('Synced', { timeout: 60_000 });
+  await expect(button(guest, 'Sync now')).toBeEnabled({ timeout: 60_000 });
+  await expect(linked(host).getByRole('listitem')).toHaveCount(1);
+}
+
+async function acceptProfiles(host, guest) {
   await button(host, 'Codes match').click();
   await expect(linked(host)).toHaveCount(0);
   await button(guest, 'Codes match').click();
@@ -37,11 +64,6 @@ async function confirmProfiles(host, guest) {
     await expect(linked(page)).toContainText('Synced', { timeout: 30_000 });
     await expect(linked(page)).toContainText('Online', { timeout: 15_000 });
   }
-  await disconnect(guest);
-  await button(host, 'Sync now').click();
-  await expect(linked(host)).toContainText('Offline', { timeout: 30_000 });
-  await disconnect(host);
-  console.log('Passed native discovery, matching numbers, refusal, retry, sync, online and offline status, and disconnect');
 }
 
 async function disconnect(page) {

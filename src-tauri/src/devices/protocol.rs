@@ -9,12 +9,14 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tokio::time::timeout;
 
 use crate::{
+    profile_sync::profile_id,
     providers::{ConfigFile, ProviderOffer},
     room::{clean_name, is_playhead, validate_media, RoomMedia},
 };
 
-pub const ALPN: &[u8] = b"streamsplease/devices/6";
-const PREVIOUS_ALPN: &[u8] = b"streamsplease/devices/5";
+pub const ALPN: &[u8] = b"streamsplease/devices/7";
+const FILE_ALPN: &[u8] = b"streamsplease/devices/6";
+const URL_ALPN: &[u8] = b"streamsplease/devices/5";
 const PROFILE_ALPN: &[u8] = b"streamsplease/devices/4";
 const LEGACY_ALPN: &[u8] = b"streamsplease/devices/3";
 pub const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
@@ -24,12 +26,13 @@ pub const MAX_MESSAGE_BYTES: usize = 20_000_000;
 const MAX_PROVIDER_BYTES: usize = 8 * 1024;
 const MAX_COPY_BYTES: usize = ConfigFile::MAX_ENCODED_BYTES + MAX_PROVIDER_BYTES;
 pub const OUTDATED: &str = "That device needs a newer StreamsPlease version.";
+pub const OUTDATED_PAIRING: &str = "Update StreamsPlease on the other device first.";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const CODE_PREFIX: &str = "spdevice1:";
 const MAX_CODE_LENGTH: usize = 160;
 const UNREACHABLE: &str =
     "Not reachable. Open StreamsPlease on that device, or remove it here if you unlinked it there.";
-const INTERRUPTED: &str = "The connection to that device was interrupted.";
+pub(super) const INTERRUPTED: &str = "The connection to that device was interrupted.";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -78,9 +81,19 @@ impl Playback {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hello {
+    pub ticket: String,
+    pub name: String,
+    pub profile: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
     Pair { ticket: String, name: String },
+    Connect(Hello),
+    Adopt { contents: String },
     Read { known: String },
     Write { expected: String, contents: String },
     Playing { playback: Option<Playback> },
@@ -103,6 +116,7 @@ impl Request {
     fn reply_bounds(&self) -> (Duration, usize) {
         match self {
             Self::ProviderOffer {} => (HELLO_TIMEOUT, MAX_PROVIDER_BYTES),
+            Self::Connect(_) | Self::Adopt { .. } => (TRANSFER_TIMEOUT, MAX_PROVIDER_BYTES),
             Self::ProviderCopy {} => (TRANSFER_TIMEOUT, MAX_COPY_BYTES),
             _ => (TRANSFER_TIMEOUT, MAX_MESSAGE_BYTES),
         }
@@ -116,6 +130,12 @@ pub enum Reply {
         name: String,
         contents: String,
     },
+    Connected {
+        name: String,
+    },
+    SendProfile {},
+    OtherGroup {},
+    Full {},
     Profile {
         contents: String,
     },
@@ -164,9 +184,13 @@ pub type Peers =
     std::sync::Arc<std::sync::Mutex<std::collections::HashMap<PublicKey, std::net::SocketAddr>>>;
 
 fn older_alpns() -> Vec<Vec<u8>> {
-    [PREVIOUS_ALPN, PROFILE_ALPN, LEGACY_ALPN]
+    [FILE_ALPN, URL_ALPN, PROFILE_ALPN, LEGACY_ALPN]
         .map(Vec::from)
         .into()
+}
+
+fn shares_files(alpn: &[u8]) -> bool {
+    [ALPN, FILE_ALPN].contains(&alpn)
 }
 
 #[derive(Default)]
@@ -256,18 +280,29 @@ impl Network {
 
     pub(super) async fn pair(
         &self,
+        connection: Connection,
+        request: &Request,
+        contents: Option<String>,
+    ) -> Result<Reply, String> {
+        let reply = propose(&connection, request, contents).await;
+        if matches!(reply, Ok(Reply::Paired { .. } | Reply::Connected { .. })) {
+            self.observe(&connection);
+        }
+        connection.close(0u32.into(), b"done");
+        reply
+    }
+
+    pub(super) async fn dial(
+        &self,
         endpoint: &Endpoint,
         id: PublicKey,
-        request: &Request,
         direct: Option<SocketAddr>,
-    ) -> Result<Reply, String> {
-        if let Some(addr) = direct {
-            return self
-                .ask_at(endpoint, self.relays(id, Some(addr)), request)
-                .await;
+    ) -> Result<Connection, String> {
+        if direct.is_some() {
+            return self.connect(endpoint, self.relays(id, direct)).await;
         }
         self.ready(endpoint).await?;
-        self.ask(endpoint, id, request).await
+        self.connect(endpoint, self.address(id)).await
     }
 
     pub async fn ask(
@@ -276,20 +311,8 @@ impl Network {
         id: PublicKey,
         request: &Request,
     ) -> Result<Reply, String> {
-        self.ask_at(endpoint, self.address(id), request).await
-    }
-
-    async fn ask_at(
-        &self,
-        endpoint: &Endpoint,
-        addr: EndpointAddr,
-        request: &Request,
-    ) -> Result<Reply, String> {
-        let connection = self.connect(endpoint, addr).await?;
+        let connection = self.connect(endpoint, self.address(id)).await?;
         let reply = transfer(&connection, request).await;
-        if matches!(reply, Ok(Reply::Paired { .. })) {
-            self.observe(&connection);
-        }
         connection.close(0u32.into(), b"done");
         reply
     }
@@ -324,6 +347,19 @@ pub(super) async fn bind_loopback(builder: iroh::endpoint::Builder, peers: &Peer
     endpoint
 }
 
+async fn propose(
+    connection: &Connection,
+    request: &Request,
+    contents: Option<String>,
+) -> Result<Reply, String> {
+    match (transfer(connection, request).await?, contents) {
+        (Reply::SendProfile {}, Some(contents)) => {
+            transfer(connection, &Request::Adopt { contents }).await
+        }
+        (reply, _) => Ok(reply),
+    }
+}
+
 async fn transfer(connection: &Connection, request: &Request) -> Result<Reply, String> {
     timeout(request.reply_bounds().0, exchange(connection, request))
         .await
@@ -331,9 +367,7 @@ async fn transfer(connection: &Connection, request: &Request) -> Result<Reply, S
 }
 
 async fn exchange(connection: &Connection, request: &Request) -> Result<Reply, String> {
-    if request.is_provider() && ![ALPN, PREVIOUS_ALPN].contains(&connection.alpn()) {
-        return Err(OUTDATED.into());
-    }
+    check_version(connection.alpn(), request)?;
     let (mut send, mut recv) = connection.open_bi().await.map_err(|_| INTERRUPTED)?;
     let legacy = legacy_request(connection.alpn(), request);
     write(&mut send, legacy.as_ref().unwrap_or(request)).await?;
@@ -341,9 +375,19 @@ async fn exchange(connection: &Connection, request: &Request) -> Result<Reply, S
     check_copy(connection.alpn(), request, reply)
 }
 
+fn check_version(alpn: &[u8], request: &Request) -> Result<(), String> {
+    if matches!(request, Request::Connect(_)) && alpn != ALPN {
+        return Err(OUTDATED_PAIRING.into());
+    }
+    if request.is_provider() && !shares_files(alpn) && alpn != URL_ALPN {
+        return Err(OUTDATED.into());
+    }
+    Ok(())
+}
+
 fn check_copy(alpn: &[u8], request: &Request, reply: Reply) -> Result<Reply, String> {
     match (request, &reply) {
-        (Request::ProviderCopy {}, Reply::ProviderUrl { url: None }) if alpn != ALPN => {
+        (Request::ProviderCopy {}, Reply::ProviderUrl { url: None }) if !shares_files(alpn) => {
             Err(OUTDATED.into())
         }
         _ => Ok(reply),
@@ -352,7 +396,7 @@ fn check_copy(alpn: &[u8], request: &Request, reply: Reply) -> Result<Reply, Str
 
 fn legacy_request(alpn: &[u8], request: &Request) -> Option<Request> {
     match request {
-        Request::ProviderCopy {} if alpn != ALPN => Some(Request::ProviderUrl {}),
+        Request::ProviderCopy {} if !shares_files(alpn) => Some(Request::ProviderUrl {}),
         Request::Playing { playback } if alpn == LEGACY_ALPN => {
             let mut data = playback.clone()?;
             data.room_name = None;
@@ -389,6 +433,20 @@ pub async fn receive(
         .map_err(|_| INTERRUPTED)?
 }
 
+pub(super) async fn receive_profile(
+    connection: &Connection,
+    mut send: SendStream,
+    profile: &str,
+) -> Result<(SendStream, String), String> {
+    write(&mut send, &Reply::SendProfile {}).await?;
+    match receive(connection, true).await? {
+        (send, Request::Adopt { contents }) if profile_id(&contents)? == profile => {
+            Ok((send, contents))
+        }
+        _ => Err(INTERRUPTED.into()),
+    }
+}
+
 async fn accept(connection: &Connection, limit: usize) -> Result<(SendStream, Request), String> {
     let (send, mut recv) = connection.accept_bi().await.map_err(|_| INTERRUPTED)?;
     Ok((send, read(&mut recv, limit).await?))
@@ -396,7 +454,7 @@ async fn accept(connection: &Connection, limit: usize) -> Result<(SendStream, Re
 
 fn adapt_reply(alpn: &[u8], reply: &mut Reply) {
     match reply {
-        Reply::ProviderOffer { offer, file: true } if alpn != ALPN => *offer = None,
+        Reply::ProviderOffer { offer, file: true } if !shares_files(alpn) => *offer = None,
         Reply::Playing {
             playback: Some(data),
         } if alpn == LEGACY_ALPN => data.room_name = None,

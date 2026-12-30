@@ -122,6 +122,7 @@ export class ProfileSync {
     if (!isRecord(event) || this.closed) return;
     if (event.type === 'changed') void this.sync(false);
     if (event.type === 'linked') void this.linked();
+    if (event.type === 'pairingFailed' && this.offering) this.offerFailed(event.error);
     this.options.onDeviceEvent?.(event);
   }
 
@@ -131,6 +132,11 @@ export class ProfileSync {
       const link = await this.options.call('profile_status');
       if (link) await this.adopt(link, this.offered);
     });
+  }
+
+  private offerFailed(error: unknown): void {
+    this.endOffer();
+    this.error = errorMessage(error);
   }
 
   private endOffer(): void {
@@ -192,7 +198,7 @@ export class ProfileSync {
   }
 
   private async joinDevice(code: string | NearbyTarget): Promise<void> {
-    if (this.link || !this.ready) return;
+    if ((this.link && !this.link.devices) || !this.ready) return;
     await this.withdrawOffer();
     this.options.snapshot();
     await this.listen();

@@ -107,7 +107,7 @@ Press **OK** on a text field to type. For a slider, press **OK**, change it with
 
 Link the TV to bring your library, progress and friends to it, and to watch together with your phone or computer.
 
-1. On the TV, open **My devices** and choose **Add a device**. On your phone or computer, open **My devices → Find nearby** and select the name shown on the TV. If the phone or computer is already linked to another device, choose **Add a device** there and **Find nearby** on the TV.
+1. On the TV, open **My devices** and choose **Add a device**. On your phone or computer, open **My devices → Find nearby** and select the name shown on the TV. This also works when the phone or computer is already linked to other devices.
 2. Check all six digits on both screens. If they match, choose **Codes match** on both within a minute. Use the D-pad and **OK** on the TV.
 3. If the TV has no provider configuration, it asks to [copy it](#copy-the-configuration-to-another-device) from the linked device, so you do not have to type its link with the remote.
 

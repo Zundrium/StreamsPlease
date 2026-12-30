@@ -23,7 +23,8 @@ let demoPausedAt = 0;
 const DEMO_CODE = 'spdevice1:preview#preview';
 
 function linkDemo(device: string): ProfileLink {
-  const devices = [...demoLink?.devices ?? [], { id: device.toLowerCase() + '-' + Date.now(), name: device }];
+  const known = demoLink?.devices?.filter(({ name }) => name !== device) ?? [];
+  const devices = [...known, { id: device.toLowerCase() + '-' + Date.now(), name: device }];
   demoLink = { id: JSON.parse(demoProfile).id, name: '', devices };
   return demoLink;
 }

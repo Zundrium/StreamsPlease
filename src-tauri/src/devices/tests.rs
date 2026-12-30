@@ -15,6 +15,7 @@ use crate::{
 use iroh::PublicKey;
 use tokio::time::timeout;
 
+mod pairing;
 mod providers;
 
 struct Machine {

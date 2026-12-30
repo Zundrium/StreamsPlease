@@ -47,6 +47,9 @@ type EventSink = Box<dyn Fn(DeviceEvent) + Send + Sync>;
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum DeviceEvent {
     Linked,
+    PairingFailed {
+        error: String,
+    },
     Changed,
     Playing {
         device: String,
@@ -73,12 +76,20 @@ pub struct DevicePairing {
 #[derive(Default)]
 struct Links {
     loaded: bool,
+    key: Option<SecretKey>,
     store: Option<Arc<Store>>,
     endpoint: Option<Endpoint>,
     pairing: Option<Pairing>,
 }
 
 impl Links {
+    fn key(&mut self, store: Option<&Store>) -> SecretKey {
+        match store {
+            Some(store) => store.key.clone(),
+            None => self.key.get_or_insert_with(SecretKey::generate).clone(),
+        }
+    }
+
     async fn close(&mut self) {
         self.pairing = None;
         if let Some(endpoint) = self.endpoint.take() {
@@ -155,7 +166,7 @@ impl Devices {
         if let Some(endpoint) = links.endpoint.as_ref().filter(|open| !open.is_closed()) {
             return Ok(endpoint.clone());
         }
-        let key = store.map_or_else(SecretKey::generate, |store| store.key.clone());
+        let key = links.key(store);
         let endpoint = self.network.bind(key).await?;
         tokio::spawn(self.clone().listen(endpoint.clone()));
         links.endpoint = Some(endpoint.clone());
@@ -206,6 +217,7 @@ impl Devices {
         let directory = self.directory.clone();
         blocking(move || Store::delete(&directory)).await?;
         links.store = None;
+        links.key = None;
         links.loaded = true;
         Ok(())
     }

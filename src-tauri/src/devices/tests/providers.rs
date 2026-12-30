@@ -199,6 +199,20 @@ async fn the_first_release_gets_a_url_and_sees_no_file() {
     assert_eq!(url, json!({ "type": "providerUrl", "url": null }));
 }
 
+#[tokio::test]
+async fn the_previous_version_still_shares_a_file() {
+    let peers = Peers::default();
+    let (desktop, phone) = linked(&peers).await;
+    let peer = phone.peer().await;
+    let older = impersonate(&peers, desktop, b"streamsplease/devices/6").await;
+    answer_all(older, vec![file("a.json", "{}".into())]);
+    let shared = phone.devices.provider_copy(&peer).await.unwrap();
+    assert_eq!(
+        shared,
+        SharedConfig::File(ConfigFile::new("a.json", "{}".into()))
+    );
+}
+
 async fn accept_silently(endpoint: Endpoint) {
     while let Some(incoming) = endpoint.accept().await {
         incoming.await.unwrap().closed().await;

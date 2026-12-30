@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use iroh::{
-    endpoint::{Connection, Incoming},
+    endpoint::{Connection, Incoming, SendStream},
     Endpoint, PublicKey, SecretKey,
 };
 use tokio::{
@@ -43,13 +43,30 @@ impl Devices {
         }
     }
 
-    async fn serve(&self, connection: &Connection, key: SecretKey) -> Result<(), String> {
-        let peer = connection.remote_id();
+    async fn member(&self, peer: PublicKey) -> Option<Arc<Store>> {
         let store = self.links.lock().await.store.clone();
-        let store = store.filter(|store| store.knows(peer));
-        let _permit = self.limit_strangers(store.is_some())?;
-        let (send, request) = receive(connection, store.is_some()).await?;
-        let store = store.filter(|store| store.knows(peer));
+        store.filter(|store| store.knows(peer))
+    }
+
+    async fn serve(&self, connection: &Connection, key: SecretKey) -> Result<(), String> {
+        let linked = self.member(connection.remote_id()).await.is_some();
+        let _permit = self.limit_strangers(linked)?;
+        let (send, request) = receive(connection, linked).await?;
+        if let Request::Connect(hello) = request {
+            return self.welcome(connection, send, key, hello).await;
+        }
+        self.respond(connection, send, key, request).await
+    }
+
+    async fn respond(
+        &self,
+        connection: &Connection,
+        send: SendStream,
+        key: SecretKey,
+        request: Request,
+    ) -> Result<(), String> {
+        let peer = connection.remote_id();
+        let store = self.member(peer).await;
         let linked = store.is_some();
         let (reply, event) = self.dispatch(peer, key, store, request).await?;
         self.report_event(connection, linked, event);
@@ -57,7 +74,12 @@ impl Devices {
         Ok(())
     }
 
-    fn report_event(&self, connection: &Connection, linked: bool, event: Option<DeviceEvent>) {
+    pub(super) fn report_event(
+        &self,
+        connection: &Connection,
+        linked: bool,
+        event: Option<DeviceEvent>,
+    ) {
         if linked || matches!(event, Some(DeviceEvent::Linked)) {
             self.network.observe(connection);
         }

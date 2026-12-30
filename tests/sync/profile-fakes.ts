@@ -98,6 +98,10 @@ class Machine extends ProfileFile {
     this.channel = onEvent;
   }
 
+  add(device: string) {
+    this.links = [...this.links.filter((id) => id !== device), device];
+  }
+
   link(): ProfileLink | null {
     if (!this.links.length) return null;
     return { id: this.id, name: '', devices: this.links.map((id) => ({ id, name: id })) };
@@ -147,13 +151,22 @@ export class FakeHome {
   private link(own: Machine): ProfileLink {
     if (!this.offer) throw new Error('Expired');
     const { host, contents } = this.offer;
-    host.contents ||= contents;
-    host.links.push(own.name);
-    own.contents = host.contents;
-    own.links = [host.name];
     this.offer = undefined;
+    this.share(host, own, contents);
+    host.add(own.name);
+    own.add(host.name);
     host.channel?.onmessage({ type: 'linked' });
     return own.link()!;
+  }
+
+  private share(host: Machine, own: Machine, contents: string) {
+    if (host.links.length && own.links.length && host.id !== own.id) {
+      const error = 'Both devices already belong to another group. Disconnect one of them first.';
+      host.channel?.onmessage({ type: 'pairingFailed', error });
+      throw new Error(error);
+    }
+    if (own.links.length) host.contents = own.contents;
+    else own.contents = host.contents ||= contents;
   }
 
   private reach(own: Machine, id: string | null): Machine {

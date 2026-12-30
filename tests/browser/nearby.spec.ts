@@ -75,10 +75,21 @@ test('find nearby shows computers, phones and TVs and links after matching', asy
   await expect(button(page, 'Disconnect')).toHaveCount(0);
   await button(page, 'Codes match').click();
   await expect(page.getByRole('list', { name: 'Linked devices' })).toBeVisible();
-  await expect(button(page, 'Find nearby')).toHaveCount(0);
   await button(page, 'Disconnect').click();
   await button(page, 'Confirm disconnect').click();
   await expect(button(page, 'Find nearby')).toBeVisible();
+});
+
+test('a linked device links another device that shows its code', async ({ page }) => {
+  await page.goto('/?devices=demo');
+  await profile(page);
+  await button(page, 'Find nearby').click();
+  await button(page, 'Connect to ' + tvName).click();
+  await button(page, 'Codes match').click();
+  const devices = page.getByRole('list', { name: 'Linked devices' }).getByRole('listitem');
+  await expect(devices).toHaveCount(4);
+  await expect(devices.last()).toContainText('Android TV');
+  await expect(button(page, 'Enter code')).toBeEnabled();
 });
 
 test('profile offers show a QR code and require consent to a nearby match', async ({ page }) => {

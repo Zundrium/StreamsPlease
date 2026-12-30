@@ -47,7 +47,7 @@
   function join(event: SubmitEvent) {
     event.preventDefault();
     void sync.join(input.trim()).then(() => {
-      if (sync.link) entering = false;
+      if (!sync.error) entering = false;
     });
   }
 </script>
@@ -76,30 +76,26 @@
       <Button variant="ghost" class="justify-self-start" data-mobile-back onclick={() => sync.stopPairing()}>Cancel</Button>
     </div>
   </div>
-{:else if sync.finding && !sync.link}
+{:else if sync.finding}
   <NearbyBrowser connect={target => sync.joinNearby(target)} {disabled} onCancel={() => (sync.finding = false)} />
 {:else}
   <div class="flex flex-wrap gap-2 [&>button]:max-sm:grow {sync.link ? 'max-sm:basis-full' : ''}">
     <Button class="gap-2" {disabled} onclick={() => { entering = false; void sync.pair(); }}>
       <QrCode class="size-4" /> Add a device
     </Button>
-    {#if !sync.link}
-      <Button variant="ghost" class="gap-2" {disabled} onclick={() => { entering = false; sync.finding = true; }}>
-        <Wifi class="size-4" /> Find nearby
-      </Button>
-    {/if}
-    {#if !sync.link && !isDesktop() && !isTelevision()}
+    <Button variant="ghost" class="gap-2" {disabled} onclick={() => { entering = false; sync.finding = true; }}>
+      <Wifi class="size-4" /> Find nearby
+    </Button>
+    {#if !isDesktop() && !isTelevision()}
       <Button variant="ghost" class="gap-2" {disabled} onclick={() => sync.scan()}>
         <ScanLine class="size-4" /> Scan QR code
       </Button>
     {/if}
-    {#if !sync.link}
-      <Button variant="ghost" class="gap-2" {disabled} aria-expanded={entering} onclick={() => (entering = !entering)}>
-        <Keyboard class="size-4" /> Enter code
-      </Button>
-    {/if}
+    <Button variant="ghost" class="gap-2" {disabled} aria-expanded={entering} onclick={() => (entering = !entering)}>
+      <Keyboard class="size-4" /> Enter code
+    </Button>
   </div>
-  {#if entering && !sync.link}
+  {#if entering}
     <form class="grid gap-2" onsubmit={join}>
       <Label for="device-code">Code from your other device</Label>
       <div class="flex gap-2">

@@ -163,6 +163,10 @@ impl Store {
         self.lock().iter().any(|device| device.id == id)
     }
 
+    pub fn has_room(&self, id: PublicKey) -> bool {
+        self.knows(id) || self.devices().len() < MAX_DEVICES
+    }
+
     pub fn add(&self, device: Device) -> Result<(), String> {
         let mut current = self.lock();
         let mut devices = current.clone();
