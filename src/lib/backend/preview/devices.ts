@@ -1,10 +1,10 @@
 import { PREVIEW_PEOPLE, previewInvite } from '$lib/backend/preview/social';
 import { SINTEL_MAGNET } from '$lib/backend/preview/torrent';
-import { previewCompare, previewSelect, previewStop, scenario } from '$lib/backend/preview/nearby';
+import { previewBrowse, previewCompare, previewSelect, previewStop, scenario } from '$lib/backend/preview/nearby';
 import { DEFAULT_SETTINGS } from '$lib/settings/preferences';
 import { captureProfile, profilePreferences, profileToken, serializeProfile } from '$lib/sync/profile';
 import type { RoomChannel } from '$lib/room/protocol';
-import type { DevicePlayback, ProfileLink } from '$lib/sync/types';
+import type { DevicePairing, DevicePlayback, ProfileLink } from '$lib/sync/types';
 import type { PreviewHandlers } from '$lib/backend/preview/types';
 
 let demoLink: ProfileLink | null = null;
@@ -41,6 +41,10 @@ function demoModules(): string {
   }).join('');
 }
 
+function demoOffer(): DevicePairing {
+  return { code: DEMO_CODE, modules: demoModules(), expiresIn: 300 };
+}
+
 function stopPairing(): void {
   clearTimeout(demoPairing);
   previewStop('offer');
@@ -49,7 +53,8 @@ function stopPairing(): void {
 function advertise(onNearby: RoomChannel): void {
   stopPairing();
   if (scenario('nearby') === 'blocked') return onNearby.onmessage({ type: 'unavailable' });
-  onNearby.onmessage({ type: 'visible', name: 'Windows PC · HX6J' });
+  onNearby.onmessage({ type: 'visible', name: 'Windows PC · DEMO' });
+  if (scenario('nearby') !== 'request') return;
   demoPairing = setTimeout(async () => {
     if (!await previewCompare('offer', onNearby, 'Android phone')) return;
     linkDemo('Phone');
@@ -117,11 +122,16 @@ export const deviceHandlers = {
     stopPairing();
     demoLink = null;
   },
+  nearby_browse: args => previewBrowse(args, demoLink?.devices?.map(({ name }) => name) ?? []),
   device_listen: ({ onEvent }) => { demoEvents = onEvent; },
   device_pair: ({ initial, onNearby }) => {
     if (!demoLink) demoProfile = initial;
     advertise(onNearby);
-    return { code: DEMO_CODE, modules: demoModules(), expiresIn: 300 };
+    return demoOffer();
+  },
+  device_pair_renew: ({ initial }) => {
+    if (!demoLink) demoProfile = initial;
+    return demoOffer();
   },
   device_pair_stop: stopPairing,
   device_link: ({ code }) => joinDemo(code),

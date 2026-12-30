@@ -48,6 +48,7 @@ const COMMANDS: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_han
     nearby::nearby_stop,
     nearby::nearby_confirm,
     devices::device_pair,
+    devices::device_pair_renew,
     devices::device_pair_stop,
     devices::device_link,
     devices::local::device_nearby,

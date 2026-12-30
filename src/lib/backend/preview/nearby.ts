@@ -39,13 +39,19 @@ export function previewStop(session: string): void {
   search = undefined;
 }
 
-export function previewBrowse(args: BackendArgs<'nearby_browse'>): Promise<void> {
+function list(target: Search, devices: NearbyDevice[]): void {
+  if (search === target) target.onEvent.onmessage({ type: 'devices', devices });
+}
+
+export function previewBrowse(args: BackendArgs<'nearby_browse'>, linked: string[]): Promise<void> {
   if (search) previewStop(search.session);
+  const strangers = scenario('nearby') === 'empty' ? [] : samples.filter(({ name }) => !linked.some(known => name.startsWith(known)));
   if (scenario('nearby') === 'blocked') throw new Error('Nearby discovery is unavailable. Check your network or use a QR code.');
-  const devices = scenario('nearby') === 'empty' ? [] : samples;
   return new Promise(finish => {
-    search = { ...args, finish };
-    args.onEvent.onmessage({ type: 'devices', devices });
+    const current = search = { ...args, finish };
+    list(current, strangers);
+    if (scenario('nearby') !== 'changing') return;
+    setTimeout(() => list(current, strangers.slice(1)), 4_000);
   });
 }
 

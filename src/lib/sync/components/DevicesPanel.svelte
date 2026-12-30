@@ -40,63 +40,55 @@
     {/if}
   {/if}
 
-  {#if !sync.pairingOpen}
-    {#if devices}
-      <div class="flex items-center justify-between gap-2">
-        <h3 class="font-semibold">Linked devices</h3>
-        <p class="text-xs text-(--text)/65 tabular-nums" role="status">{handoff.onlineCount} of {devices.length} online</p>
-      </div>
-      <ul class="grid min-w-0 gap-2" aria-label="Linked devices">
-        {#each devices as device (device.id)}
-          <DeviceRow {device} {handoff} {presence} />
-        {/each}
-      </ul>
-    {:else if sync.link}
-      <div class="grid min-w-0 gap-2 rounded-2xl bg-(--text)/5 p-4">
-        <h3 class="flex items-center gap-2 font-semibold"><CloudCheck class="size-4 text-chart-1" /> Automatic file sync</h3>
-        <p class="wrap-anywhere">{sync.link.name}</p>
-        <p class="text-xs leading-5 text-(--text)/65" role="status">
-          {sync.lastSync ? 'Last file sync ' + new Date(sync.lastSync).toLocaleString() : 'Waiting for first sync.'}
-          Your provider handles uploads. Disconnect the file to link a device directly.
-        </p>
-      </div>
-    {:else}
-      <div class="grid gap-1.5">
-        <h3 class="font-semibold">Link a phone or computer</h3>
-        <p class="leading-relaxed text-(--text)/70">
-          Choose <strong>Add a device</strong> here and <strong>Find nearby</strong> on the other device.
-          Your library, progress, ratings, preferences and friends sync while both apps are open.
-        </p>
-      </div>
-    {/if}
+  {#if devices}
+    <div class="flex items-center justify-between gap-2">
+      <h3 class="font-semibold">Linked devices</h3>
+      <p class="text-xs text-(--text)/65 tabular-nums" role="status">{handoff.onlineCount} of {devices.length} online</p>
+    </div>
+    <ul class="grid min-w-0 gap-2" aria-label="Linked devices">
+      {#each devices as device (device.id)}
+        <DeviceRow {device} {handoff} {presence} />
+      {/each}
+    </ul>
+  {:else if sync.link}
+    <div class="grid min-w-0 gap-2 rounded-2xl bg-(--text)/5 p-4">
+      <h3 class="flex items-center gap-2 font-semibold"><CloudCheck class="size-4 text-chart-1" /> Automatic file sync</h3>
+      <p class="wrap-anywhere">{sync.link.name}</p>
+      <p class="text-xs leading-5 text-(--text)/65" role="status">
+        {sync.lastSync ? 'Last file sync ' + new Date(sync.lastSync).toLocaleString() : 'Waiting for first sync.'}
+        Your provider handles uploads.
+      </p>
+      <p class="leading-relaxed">This device is not visible to others while a profile file is linked. Disconnect the file to link a device directly.</p>
+    </div>
+  {:else}
+    <p class="leading-relaxed text-(--text)/70">
+      Link a phone, TV or computer. Your library, progress, ratings, preferences and friends sync while both apps are open.
+    </p>
   {/if}
 
-  <div class={devices && !sync.pairingOpen && !disconnecting ? 'flex flex-wrap items-center gap-2' : 'grid min-w-0 gap-3'}>
-    {#if !sync.link || (devices && !disconnecting)}
-      <DeviceLink />
-    {/if}
-    {#if !sync.pairingOpen && sync.link}
-      {#if disconnecting}
-        <div class="grid gap-2 rounded-2xl bg-(--text)/5 p-3" role="group" aria-label="Confirm disconnection">
-          <p>{devices ? 'Disconnect all linked devices?' : 'Stop syncing with this file?'}</p>
-          <p class="text-xs text-(--text)/70">{devices ? 'Each device keeps its local profile.' : 'Your file and local profile stay intact.'}</p>
-          <div class="flex flex-wrap justify-end gap-2">
-            <Button size="sm" variant="ghost" onclick={() => (disconnecting = false)}>Cancel</Button>
-            <Button size="sm" variant="destructive" disabled={!sync.ready} onclick={disconnect}>Confirm disconnect</Button>
-          </div>
-        </div>
-      {:else}
-        <div class="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="ghost" class="gap-1.5" {disabled} onclick={() => { refresh(); void sync.sync(); }}>
-            {#if sync.busy}<Spinner class="size-3.5" /> Syncing…{:else}<RefreshCw class="size-3.5" /> Sync now{/if}
-          </Button>
-          <Button size="sm" variant="ghost" class="gap-1.5 bg-transparent" disabled={!sync.ready} onclick={() => (disconnecting = true)}>
-            <Unlink class="size-3.5" /> Disconnect
-          </Button>
-        </div>
-      {/if}
-    {/if}
-  </div>
+  {#if sync.link && disconnecting}
+    <div class="grid gap-2 rounded-2xl bg-(--text)/5 p-3" role="group" aria-label="Confirm disconnection">
+      <p>{devices ? 'Disconnect all linked devices?' : 'Stop syncing with this file?'}</p>
+      <p class="text-xs text-(--text)/70">{devices ? 'Each device keeps its local profile.' : 'Your file and local profile stay intact.'}</p>
+      <div class="flex flex-wrap justify-end gap-2">
+        <Button size="sm" variant="ghost" onclick={() => (disconnecting = false)}>Cancel</Button>
+        <Button size="sm" variant="destructive" disabled={!sync.ready} onclick={disconnect}>Confirm disconnect</Button>
+      </div>
+    </div>
+  {:else if sync.link}
+    <div class="flex flex-wrap items-center gap-2">
+      <Button size="sm" variant="ghost" class="gap-1.5" {disabled} onclick={() => { refresh(); void sync.sync(); }}>
+        {#if sync.busy}<Spinner class="size-3.5" /> Syncing…{:else}<RefreshCw class="size-3.5" /> Sync now{/if}
+      </Button>
+      <Button size="sm" variant="ghost" class="gap-1.5 bg-transparent" disabled={!sync.ready} onclick={() => (disconnecting = true)}>
+        <Unlink class="size-3.5" /> Disconnect
+      </Button>
+    </div>
+  {/if}
+
+  {#if devices || !sync.link}
+    <div class="grid min-w-0 gap-4 {devices ? 'border-t border-(--text)/10 pt-4' : ''}"><DeviceLink /></div>
+  {/if}
 
   {#if !sync.pairingOpen && !sync.link}
     <div class="grid gap-1 border-t border-(--text)/10 pt-2">

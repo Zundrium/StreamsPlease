@@ -4,7 +4,10 @@ use iroh::SecretKey;
 use serde_json::Value;
 use std::time::Duration;
 use tauri::ipc::InvokeResponseBody;
-use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
+use tokio::{
+    sync::mpsc::{unbounded_channel, UnboundedReceiver},
+    time::timeout,
+};
 
 const ADDRESSES: [&str; 6] = [
     "192.168.0.5",
@@ -20,6 +23,7 @@ fn change(instance: &str, port: u16) -> Change {
         instance: instance.into(),
         port,
         tv: false,
+        tag: String::new(),
         addresses: ADDRESSES.map(|s| s.parse().unwrap()).into(),
     }
 }
@@ -67,7 +71,7 @@ fn a_tv_keeps_the_name_older_devices_accept_and_is_listed_as_a_tv() {
 fn only_devices_in_the_current_search_can_be_selected() {
     let nearby = Nearby::default();
     let name = Platform::Pc.instance(SecretKey::generate().public());
-    let search = Search::new("one".into(), channel().0);
+    let search = Search::new("one".into(), channel().0, Vec::new());
     nearby.start(search.clone()).unwrap();
     search.update(change(&name, 5544)).unwrap();
     assert!(nearby.target("one", &name).is_ok());
@@ -79,8 +83,8 @@ fn only_devices_in_the_current_search_can_be_selected() {
 #[test]
 fn old_search_cleanup_does_not_cancel_its_replacement() {
     let nearby = Nearby::default();
-    let old = Search::new("old".into(), channel().0);
-    let current = Search::new("current".into(), channel().0);
+    let old = Search::new("old".into(), channel().0, Vec::new());
+    let current = Search::new("current".into(), channel().0, Vec::new());
     nearby.start(old.clone()).unwrap();
     nearby.start(current.clone()).unwrap();
     nearby.stop("old");
@@ -93,7 +97,7 @@ fn old_search_cleanup_does_not_cancel_its_replacement() {
 #[test]
 fn discovery_limits_the_list_and_never_sends_socket_addresses() {
     let (events, mut updates) = channel();
-    let search = Search::new(new_ticket(), events);
+    let search = Search::new(new_ticket(), events, Vec::new());
     for _ in 0..MAX_RESULTS + 4 {
         let instance = Platform::Phone.instance(SecretKey::generate().public());
         search.update(change(&instance, 3456)).unwrap();
@@ -103,6 +107,36 @@ fn discovery_limits_the_list_and_never_sends_socket_addresses() {
     assert_eq!(first["type"], "devices");
     assert_eq!(first["devices"][0].as_object().unwrap().len(), 3);
     assert!(!first.to_string().contains("192.168"));
+}
+
+#[test]
+fn own_and_linked_devices_stay_out_of_the_list_but_older_versions_are_shown() {
+    let linked = SecretKey::generate().public();
+    let search = Search::new("one".into(), channel().0, vec![linked]);
+    let listed = |key: Option<PublicKey>| {
+        let name = Platform::Pc.instance(SecretKey::generate().public());
+        let mut found = change(&name, 5544);
+        found.tag = key.map(|key| tag(key, &name)).unwrap_or_default();
+        search.update(found).unwrap();
+        search.devices.lock().unwrap().contains_key(&name)
+    };
+    assert!(!listed(Some(linked)));
+    assert!(listed(Some(SecretKey::generate().public())));
+    assert!(listed(None));
+}
+
+#[test]
+fn renewing_extends_only_the_running_search() {
+    let nearby = Nearby::default();
+    let old = Search::new("old".into(), channel().0, Vec::new());
+    let current = Search::new("current".into(), channel().0, Vec::new());
+    nearby.start(old.clone()).unwrap();
+    nearby.start(current.clone()).unwrap();
+    let ends = [&old, &current].map(|search| *search.deadline.borrow());
+    std::thread::sleep(Duration::from_millis(5));
+    nearby.extend();
+    assert_eq!(*old.deadline.borrow(), ends[0]);
+    assert!(*current.deadline.borrow() > ends[1]);
 }
 
 async fn incoming(endpoint: &Endpoint) -> Stream {

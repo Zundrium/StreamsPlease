@@ -1,10 +1,15 @@
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
+use iroh::PublicKey;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use tokio::{sync::oneshot, time::timeout};
 
-use super::{device_name, protocol::parse_code, Devices, ProfileLink, EXPIRED, FILE_LINKED};
+use super::{
+    device_name,
+    protocol::{encode_code, parse_code},
+    Devices, ProfileLink, EXPIRED, FILE_LINKED,
+};
 use crate::{
     nearby::{self, Event, Events, Nearby, Offer, Verified},
     profile_sync::has_file,
@@ -15,20 +20,12 @@ const DELIVERY: Duration = Duration::from_secs(5);
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Credential {
-    code: String,
+pub(super) struct Credential {
+    pub(super) code: String,
     port: u16,
 }
 
 impl Credential {
-    async fn publish(self, app: AppHandle, events: Events) -> Result<(), String> {
-        let offer = Offer::start(app, events).await?;
-        loop {
-            let peer = offer.accept().await?;
-            let _ = timeout(Duration::from_secs(15), self.deliver(peer)).await;
-        }
-    }
-
     async fn deliver(&self, mut peer: Verified) -> Result<(), String> {
         write_frame(&mut peer.stream.send, self).await?;
         let _ = peer.stream.send.finish();
@@ -48,20 +45,58 @@ impl Credential {
     }
 }
 
+struct Announcement {
+    devices: Arc<Devices>,
+    key: PublicKey,
+    events: Events,
+}
+
+impl Announcement {
+    fn new(devices: Arc<Devices>, key: PublicKey, events: Events) -> Self {
+        Self {
+            devices,
+            key,
+            events,
+        }
+    }
+
+    async fn publish(&self, app: AppHandle) -> Result<(), String> {
+        let offer = Offer::start(app, self.key, self.events.clone()).await?;
+        loop {
+            let peer = offer.accept().await?;
+            let _ = timeout(Duration::from_secs(15), self.deliver(peer)).await;
+        }
+    }
+
+    async fn deliver(&self, peer: Verified) -> Result<(), String> {
+        let credential = self.devices.links.lock().await.credential()?;
+        credential.deliver(peer).await
+    }
+
+    async fn run(self, app: AppHandle, stop: oneshot::Receiver<()>) {
+        tokio::select! {
+            _ = stop => (),
+            _ = self.publish(app) => {
+                let _ = self.events.send(Event::Unavailable);
+            }
+        }
+    }
+}
+
 impl Devices {
     pub(super) async fn advertise(
-        &self,
+        self: &Arc<Self>,
         app: AppHandle,
         events: Events,
         code: &str,
     ) -> Result<(), String> {
         let (stop, cancelled) = oneshot::channel();
-        let (_, ticket) = parse_code(code)?;
-        let mut links = self.links.lock().await;
-        let Some(credential) = links.credential(code.to_owned(), ticket, stop)? else {
+        let ticket = parse_code(code)?.1;
+        let Some(key) = self.links.lock().await.announce(&ticket, stop)? else {
             return events.send(Event::Unavailable).map_err(|_| EXPIRED.into());
         };
-        tokio::spawn(announce(credential, app, events, cancelled));
+        let announcement = Announcement::new(self.clone(), key, events);
+        tokio::spawn(announcement.run(app, cancelled));
         Ok(())
     }
 
@@ -82,33 +117,28 @@ impl Devices {
 }
 
 impl super::Links {
-    fn credential(
+    fn announce(
         &mut self,
-        code: String,
-        ticket: String,
+        ticket: &str,
         stop: oneshot::Sender<()>,
-    ) -> Result<Option<Credential>, String> {
-        let offer = self.pairing.as_mut().ok_or(EXPIRED)?;
-        if offer.ticket != ticket {
-            return Err(EXPIRED.into());
+    ) -> Result<Option<PublicKey>, String> {
+        let endpoint = self.endpoint.as_ref().ok_or(EXPIRED)?;
+        let offer = self.pairing.as_mut().filter(|offer| offer.ticket == ticket);
+        let offer = offer.ok_or(EXPIRED)?;
+        if nearby::port(endpoint).is_err() {
+            return Ok(None);
         }
-        let port = nearby::port(self.endpoint.as_ref().ok_or(EXPIRED)?).ok();
-        offer.nearby = port.map(|_| stop);
-        Ok(port.map(|port| Credential { code, port }))
+        offer.nearby = Some(stop);
+        Ok(Some(endpoint.id()))
     }
-}
 
-async fn announce(
-    credential: Credential,
-    app: AppHandle,
-    events: Events,
-    stop: oneshot::Receiver<()>,
-) {
-    tokio::select! {
-        _ = stop => (),
-        _ = credential.publish(app, events.clone()) => {
-            let _ = events.send(Event::Unavailable);
-        }
+    pub(super) fn credential(&self) -> Result<Credential, String> {
+        let endpoint = self.endpoint.as_ref().ok_or(EXPIRED)?;
+        let offer = self.pairing.as_ref().ok_or(EXPIRED)?;
+        Ok(Credential {
+            code: encode_code(endpoint.id(), &offer.ticket),
+            port: nearby::port(endpoint)?,
+        })
     }
 }
 

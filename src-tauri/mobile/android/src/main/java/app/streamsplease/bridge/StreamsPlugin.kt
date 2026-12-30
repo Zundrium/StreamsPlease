@@ -275,7 +275,8 @@ class StreamsPlugin(private val activity: Activity) : Plugin(activity) {
     fun scanCode(invoke: Invoke) {
         val options = ScanOptions()
             .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            .setPrompt("Scan the QR code on your other device")
+            .setCaptureActivity(ScannerActivity::class.java)
+            .addExtra(Intents.Scan.SHOW_MISSING_CAMERA_PERMISSION_DIALOG, false)
             .setBeepEnabled(false)
             .setOrientationLocked(false)
         try {
@@ -288,7 +289,7 @@ class StreamsPlugin(private val activity: Activity) : Plugin(activity) {
     @ActivityCallback
     fun codeScanned(invoke: Invoke, result: ActivityResult) {
         if (result.data?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true) {
-            return invoke.reject("Allow camera access to scan the QR code.")
+            return invoke.reject("Camera access is off. Allow it for StreamsPlease in the Android settings, or enter the code instead.")
         }
         val code = ScanIntentResult.parseActivityResult(result.resultCode, result.data).contents
         if (code == null) invoke.resolve() else invoke.resolveObject(code)

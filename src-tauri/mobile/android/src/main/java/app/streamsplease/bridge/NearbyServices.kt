@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSObject
 import java.net.Inet4Address
 
 private const val SERVICE = "_sp-pair-v1._udp"
@@ -25,19 +26,20 @@ class NearbyServices(context: Context, private val television: Boolean) {
         val key = args.getString("key")
         try {
             if (instance.isEmpty()) browse(key, invoke)
-            else advertise(key, instance, args.getInt("port"), invoke)
+            else advertise(key, instance, args, invoke)
         } catch (_: RuntimeException) {
             stop(key)
             invoke.reject(UNAVAILABLE)
         }
     }
 
-    private fun advertise(key: String, instance: String, port: Int, invoke: Invoke) {
+    private fun advertise(key: String, instance: String, args: JSObject, invoke: Invoke) {
         val info = NsdServiceInfo().apply {
             serviceName = instance
             serviceType = SERVICE
-            setPort(port)
+            port = args.getInt("port")
             setAttribute("v", "1")
+            setAttribute("tag", args.getString("tag"))
             if (television) setAttribute("platform", "tv")
         }
         offer?.stop()
@@ -157,12 +159,19 @@ private class Browser(
             resolving = false
             val name = source.serviceName
             if (active && info != null && services[name] === source) {
-                val tv = info.attributes["platform"]?.decodeToString() == "tv"
-                update(name, mapOf("instance" to name, "port" to info.port, "addresses" to addresses(info), "tv" to tv))
+                update(name, details(name, info))
             }
             resolveNext()
         }
     }
+
+    private fun details(name: String, info: NsdServiceInfo): Map<String, Any> = mapOf(
+        "instance" to name,
+        "port" to info.port,
+        "addresses" to addresses(info),
+        "tv" to (info.attributes["platform"]?.decodeToString() == "tv"),
+        "tag" to (info.attributes["tag"]?.decodeToString() ?: "")
+    )
 
     private fun addresses(info: NsdServiceInfo): List<String> {
         val hosts = if (Build.VERSION.SDK_INT >= 34) info.hostAddresses else listOfNotNull(info.host)

@@ -61,6 +61,7 @@ export type BackendCommands = {
   nearby_confirm: Command<{ request: string; accept: boolean }, void>;
   device_nearby: Command<NearbyTarget, ProfileLink>;
   device_pair: Command<{ initial: string; onNearby: RoomChannel }, DevicePairing>;
+  device_pair_renew: Command<{ initial: string }, DevicePairing>;
   device_pair_stop: Command<NoArgs, void>;
   device_link: Command<{ code: string }, ProfileLink>;
   device_scan: Command<NoArgs, string | null>;

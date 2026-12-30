@@ -3,6 +3,7 @@ use iroh::{
     EndpointAddr,
 };
 use serde_json::{json, Value};
+use tokio::sync::oneshot::{channel, error::TryRecvError, Receiver};
 
 use super::{super::protocol::bind_loopback, *};
 
@@ -80,6 +81,48 @@ async fn two_devices_of_one_group_add_each_other_once_and_refresh_the_name() {
     assert_eq!(names(&desktop).await, ["Phone", "Living room"]);
     assert_eq!(names(&tv).await.len(), 2);
     assert_eq!(tv.event().await, DeviceEvent::Linked);
+}
+
+async fn offering(peers: &Peers) -> (Machine, String) {
+    let machine = Machine::start(peers).await;
+    let code = machine.offer(profile('a', "start")).await;
+    (machine, code)
+}
+
+async fn delivered(machine: &Machine) -> String {
+    let links = machine.devices.links.lock().await;
+    links.credential().unwrap().code
+}
+
+async fn announce(machine: &Machine) -> Receiver<()> {
+    let (stop, stopped) = channel();
+    let mut links = machine.devices.links.lock().await;
+    links.pairing.as_mut().unwrap().nearby = Some(stop);
+    stopped
+}
+
+#[tokio::test]
+async fn renewing_replaces_the_code_and_keeps_the_device_visible() {
+    let peers = Peers::default();
+    let (desktop, old) = offering(&peers).await;
+    let phone = Machine::start(&peers).await;
+    let mut visible = announce(&desktop).await;
+    let code = desktop.devices.renew(profile('a', "later")).await;
+    let code = code.unwrap();
+    assert_eq!(visible.try_recv(), Err(TryRecvError::Empty));
+    assert_eq!(delivered(&desktop).await, code);
+    assert!(redeem(&phone, &old).await.is_err());
+    redeem(&phone, &code).await.unwrap();
+    assert_eq!(copy(&phone).await, profile('a', "later"));
+}
+
+#[tokio::test]
+async fn a_closed_offer_cannot_be_renewed() {
+    let desktop = Machine::start(&Peers::default()).await;
+    desktop.offer(profile('a', "start")).await;
+    desktop.devices.stop_pairing().await;
+    let renewed = desktop.devices.renew(profile('a', "late")).await;
+    assert_eq!(renewed.err().unwrap(), EXPIRED);
 }
 
 async fn other_group(peers: &Peers) -> Machine {

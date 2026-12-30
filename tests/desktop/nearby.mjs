@@ -6,6 +6,11 @@ import { checkNavigation } from './navigation.mjs';
 const code = page => page.getByLabel('Pairing code', { exact: true });
 const linked = page => page.getByRole('list', { name: 'Linked devices' });
 
+async function visibleName(page) {
+  const text = await page.getByText(/^Visible as Windows PC · /).innerText({ timeout: 25_000 });
+  return text.slice('Visible as '.length);
+}
+
 async function compare(sender, receiver, label) {
   const match = button(sender, 'Connect to ' + label);
   await match.click({ timeout: 25_000 });
@@ -16,16 +21,14 @@ async function compare(sender, receiver, label) {
 async function linkProfiles(host, guest) {
   await button(host, 'My devices').click();
   await button(guest, 'My devices').click();
-  await button(host, 'Add a device').click();
-  const name = await host.getByText(/^Visible as Windows PC · /).innerText();
-  await button(guest, 'Find nearby').click();
-  await compare(guest, host, name.slice('Visible as '.length));
+  await compare(guest, host, await visibleName(host));
   await button(guest, 'Codes match').click();
   await expect(linked(guest)).toHaveCount(0);
   await button(host, 'Decline').click();
   await expect(code(guest)).toHaveCount(0);
   await expect(linked(host)).toHaveCount(0);
-  await compare(guest, host, name.slice('Visible as '.length));
+  await expect(button(guest, 'Connect to ' + await visibleName(guest))).toHaveCount(0);
+  await compare(host, guest, await visibleName(guest));
 }
 
 async function confirmProfiles(host, guest) {
@@ -43,10 +46,7 @@ async function confirmProfiles(host, guest) {
 
 async function joinGroup(host, guest) {
   await button(host, 'My devices').click();
-  await button(host, 'Add a device').click();
-  const name = await host.getByText(/^Visible as Windows PC · /).innerText();
-  await button(guest, 'Find nearby').click();
-  await compare(guest, host, name.slice('Visible as '.length));
+  await compare(guest, host, await visibleName(host));
   await acceptProfiles(host, guest);
   await expect(linked(guest).getByRole('listitem')).toHaveCount(2);
   const joined = linked(guest).getByRole('listitem').last();
@@ -69,7 +69,7 @@ async function acceptProfiles(host, guest) {
 async function disconnect(page) {
   await button(page, 'Disconnect').click();
   await button(page, 'Confirm disconnect').click();
-  await expect(button(page, 'Find nearby')).toBeEnabled();
+  await expect(page.getByText(/^Visible as /)).toBeVisible({ timeout: 15_000 });
   await button(page, 'Close').click();
   await expect(button(page, 'My devices')).toBeVisible();
 }

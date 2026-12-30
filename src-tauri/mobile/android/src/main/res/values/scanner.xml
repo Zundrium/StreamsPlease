@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scanner_instruction">Point at the QR code on your other device. Move closer or further until it is sharp.</string>
+    <string name="scanner_preview">Camera preview. Tap to focus.</string>
+    <string name="scanner_light_on">Turn on light</string>
+    <string name="scanner_light_off">Turn off light</string>
+    <string name="scanner_cancel">Cancel</string>
+</resources>

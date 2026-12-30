@@ -126,6 +126,15 @@ impl Links {
             .filter(|pairing| pairing.expires > Instant::now())
     }
 
+    fn renew(&mut self, ticket: &str, initial: String) -> Result<String, String> {
+        let endpoint = self.endpoint.as_ref().ok_or(EXPIRED)?;
+        let pairing = self.pairing.as_mut().ok_or(EXPIRED)?;
+        pairing.ticket = ticket.into();
+        pairing.initial = initial;
+        pairing.expires = Instant::now() + PAIRING_TIME;
+        Ok(encode_code(endpoint.id(), ticket))
+    }
+
     fn check_target(&self, id: PublicKey) -> Result<(), String> {
         if self.endpoint.as_ref().is_some_and(|own| own.id() == id) {
             return Err("This is the code of this device. Use it on your other device.".into());
@@ -165,6 +174,14 @@ impl Devices {
         let ticket = new_ticket();
         let endpoint = self.offer(&ticket, name, initial).await?;
         let code = encode_code(endpoint.id(), &ticket);
+        self.schedule_expiry(ticket);
+        Ok(code)
+    }
+
+    pub(super) async fn renew(self: &Arc<Self>, initial: String) -> Result<String, String> {
+        profile_id(&initial)?;
+        let ticket = new_ticket();
+        let code = self.links.lock().await.renew(&ticket, initial)?;
         self.schedule_expiry(ticket);
         Ok(code)
     }

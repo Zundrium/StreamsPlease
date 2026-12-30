@@ -15,6 +15,8 @@ import {
 
 const CHANGE_DELAY = 1_200;
 const DEVICE_INTERVAL = 15_000;
+const RENEW_AFTER = 0.8;
+const RENEW_RETRY = 10_000;
 
 type DeviceStatus = { at?: number; error?: string };
 type Options = {
@@ -36,8 +38,7 @@ export class ProfileSync {
   error = $state('');
   unreadable = $state(false);
   pairing = $state.raw<DevicePairing | null>(null);
-  finding = $state(false);
-  readonly pairingOpen = $derived(this.finding || Boolean(this.pairing));
+  joining = $state(false);
   readonly nearby: NearbySession;
   devices = $state.raw<Record<string, DeviceStatus>>({});
   private readonly options: Options;
@@ -45,7 +46,11 @@ export class ProfileSync {
   private readonly queue = new SerialQueue();
   private base?: ProfileDocument;
   private offered?: ProfileDocument;
-  private offering = false;
+  private readonly offers = new SerialQueue();
+  offering = $state(false);
+  private discovering = false;
+  private turn = 0;
+  private renewal?: ReturnType<typeof setTimeout>;
   listening = $state(false);
   private saved?: string;
   private timer?: ReturnType<typeof setTimeout>;
@@ -55,6 +60,14 @@ export class ProfileSync {
   constructor(options: Options) {
     this.options = options;
     this.nearby = new NearbySession(options.call, options.channel);
+  }
+
+  get pairingOpen(): boolean {
+    return this.joining || Boolean(this.nearby.prompt);
+  }
+
+  get linkable(): boolean {
+    return this.ready && !this.unreadable && (!this.link || Boolean(this.link.devices));
   }
 
   private run(task: () => Promise<void>): Promise<void> {
@@ -81,28 +94,29 @@ export class ProfileSync {
         if (this.link) await this.exchangeAll(this.link);
       } finally {
         this.ready = true;
+        void this.restart();
       }
     });
   }
 
   connect(create: boolean): Promise<void> {
     return this.run(async () => {
-      if (this.link || !this.ready) return;
-      await this.withdrawOffer();
+      if (this.link || !this.ready || this.joining) return;
+      await this.withdraw();
       const local = this.options.snapshot();
       const initial = create ? captureProfile(undefined, local, profileToken(), this.writer, Date.now()) : undefined;
       const link = await this.options.call('profile_select', {
         initial: initial ? serializeProfile(initial) : null
       });
       if (link) await this.adopt(link, initial);
-    });
+    }).then(() => this.pairAgain());
   }
 
   private async adopt(link: ProfileLink, initial?: ProfileDocument): Promise<void> {
     if (this.closed) return;
-    this.finding = false;
     const known = new Set(this.link?.devices?.map(({ id }) => id));
     this.link = link;
+    void this.restart();
     const added = link.devices?.findLast(({ id }) => !known.has(id));
     if (added) this.options.onLinked?.(added);
     this.base ??= initial?.id === link.id
@@ -127,84 +141,148 @@ export class ProfileSync {
   }
 
   private linked(): Promise<void> {
+    this.endOffer();
     return this.run(async () => {
-      this.endOffer();
       const link = await this.options.call('profile_status');
       if (link) await this.adopt(link, this.offered);
-    });
+    }).then(() => this.pairAgain());
   }
 
   private offerFailed(error: unknown): void {
     this.endOffer();
-    this.error = errorMessage(error);
+    this.nearby.message = errorMessage(error);
+    void this.pairAgain();
   }
 
-  private endOffer(): void {
-    this.nearby.stop();
+  private endOffer(searching = false): void {
+    this.turn++;
+    clearTimeout(this.renewal);
     this.offering = false;
     this.pairing = null;
+    if (searching) this.nearby.hide();
+    else this.nearby.stop();
+  }
+
+  discover(): Promise<void> {
+    this.discovering = true;
+    return this.pair();
+  }
+
+  private pairAgain(): Promise<void> {
+    return this.discovering ? this.pair() : Promise.resolve();
+  }
+
+  private async restart(): Promise<void> {
+    if (this.joining) return;
+    await this.withdraw();
+    await this.pairAgain();
   }
 
   pair(): Promise<void> {
-    if (this.closed || this.offering || !this.ready || (this.link && !this.link.devices)) return Promise.resolve();
+    if (this.closed || this.offering || this.joining || !this.linkable) return Promise.resolve();
     this.offering = true;
-    return this.run(async () => {
-      if (!this.offering || (this.link && !this.link.devices)) return;
-      await this.showOffer().catch(reason => {
-        this.endOffer();
-        throw reason;
-      });
-    });
+    const turn = ++this.turn;
+    return this.offers.run(() => this.showOffer(turn).catch(reason => {
+      if (turn !== this.turn) return;
+      this.endOffer();
+      this.nearby.message = errorMessage(reason);
+    }));
   }
 
-  private async showOffer(): Promise<void> {
-    await this.listen();
-    if (this.closed || !this.offering) return;
+  private prepareOffer(): string {
     this.offered = captureProfile(undefined, this.options.snapshot(), profileToken(), this.writer, Date.now());
-    const initial = serializeProfile(this.offered);
-    const pairing = await this.options.call('device_pair', { initial, onNearby: this.nearby.listen() });
-    if (this.offering) this.pairing = pairing;
+    return serializeProfile(this.offered);
   }
 
-  private async withdrawOffer(): Promise<void> {
-    if (!this.offering) return;
-    this.endOffer();
-    await this.options.call('device_pair_stop');
+  private async showOffer(turn: number): Promise<void> {
+    if (turn !== this.turn) return;
+    await this.listen();
+    if (turn !== this.turn) return;
+    const initial = this.prepareOffer();
+    const pairing = await this.options.call('device_pair', { initial, onNearby: this.nearby.listen() });
+    if (turn !== this.turn) return;
+    this.keepOffer(pairing);
+    if (this.discovering) void this.nearby.browse();
+  }
+
+  private keepOffer(pairing: DevicePairing): void {
+    this.pairing = pairing;
+    if (this.discovering) this.renewLater(pairing.expiresIn * 1_000 * RENEW_AFTER);
+  }
+
+  private renewLater(delay: number): void {
+    clearTimeout(this.renewal);
+    this.renewal = setTimeout(() => void this.renew(), delay);
+  }
+
+  private async renew(): Promise<void> {
+    if (this.nearby.matched) return this.renewLater(RENEW_RETRY);
+    if (this.nearby.unavailable) return this.restart();
+    const { turn } = this;
+    await this.offers.run(async () => {
+      if (turn !== this.turn) return;
+      const pairing = await this.options.call('device_pair_renew', { initial: this.prepareOffer() });
+      if (turn === this.turn) this.keepOffer(pairing);
+    }).catch(() => turn === this.turn ? this.restart() : undefined);
+  }
+
+  private withdraw(searching = false): Promise<void> {
+    const issued = this.offering;
+    this.endOffer(searching);
+    if (!issued) return Promise.resolve();
+    return this.offers.run(() => this.options.call('device_pair_stop')).catch(reason => {
+      if (!this.closed) this.error = errorMessage(reason);
+    });
   }
 
   stopPairing(): Promise<void> {
-    if (!this.offering) return Promise.resolve();
-    const issued = Boolean(this.pairing);
-    this.endOffer();
-    const stop = () => this.options.call('device_pair_stop').catch(reason => {
-      if (!this.closed) this.error = errorMessage(reason);
-    });
-    return issued ? stop() : this.queue.run(stop);
+    this.discovering = false;
+    return this.withdraw();
+  }
+
+  retryPairing(): Promise<void> {
+    this.nearby.message = '';
+    return this.restart();
+  }
+
+  cancelPairing(): Promise<void> {
+    this.nearby.cancel();
+    return this.joining ? Promise.resolve() : this.restart();
   }
 
   join(code: string): Promise<void> {
-    return this.run(() => this.joinDevice(code));
+    return this.redeem(() => this.joinDevice(code));
   }
 
   scan(): Promise<void> {
-    return this.run(async () => {
+    return this.redeem(async () => {
       const code = await this.options.call('device_scan');
-      if (code) await this.joinDevice(code);
+      return code ? this.joinDevice(code) : null;
     });
   }
 
   joinNearby(target: NearbyTarget): Promise<void> {
-    return this.run(() => this.joinDevice(target));
+    return this.redeem(() => this.joinDevice(target));
   }
 
-  private async joinDevice(code: string | NearbyTarget): Promise<void> {
-    if ((this.link && !this.link.devices) || !this.ready) return;
-    await this.withdrawOffer();
+  private async redeem(task: () => Promise<ProfileLink | null>): Promise<void> {
+    if (this.joining || !this.linkable) return;
+    this.joining = true;
+    this.nearby.message = '';
+    const link = await task().catch(reason => {
+      this.nearby.message ||= errorMessage(reason);
+      return null;
+    });
+    this.joining = false;
+    return link ? this.run(() => this.adopt(link)) : this.restart();
+  }
+
+  private async joinDevice(code: string | NearbyTarget): Promise<ProfileLink> {
+    const scanned = typeof code === 'string';
+    await this.withdraw(!scanned);
     this.options.snapshot();
     await this.listen();
-    const link = typeof code === 'string'
-      ? await this.options.call('device_link', { code }) : await this.options.call('device_nearby', code);
-    await this.adopt(link);
+    return scanned ? this.options.call('device_link', { code }) : this.options.call('device_nearby', code);
   }
 
   removeDevice(device: string): Promise<void> {
@@ -212,8 +290,9 @@ export class ProfileSync {
       if (!this.link?.devices?.some((known) => known.id === device)) return;
       const { id } = this.link;
       const link = await this.options.call('device_remove', { device });
-      if (link) this.link = link;
-      else await this.forget(id);
+      if (!link) return this.forget(id);
+      this.link = link;
+      void this.restart();
     });
   }
 
@@ -236,6 +315,7 @@ export class ProfileSync {
     this.offered = undefined;
     this.saved = undefined;
     this.lastSync = 0;
+    void this.pairAgain();
     if (id) await this.options.journal.remove(id);
   }
 

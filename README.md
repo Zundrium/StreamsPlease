@@ -71,7 +71,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 - **MyAnimeList transfer.** Import ratings from a [MyAnimeList anime list export](https://myanimelist.net/panel.php?go=export) or save scores to XML under **Account settings → Ratings → MyAnimeList**. Turn off automatic prompts in **Ratings**.
 - **Continue on another device.** Linked devices show what the other one is playing. **Continue here** pauses it there and picks up at the same second. [How it works](docs/usage.md#continue-on-another-device).
 - **Backups.** Export the library to a file and import it again.
-- **My devices.** Select the phone and monitor icon next to **Room** to see which linked devices are online, what they’re playing and when they last synced. Choose **Add a device** on one and **Find nearby** on the other, then compare the six digits. You can also use a QR code or share a private profile file through Google Drive. [Link your devices](docs/usage.md#link-your-devices).
+- **My devices.** Select the phone and monitor icon next to **Room** to see which linked devices are online, what they’re playing and when they last synced. Open it on two devices on the same network, select one of them, then compare the six digits. You can also use a QR code or share a private profile file through Google Drive. [Link your devices](docs/usage.md#link-your-devices).
 
 ### Discovery
 

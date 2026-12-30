@@ -32,8 +32,8 @@ Select **My devices** in the top bar, the phone and monitor icon beside **Room**
 
 Linked devices sync your library, progress, ratings, viewing preferences and friends directly. You need no account.
 
-1. Connect the two devices to the same local network. On the device with your library, open **My devices** and choose **Add a device**.
-2. On the other device, open **My devices → Find nearby**. Select the name shown beside the QR code on the first device.
+1. Connect the two devices to the same local network and open **My devices** on both. Each one is visible to the other while that screen is open.
+2. On one of them, select the other under **Devices nearby**. Its name is shown there after **Visible as**.
 3. Check all six digits on both screens. If they match, choose **Codes match** on both within a minute. Decline any unexpected request or different code.
 
 The two profiles merge. When a preference or score differs, the device that offered the link normally takes precedence. Only link devices you trust with your profile and playback controls.
@@ -44,9 +44,9 @@ If the new device has no provider configuration and the other one does, StreamsP
 
 ### Link devices with a QR code
 
-You can still use **Add a device** when nearby discovery is unavailable. On your Android phone, choose **Scan QR code** and allow camera access. On either platform, choose **Enter code** and paste the full code shown under the QR code. Keep that code private. The six digits on the comparison screen only work for visual confirmation.
+Use the code when a device does not appear in the list. Choose **Show QR code** under **Use a QR code instead** on one device. On your Android phone, choose **Scan QR code** and allow camera access. Tap the preview to focus, or turn on the light in a dark room. On any device you can choose **Enter code** and paste the full code shown under the QR code. Keep that code private. The six digits on the comparison screen only work for visual confirmation.
 
-The code works once and expires after five minutes. To link another device, choose **Add a device** on a linked one. One device can have up to eight links. A device syncs with the devices it was linked to, and they pass changes on.
+The code works once and is replaced before it expires after five minutes. It stops working when you close **My devices** or leave the app. To link another device, open **My devices** on it and on a linked one. One device can have up to eight links. A device syncs with the devices it was linked to, and they pass changes on.
 
 Changes sync while StreamsPlease is open on both devices. Edits made while the other device is off merge the next time they connect. Nearby pairing works on a private IPv4 network and the apps remember local addresses while running. After a restart or a network change, they may need an internet connection to find each other through a public [iroh](https://www.iroh.computer/) relay. The connection is encrypted between your devices, and the relay cannot read your profile.
 
@@ -107,11 +107,11 @@ Press **OK** on a text field to type. For a slider, press **OK**, change it with
 
 Link the TV to bring your library, progress and friends to it, and to watch together with your phone or computer.
 
-1. On the TV, open **My devices** and choose **Add a device**. On your phone or computer, open **My devices → Find nearby** and select the name shown on the TV. This also works when the phone or computer is already linked to other devices.
+1. Open **My devices** on the TV and on your phone or computer. Select the TV on your phone or computer, or the other way round. This also works when the phone or computer is already linked to other devices.
 2. Check all six digits on both screens. If they match, choose **Codes match** on both within a minute. Use the D-pad and **OK** on the TV.
 3. If the TV has no provider configuration, it asks to [copy it](#copy-the-configuration-to-another-device) from the linked device, so you do not have to type its link with the remote.
 
-On an Android phone you can also scan the QR code on the TV. If the TV is missing from the list, keep **Add a device** open and choose **Refresh**. A wired TV and a phone on Wi-Fi can work together. Guest networks, client isolation and firewalls can block discovery. [More about linking](#link-your-devices)
+On an Android phone you can also scan the QR code on the TV. If the TV is missing from the list, keep **My devices** open on both. Check that both use the same network, that VPN is off and that both run version 1.1.1 or later. Version 1.1.0 shows itself only after you choose **Add a device** there, and finds this device with **Find nearby**. A wired TV and a phone on Wi-Fi can work together. Guest networks, client isolation and firewalls can block discovery. [More about linking](#link-your-devices)
 
 ### Watch on the TV and another device
 

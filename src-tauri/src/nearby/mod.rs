@@ -7,9 +7,12 @@ use std::{
 use iroh::{Endpoint, EndpointAddr, PublicKey};
 use serde::{Deserialize, Serialize};
 use tauri::{ipc::Channel, AppHandle, State};
-use tokio::{sync::watch, time::timeout};
+use tokio::{
+    sync::watch,
+    time::{sleep_until, Instant},
+};
 
-use crate::devices::PAIRING_TIME;
+use crate::devices::{Devices, PAIRING_TIME};
 
 #[cfg(target_os = "android")]
 #[path = "android.rs"]
@@ -25,7 +28,9 @@ pub(crate) use matching::{bind, direct_address, Confirmation, Offer, Verified};
 
 const UNAVAILABLE: &str = "Nearby discovery is unavailable. Check your network or use a QR code.";
 const CANCELLED: &str = "Nearby pairing was cancelled.";
-const MISSING: &str = "That device is no longer available. Open its pairing screen and try again.";
+const MISSING: &str =
+    "That device did not answer. If you both chose each other, choose on one device only.";
+const TAG_CONTEXT: &str = "StreamsPlease 2026 nearby device tag";
 const MAX_RESULTS: usize = 32;
 
 #[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
@@ -81,12 +86,24 @@ struct Change {
     port: u16,
     #[serde(default)]
     tv: bool,
+    #[serde(default)]
+    tag: String,
+}
+
+#[cfg_attr(target_os = "android", derive(Default))]
+struct Advert {
+    instance: String,
+    port: u16,
+    tag: String,
 }
 
 struct Search {
     session: String,
     events: Events,
+    hidden: Vec<PublicKey>,
     devices: Mutex<BTreeMap<String, (Device, EndpointAddr)>>,
+    deadline: watch::Sender<Instant>,
+    linking: watch::Sender<bool>,
     stopped: watch::Sender<bool>,
 }
 
@@ -138,6 +155,18 @@ impl Platform {
     }
 }
 
+impl Device {
+    fn advert(&self, port: u16, own: PublicKey) -> Advert {
+        let instance = self.id.clone();
+        let tag = tag(own, &instance);
+        Advert {
+            instance,
+            port,
+            tag,
+        }
+    }
+}
+
 fn parse(instance: &str, tv: bool) -> Option<(Device, PublicKey)> {
     let (platform, key) = instance.split_once('-')?;
     let platform = match platform {
@@ -148,6 +177,14 @@ fn parse(instance: &str, tv: bool) -> Option<(Device, PublicKey)> {
     };
     let id = PublicKey::from_z32(key).ok()?;
     (key == id.to_z32()).then(|| (platform.device(id), id))
+}
+
+// Only a device that already knows the key can recognize the tag.
+fn tag(key: PublicKey, instance: &str) -> String {
+    let mut hasher = blake3::Hasher::new_derive_key(TAG_CONTEXT);
+    hasher.update(key.as_bytes());
+    hasher.update(instance.as_bytes());
+    hasher.finalize().to_hex()[..32].to_owned()
 }
 
 pub(crate) fn private(ip: IpAddr) -> bool {
@@ -167,6 +204,10 @@ pub(crate) fn port(endpoint: &Endpoint) -> Result<u16, String> {
 }
 
 impl Change {
+    fn comes_from(&self, keys: &[PublicKey]) -> bool {
+        !self.tag.is_empty() && keys.iter().any(|key| tag(*key, &self.instance) == self.tag)
+    }
+
     fn resolve(self, id: PublicKey) -> Option<EndpointAddr> {
         if self.port < 1024 {
             return None;
@@ -181,16 +222,22 @@ impl Change {
 }
 
 impl Search {
-    fn new(session: String, events: Events) -> Arc<Self> {
+    fn new(session: String, events: Events, hidden: Vec<PublicKey>) -> Arc<Self> {
         Arc::new(Self {
             session,
             events,
+            hidden,
             devices: Mutex::default(),
+            deadline: watch::Sender::new(Instant::now() + PAIRING_TIME),
+            linking: watch::Sender::new(false),
             stopped: watch::Sender::new(false),
         })
     }
 
     fn update(&self, change: Change) -> Result<(), String> {
+        if change.comes_from(&self.hidden) {
+            return Ok(());
+        }
         let Some((device, id)) = parse(&change.instance, change.tv) else {
             return Ok(());
         };
@@ -220,11 +267,32 @@ impl Search {
         let _ = stopped.wait_for(|value| *value).await;
     }
 
+    async fn expired(&self) {
+        let mut deadline = self.deadline.subscribe();
+        loop {
+            let end = *deadline.borrow_and_update();
+            tokio::select! {
+                _ = sleep_until(end) => return,
+                _ = deadline.changed() => (),
+            }
+        }
+    }
+
     async fn listen(&self, app: AppHandle) -> Result<(), String> {
         tokio::select! {
             _ = self.cancelled() => Ok(()),
-            result = timeout(PAIRING_TIME, self.run(app)) => result.unwrap_or(Err(MISSING.into())),
+            _ = self.expired() => Err(CANCELLED.into()),
+            result = self.search(app) => result,
         }
+    }
+
+    async fn search(&self, app: AppHandle) -> Result<(), String> {
+        let mut linking = self.linking.subscribe();
+        tokio::select! {
+            _ = linking.wait_for(|value| *value) => (),
+            result = self.run(app) => return result,
+        }
+        std::future::pending().await
     }
 
     async fn run(&self, app: AppHandle) -> Result<(), String> {
@@ -255,6 +323,14 @@ impl Nearby {
         }
     }
 
+    pub(crate) fn extend(&self) {
+        if let Ok(active) = self.search.lock() {
+            if let Some(search) = active.as_ref() {
+                search.deadline.send_replace(Instant::now() + PAIRING_TIME);
+            }
+        }
+    }
+
     pub(crate) fn target(&self, session: &str, peer: &str) -> Result<Target, String> {
         let current = self.search.lock().map_err(|_| UNAVAILABLE)?.clone();
         let search = current.filter(|s| s.session == session).ok_or(MISSING)?;
@@ -273,10 +349,11 @@ impl Nearby {
 pub async fn nearby_browse(
     app: AppHandle,
     nearby: State<'_, Nearby>,
+    devices: State<'_, Arc<Devices>>,
     session: String,
     on_event: Events,
 ) -> Result<(), String> {
-    let search = Search::new(session, on_event);
+    let search = Search::new(session, on_event, devices.known_keys().await?);
     nearby.start(search.clone())?;
     let result = search.listen(app).await;
     nearby.stop(&search.session);

@@ -1,7 +1,7 @@
 use mdns_sd::{IfKind, Receiver, ServiceDaemon, ServiceEvent, ServiceInfo};
 use tauri::AppHandle;
 
-use super::{Change, UNAVAILABLE};
+use super::{Advert, Change, UNAVAILABLE};
 
 const SERVICE: &str = "_sp-pair-v1._udp.local.";
 
@@ -26,16 +26,23 @@ impl Discovery {
         .map_err(|_| UNAVAILABLE)?
     }
 
-    pub(super) async fn publish(_: AppHandle, instance: &str, port: u16) -> Result<Self, String> {
+    pub(super) async fn publish(_: AppHandle, advert: Advert) -> Result<Self, String> {
         let discovery = Self::start().await?;
-        let host = format!("{instance}.local.");
-        let mut service = ServiceInfo::new(SERVICE, instance, &host, "", port, None)
-            .map_err(|_| UNAVAILABLE)?
-            .enable_addr_auto();
+        let mut service = advert.service()?;
         service.set_host_ttl(30).map_err(|_| UNAVAILABLE)?;
         service.set_other_ttl(30).map_err(|_| UNAVAILABLE)?;
         discovery.0.register(service).map_err(|_| UNAVAILABLE)?;
         Ok(discovery)
+    }
+}
+
+impl Advert {
+    fn service(&self) -> Result<ServiceInfo, String> {
+        let host = format!("{}.local.", self.instance);
+        let tag = [("tag", self.tag.as_str())];
+        ServiceInfo::new(SERVICE, &self.instance, &host, "", self.port, &tag[..])
+            .map_err(|_| UNAVAILABLE.into())
+            .map(ServiceInfo::enable_addr_auto)
     }
 }
 
@@ -73,6 +80,7 @@ fn change(event: ServiceEvent) -> Option<Change> {
             addresses: Vec::new(),
             port: 0,
             tv: false,
+            tag: String::new(),
         }),
         _ => None,
     }
@@ -89,6 +97,7 @@ fn resolved(info: &mdns_sd::ResolvedService) -> Change {
         addresses,
         port: info.get_port(),
         tv: info.get_property_val_str("platform") == Some("tv"),
+        tag: info.get_property_val_str("tag").unwrap_or_default().into(),
     }
 }
 

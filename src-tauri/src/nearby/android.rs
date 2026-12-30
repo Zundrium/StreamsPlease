@@ -5,7 +5,7 @@ use tauri::AppHandle;
 use tauri_plugin_streamsplease_mobile::send;
 use tokio::time::{sleep, timeout};
 
-use super::{Change, UNAVAILABLE};
+use super::{Advert, Change, UNAVAILABLE};
 use crate::room::new_ticket;
 
 pub(super) struct Discovery {
@@ -19,17 +19,23 @@ pub(super) struct Browser {
 }
 
 impl Discovery {
-    pub(super) async fn publish(app: AppHandle, instance: &str, port: u16) -> Result<Self, String> {
+    pub(super) async fn publish(app: AppHandle, advert: Advert) -> Result<Self, String> {
         let discovery = Self {
             app,
             key: new_ticket(),
         };
-        let args = json!({ "key": discovery.key, "instance": instance, "port": port });
+        let args = advert.request(&discovery.key);
         let start = send::<()>(&discovery.app, "startNearby", args);
         timeout(Duration::from_secs(8), start)
             .await
             .map_err(|_| UNAVAILABLE)??;
         Ok(discovery)
+    }
+}
+
+impl Advert {
+    fn request(&self, key: &str) -> serde_json::Value {
+        json!({ "key": key, "instance": self.instance, "port": self.port, "tag": self.tag })
     }
 }
 
@@ -45,7 +51,7 @@ impl Drop for Discovery {
 
 impl Browser {
     pub(super) async fn open(app: AppHandle) -> Result<Self, String> {
-        let discovery = Discovery::publish(app, "", 0).await?;
+        let discovery = Discovery::publish(app, Advert::default()).await?;
         Ok(Self {
             discovery,
             updates: VecDeque::new(),

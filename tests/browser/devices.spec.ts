@@ -36,9 +36,9 @@ test('My devices sits next to Room and is independent of Account settings', asyn
   }
   await button(page, 'Account settings').click();
   await expect(page.getByRole('main', { name: 'Account settings' })).toBeVisible();
-  await expect(button(page, 'Add a device')).toHaveCount(0);
+  await expect(button(page, 'Show QR code')).toHaveCount(0);
   await open(page);
-  await expect(button(page, 'Add a device')).toBeEnabled();
+  await expect(button(page, 'Show QR code')).toBeEnabled();
   await page.keyboard.press('Escape');
   await expect(button(page, 'My devices')).toBeFocused();
   await expect(page.getByRole('main', { name: 'Account settings' })).toBeVisible();
@@ -81,11 +81,11 @@ test('joining the exact room shown on a linked device leaves the panel', async (
 
 test('a pairing offer is withdrawn when the devices panel closes', async ({ page }) => {
   await open(page);
-  await button(page, 'Add a device').click();
+  await button(page, 'Show QR code').click();
   await expect(page.getByLabel('Device code')).toBeVisible();
   await button(page, 'Close').click();
   await open(page);
-  await expect(button(page, 'Find nearby')).toBeEnabled();
+  await expect(button(page, 'Show QR code')).toBeEnabled();
   await expect(page.getByLabel('Device code')).toHaveCount(0);
 });
 
@@ -94,7 +94,9 @@ test('the file sync alternative is still available in My devices', async ({ page
   await button(page, 'Sync through a file').click();
   await button(page, 'Create profile file').click();
   await expect(dialog(page)).toContainText('Last file sync');
-  await expect(button(page, 'Find nearby')).toHaveCount(0);
+  await expect(dialog(page)).toContainText('Disconnect the file to link a device directly.');
+  await expect(page.getByText('Devices nearby')).toHaveCount(0);
+  await expect(button(page, 'Show QR code')).toHaveCount(0);
   await button(page, 'Disconnect').click();
   await button(page, 'Confirm disconnect').click();
   await button(page, 'Sync through a file').click();

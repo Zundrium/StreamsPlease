@@ -11,7 +11,11 @@
     <application android:allowBackup="false" android:fullBackupContent="false">
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            tools:node="remove" />
+        <activity
+            android:name=".ScannerActivity"
+            android:exported="false"
             android:screenOrientation="fullSensor"
-            tools:replace="android:screenOrientation" />
+            android:theme="@style/zxing_CaptureTheme" />
     </application>
 </manifest>

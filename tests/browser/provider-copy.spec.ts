@@ -48,9 +48,8 @@ test('entering a code offers the configuration of the other device', async ({ pa
 
 test('showing a code asks after the comparison closes on a small phone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
-  await page.goto('/?providers=none');
+  await page.goto('/?providers=none&nearby=request');
   await button(page, 'My devices').click();
-  await button(page, 'Add a device').click();
   await expect(page.getByText('482 917')).toBeVisible();
   await expect(prompt(page, 'Phone')).toHaveCount(0);
   await button(page, 'Codes match').click();
@@ -90,12 +89,8 @@ test('an existing configuration or an existing link never causes a question', as
 
 async function linkWithRemote(page: Page) {
   await page.setViewportSize({ width: 960, height: 540 });
-  await page.goto('/?tv&providers=none');
+  await page.goto('/?tv&providers=none&nearby=request');
   await pressUntil(page, 'ArrowRight', 'My devices');
-  await page.keyboard.press('Enter');
-  await expect(button(page, 'Add a device')).toBeEnabled();
-  await page.keyboard.press('ArrowDown');
-  await pressUntil(page, 'ArrowLeft', 'Add a device');
   await page.keyboard.press('Enter');
   await expect(page.getByText('482 917')).toBeVisible();
   await pressUntil(page, 'ArrowDown', 'Codes match');

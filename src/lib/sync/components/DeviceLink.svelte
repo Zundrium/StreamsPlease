@@ -1,7 +1,6 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
-  import { Check, Copy, Keyboard, QrCode, ScanLine, Wifi } from '@lucide/svelte';
-  import CompareDevices from '$lib/nearby/CompareDevices.svelte';
+  import { onMount } from 'svelte';
+  import { Check, Copy, Keyboard, QrCode, ScanLine } from '@lucide/svelte';
   import NearbyBrowser from '$lib/nearby/NearbyBrowser.svelte';
   import { isDesktop, isTelevision } from '$lib/backend/invoke';
   import { Button } from '$lib/ui/button';
@@ -11,17 +10,12 @@
   import { getProfileSync } from '$lib/sync/session.svelte';
 
   const sync = getProfileSync();
-  const disabled = $derived(!sync.ready || sync.busy);
-  let entering = $state(false);
+  const tv = isTelevision();
+  const disabled = $derived(!sync.linkable || sync.joining);
+  let view = $state<'code' | 'entry' | null>(null);
   let input = $state('');
   let copied = $state(false);
   let field = $state<HTMLInputElement | null>(null);
-
-  $effect(() => {
-    if (!sync.pairing) return;
-    const timer = setTimeout(() => void sync.stopPairing(), sync.pairing.expiresIn * 1_000);
-    return () => clearTimeout(timer);
-  });
 
   $effect(() => {
     if (!copied) return;
@@ -29,10 +23,17 @@
     return () => clearTimeout(timer);
   });
 
-  onDestroy(() => {
-    sync.finding = false;
-    void sync.stopPairing();
+  function followVisibility() {
+    void (document.hidden ? sync.stopPairing() : sync.discover());
+  }
+
+  onMount(() => {
+    sync.nearby.message = '';
+    followVisibility();
+    return () => void sync.stopPairing();
   });
+
+  const toggle = (next: 'code' | 'entry') => (view = view === next ? null : next);
 
   async function copyCode() {
     try {
@@ -47,55 +48,53 @@
   function join(event: SubmitEvent) {
     event.preventDefault();
     void sync.join(input.trim()).then(() => {
-      if (!sync.error) entering = false;
+      if (!sync.nearby.message) view = null;
     });
   }
 </script>
 
-{#if sync.pairing && sync.nearby.prompt}
-  <CompareDevices nearby={sync.nearby} />
-  {#if sync.nearby.waiting}
-    <Button variant="ghost" class="justify-self-center" data-mobile-back onclick={() => void sync.stopPairing()}>Cancel pairing</Button>
-  {/if}
-{:else if sync.pairing}
-  <div class="flex flex-col items-center gap-4 rounded-2xl bg-(--text)/5 p-4 sm:flex-row sm:items-start">
-    <PairingCode class="aspect-square h-auto w-48 max-w-full sm:w-56" modules={sync.pairing.modules} label="QR code to link your other device" />
-    <div class="grid w-full min-w-0 gap-3">
-      <p class="font-medium" role="status">{sync.nearby.name ? 'Visible as ' + sync.nearby.name : 'Waiting for your other device…'}</p>
-      {#if sync.nearby.error}<p class="text-xs text-chart-5" role="alert">{sync.nearby.error}</p>{/if}
-      <p class="text-xs leading-5 text-(--text)/65">
-        {#if !sync.nearby.error}Choose <strong>My devices → Find nearby</strong> on your other device, or{/if}
-        {sync.nearby.error ? 'Scan' : 'scan'} or enter this code. It expires in five minutes or after one use.
+<svelte:document onvisibilitychange={followVisibility} />
+
+<NearbyBrowser
+  nearby={sync.nearby} joining={sync.joining} stopped={sync.linkable && !sync.offering}
+  connect={target => sync.joinNearby(target)}
+  onCancel={() => void sync.cancelPairing()} onRetry={() => void sync.retryPairing()}
+/>
+<section class="grid min-w-0 gap-3 border-t border-(--text)/10 pt-4" aria-label="Use a QR code instead" hidden={Boolean(sync.nearby.prompt)}>
+  <h3 class="font-semibold">Use a QR code instead</h3>
+  <div class="flex flex-wrap gap-2 [&>button]:max-sm:grow">
+    <Button variant="ghost" class="gap-2" disabled={!sync.linkable} aria-expanded={view === 'code'} onclick={() => toggle('code')}>
+      <QrCode class="size-4" /> {view === 'code' ? 'Hide QR code' : 'Show QR code'}
+    </Button>
+    {#if !isDesktop() && !tv}
+      <Button variant="ghost" class="gap-2" {disabled} onclick={() => sync.scan()}>
+        <ScanLine class="size-4" /> Scan QR code
+      </Button>
+    {/if}
+    <Button variant="ghost" class="gap-2" disabled={!sync.linkable} aria-expanded={view === 'entry'} onclick={() => toggle('entry')}>
+      <Keyboard class="size-4" /> Enter code
+    </Button>
+  </div>
+  {#if view === 'code' && sync.pairing}
+    <div class="grid justify-items-center gap-3" {@attach element => element.scrollIntoView({ block: 'nearest' })}>
+      <PairingCode
+        width={tv ? 'min(100%, max(16rem, 64vmin))' : 'min(100%, 20rem)'}
+        modules={sync.pairing.modules} label="QR code to link your other device"
+      />
+      <p class="max-w-96 text-center leading-relaxed text-(--text)/70">
+        Scan this code with your phone. Open <strong>My devices</strong> there and choose <strong>Scan QR code</strong>.
+        {#if !tv}On a computer or TV, choose <strong>Enter code</strong>.{/if}
       </p>
-      <div class="flex gap-2">
+      <div class="flex w-full min-w-0 gap-2">
         <Input bind:ref={field} class="min-w-0 flex-1 font-mono text-xs" value={sync.pairing.code} readonly aria-label="Device code" onfocus={(event) => event.currentTarget.select()} />
         <Button variant="ghost" class="gap-1.5" onclick={copyCode}>
           {#if copied}<Check class="size-4" />Copied{:else}<Copy class="size-4" />Copy{/if}
         </Button>
       </div>
-      <Button variant="ghost" class="justify-self-start" data-mobile-back onclick={() => sync.stopPairing()}>Cancel</Button>
     </div>
-  </div>
-{:else if sync.finding}
-  <NearbyBrowser connect={target => sync.joinNearby(target)} {disabled} onCancel={() => (sync.finding = false)} />
-{:else}
-  <div class="flex flex-wrap gap-2 [&>button]:max-sm:grow {sync.link ? 'max-sm:basis-full' : ''}">
-    <Button class="gap-2" {disabled} onclick={() => { entering = false; void sync.pair(); }}>
-      <QrCode class="size-4" /> Add a device
-    </Button>
-    <Button variant="ghost" class="gap-2" {disabled} onclick={() => { entering = false; sync.finding = true; }}>
-      <Wifi class="size-4" /> Find nearby
-    </Button>
-    {#if !isDesktop() && !isTelevision()}
-      <Button variant="ghost" class="gap-2" {disabled} onclick={() => sync.scan()}>
-        <ScanLine class="size-4" /> Scan QR code
-      </Button>
-    {/if}
-    <Button variant="ghost" class="gap-2" {disabled} aria-expanded={entering} onclick={() => (entering = !entering)}>
-      <Keyboard class="size-4" /> Enter code
-    </Button>
-  </div>
-  {#if entering}
+  {:else if view === 'code'}
+    <p role="status" class="text-(--text)/70">{sync.offering ? 'Preparing the QR code…' : 'No QR code is available. Choose Try again.'}</p>
+  {:else if view === 'entry'}
     <form class="grid gap-2" onsubmit={join}>
       <Label for="device-code">Code from your other device</Label>
       <div class="flex gap-2">
@@ -104,4 +103,4 @@
       </div>
     </form>
   {/if}
-{/if}
+</section>

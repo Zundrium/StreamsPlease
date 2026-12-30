@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use iroh::{Endpoint, SecretKey};
+use iroh::{Endpoint, PublicKey, SecretKey};
 use qrcode::{EcLevel, QrCode};
 use serde::Serialize;
 use tauri::{ipc::Channel, AppHandle, State};
@@ -189,6 +189,15 @@ impl Devices {
         Ok(store.map(|store| link(&store)))
     }
 
+    pub(crate) async fn known_keys(&self) -> Result<Vec<PublicKey>, String> {
+        let mut links = self.links.lock().await;
+        let store = self.load(&mut links).await?;
+        let own = links.key(store.as_deref()).public();
+        let linked = store.iter().flat_map(|store| store.devices());
+        let linked = linked.filter_map(|device| PublicKey::from_z32(&device.id).ok());
+        Ok(std::iter::once(own).chain(linked).collect())
+    }
+
     async fn store(&self, id: &str) -> Result<Arc<Store>, String> {
         self.load(&mut *self.links.lock().await)
             .await?
@@ -279,6 +288,17 @@ pub async fn device_pair(
     let code = devices.pair(&device_name(&app).await, initial).await?;
     devices.advertise(app, on_nearby, &code).await?;
     draw(code)
+}
+
+#[tauri::command]
+pub async fn device_pair_renew(
+    devices: State<'_, Arc<Devices>>,
+    nearby: State<'_, crate::nearby::Nearby>,
+    initial: String,
+) -> Result<DevicePairing, String> {
+    let pairing = draw(devices.renew(initial).await?)?;
+    nearby.extend();
+    Ok(pairing)
 }
 
 #[tauri::command]

@@ -6,7 +6,7 @@ use std::{
 
 use iroh::{
     endpoint::{presets, Connection, Incoming, IncomingAddr},
-    Endpoint, RelayMode, TransportAddr,
+    Endpoint, PublicKey, RelayMode, TransportAddr,
 };
 use tauri::{AppHandle, Manager};
 use tokio::{
@@ -176,17 +176,19 @@ pub(crate) async fn bind() -> Result<Endpoint, String> {
 }
 
 impl Offer {
-    pub(crate) async fn start(app: AppHandle, events: Events) -> Result<Self, String> {
-        let confirmation = app.state::<super::Nearby>().confirmation.clone();
+    pub(crate) async fn start(
+        app: AppHandle,
+        id: PublicKey,
+        events: Events,
+    ) -> Result<Self, String> {
         let endpoint = bind().await?;
         let device = Platform::local(&app).await.device(endpoint.id());
-        let discovery = Discovery::publish(app, &device.id, port(&endpoint)?).await?;
         Ok(Self {
-            endpoint,
-            _discovery: discovery,
+            confirmation: app.state::<super::Nearby>().confirmation.clone(),
+            _discovery: Discovery::publish(app, device.advert(port(&endpoint)?, id)).await?,
             name: device.name,
+            endpoint,
             events,
-            confirmation,
         })
     }
 
@@ -236,6 +238,7 @@ impl Target {
         app: &AppHandle,
         endpoint: &Endpoint,
     ) -> Result<Verified, String> {
+        self.search.linking.send_replace(true);
         let platform = Platform::local(app).await;
         tokio::select! {
             _ = self.search.cancelled() => Err(CANCELLED.into()),

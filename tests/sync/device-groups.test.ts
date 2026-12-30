@@ -119,7 +119,7 @@ test('two groups stay apart and both devices say why', async () => {
   const one = await group(home, ['pc', 'phone'], 1);
   const two = await group(home, ['laptop', 'tablet'], 5);
   await redeem(one.phone, two.phone);
-  for (const { sync } of [one.phone, two.phone]) assert.match(sync.error, /already belong to another group/);
+  for (const { sync } of [one.phone, two.phone]) assert.match(sync.nearby.message, /already belong to another group/);
   assert.equal(two.phone.sync.pairing, null);
   assert.deepEqual([links(one.phone), links(two.phone)], [['pc'], ['laptop']]);
   assert.deepEqual([shows(one.phone), shows(two.phone)], [[1, 2], [5, 6]]);

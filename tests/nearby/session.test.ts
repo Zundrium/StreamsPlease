@@ -9,6 +9,7 @@ import { fakeBackend } from '../sync/fake-backend.ts';
 
 const tv = { id: 'phone-' + 't'.repeat(52), name: 'Android TV · TTTT', platform: 'tv' };
 const phone = { id: 'phone-' + 'h'.repeat(52), name: 'Android phone · HHHH', platform: 'phone' };
+const pc = { id: 'pc-' + 'c'.repeat(52), name: 'Windows PC · CCCC', platform: 'pc' };
 const request = 'r'.repeat(52);
 const compare = { type: 'compare', name: tv.name, digits: '003512', request };
 const dismiss = { type: 'dismiss', request };
@@ -35,25 +36,33 @@ test('discovery ignores duplicated and malformed entries', async () => {
   searches[0].onEvent.onmessage({ type: 'devices', devices: [null, {}, ...malformed, tv, tv] });
   assert.deepEqual(session.devices, [tv]);
   await session.choose(phone.id, async () => assert.fail());
-  searches[0].onEvent.onmessage({ type: 'devices', devices: [] });
-  assert.deepEqual(session.devices, []);
   session.stop();
 });
 
-test('replacing a search cancels its own subscription and ignores old prompts', async () => {
-  const { session, searches, stopped, pending } = fixture();
-  const first = session.browse();
-  const second = session.browse();
-  assert.notEqual(searches[0].session, searches[1].session);
-  searches[0].onEvent.onmessage(compare);
-  assert.equal(session.prompt, null);
-  searches[1].onEvent.onmessage({ type: 'devices', devices: [tv, phone] });
-  assert.deepEqual(session.devices, [tv, phone]);
+test('known devices keep their place when the list changes', () => {
+  const { session, searches } = fixture();
+  void session.browse();
+  const list = (devices: unknown[]) => searches[0].onEvent.onmessage({ type: 'devices', devices });
+  list([tv]);
+  list([pc, phone, tv]);
+  assert.deepEqual(session.devices, [tv, pc, phone]);
+  list([pc, tv]);
+  assert.deepEqual(session.devices, [tv, pc]);
   session.stop();
-  pending.resolve();
-  await Promise.all([first, second]);
-  assert.deepEqual(stopped, searches.map(item => item.session));
-  assert.equal(session.error, '');
+});
+
+test('the search and the offer run together and stop together', () => {
+  const { session, searches, stopped } = fixture();
+  const offer = session.listen();
+  void session.browse();
+  offer.onmessage({ type: 'visible', name: pc.name });
+  searches[0].onEvent.onmessage({ type: 'devices', devices: [tv] });
+  assert.deepEqual([session.name, session.devices], [pc.name, [tv]]);
+  session.stop();
+  offer.onmessage(compare);
+  searches[0].onEvent.onmessage(compare);
+  assert.deepEqual([session.name, session.devices, session.prompt], ['', [], null]);
+  assert.deepEqual(stopped, [searches[0].session]);
 });
 
 test('a search that ended rejects stale selections and late results', async () => {
@@ -66,7 +75,7 @@ test('a search that ended rejects stale selections and late results', async () =
   searches[0].onEvent.onmessage(event);
   await session.choose(phone.id, async () => assert.fail());
   assert.deepEqual(session.devices, []);
-  assert.equal(session.error, 'Offline');
+  assert.equal(session.unavailable, true);
 });
 
 test('a visible code cannot be replaced or approved twice', async () => {
@@ -82,6 +91,18 @@ test('a visible code cannot be replaced or approved twice', async () => {
   channel.onmessage(dismiss);
   assert.equal(session.prompt, null);
   assert.equal(session.waiting, false);
+  assert.match(session.message, /did not confirm/);
+});
+
+test('declining explains the end once and a new request clears it', async () => {
+  const { session } = fixture();
+  const channel = session.listen();
+  channel.onmessage(compare);
+  await session.decide(false);
+  channel.onmessage(dismiss);
+  assert.match(session.message, /was cancelled/);
+  channel.onmessage(compare);
+  assert.equal(session.message, '');
 });
 
 test('invalid prompt fields and stale confirmations have no effect', async () => {
@@ -109,20 +130,21 @@ test('confirming leaves the code on screen until the connection finishes or the 
   assert.equal(session.matched, false);
   assert.equal(session.prompt, null);
   assert.equal(session.name, phone.name);
+  assert.match(session.message, /connection ended/);
 });
 
-test('only one current device can be dialled at once and stale failures stay hidden', async () => {
+test('only one current device can be dialled at once and cancelling keeps one message', async () => {
   const { session, searches } = fixture();
   void session.browse();
   searches[0].onEvent.onmessage({ type: 'devices', devices: [tv] });
   const calls: NearbyTarget[] = [];
   const dial = Promise.withResolvers<void>();
-  const connect = (target: NearbyTarget) => { calls.push(target); return dial.promise; };
-  const selected = session.choose(tv.id, connect);
-  await session.choose(tv.id, connect);
+  const choose = () => session.choose(tv.id, target => { calls.push(target); return dial.promise; });
+  const selected = choose();
+  await choose();
   assert.deepEqual(calls, [{ session: searches[0].session, peer: tv.id }]);
-  session.stop();
-  dial.reject(new Error('Declined'));
+  session.cancel();
+  dial.resolve();
   await selected;
-  assert.equal(session.error, '');
+  assert.match(session.message, /was cancelled/);
 });

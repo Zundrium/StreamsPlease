@@ -2,7 +2,7 @@ import manifest from '../../../../package.json' with { type: 'json' };
 import { catalogHandlers } from '$lib/backend/preview/catalog';
 import { previewId } from '$lib/backend/preview/catalog-fixtures';
 import { deviceHandlers } from '$lib/backend/preview/devices';
-import { previewBrowse, previewConfirm, previewStop, scenario } from '$lib/backend/preview/nearby';
+import { previewConfirm, previewStop, scenario } from '$lib/backend/preview/nearby';
 import { releaseHandlers } from '$lib/backend/preview/releases';
 import { PREVIEW_DURATION } from '$lib/backend/preview/playback';
 import { providerHandlers } from '$lib/backend/preview/providers';
@@ -42,7 +42,6 @@ const previewHandlers: PreviewHandlers = {
   ...seedingHandlers,
   ...showHandlers,
   ...torrentHandlers,
-  nearby_browse: previewBrowse,
   nearby_confirm: previewConfirm,
   nearby_stop: ({ session }) => previewStop(session),
   window_fullscreen: () => undefined,
