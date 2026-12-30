@@ -1,0 +1,87 @@
+import { PROVIDER_CONFIG_CHANGED } from '$lib/backend/invoke';
+import type { PreviewHandlers } from '$lib/backend/preview/types';
+import type { ConfiguredProvider, ProviderConfig, ProviderOffer } from '$lib/torrent/types';
+
+export const PREVIEW_ARCHIVE: ConfiguredProvider = {
+  id: 'example-archive', label: 'Example Archive', description: 'Fictional series archive with a weekly schedule',
+  enabled: true, capabilities: ['archive', 'schedule'], pagePrefix: ''
+};
+export const PREVIEW_INDEX: ConfiguredProvider = {
+  id: 'example-index', label: 'Example Index', description: 'Fictional release index with season packs',
+  enabled: true, capabilities: ['search', 'torrentFile', 'releasePage']
+};
+
+const UNREACHABLE = 'The provider configuration could not be reached.';
+
+function scenario(): string | null {
+  return typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('providers');
+}
+
+function previewConfig(url = 'https://example.com/providers.json'): ProviderConfig {
+  return { name: 'Example sources', url, updatedAt: Date.now(), providers: [PREVIEW_ARCHIVE, PREVIEW_INDEX] };
+}
+
+function initialConfig(): ProviderConfig | null {
+  const mode = scenario();
+  if (mode === 'none') return null;
+  return mode === 'error' ? { ...previewConfig(), error: UNREACHABLE } : previewConfig();
+}
+
+let config = initialConfig();
+
+function announce<T extends ProviderConfig | null>(next: T): T {
+  config = next;
+  if (typeof window !== 'undefined') window.dispatchEvent?.(new Event(PROVIDER_CONFIG_CHANGED));
+  return next;
+}
+
+function requireConfig(): ProviderConfig {
+  if (!config) throw new Error('Add a source configuration first.');
+  return config;
+}
+
+export function requireProvider(id: string, capability: ConfiguredProvider['capabilities'][number]): void {
+  const provider = requireConfig().providers.find((item) => item.id === id);
+  if (!provider?.capabilities.includes(capability)) throw new Error('This preview source does not support the request.');
+}
+
+export function requireArchive(): void {
+  requireProvider(PREVIEW_ARCHIVE.id, 'archive');
+}
+
+let copyFails = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('copy') === 'fail';
+
+function deviceOffer(device: string): ProviderOffer | null {
+  if (device === 'preview-offline') {
+    throw new Error('Not reachable. Open StreamsPlease on that device, or remove it here if you unlinked it there.');
+  }
+  const { name, providers } = previewConfig();
+  return device === 'preview-idle' ? null : { name, providers: providers.length };
+}
+
+function copyFrom(device: string): ProviderConfig {
+  if (!deviceOffer(device)) throw new Error('Kitchen tablet has no provider configuration.');
+  if (copyFails) {
+    copyFails = false;
+    throw new Error(UNREACHABLE);
+  }
+  return announce(previewConfig());
+}
+
+function refreshed(): ProviderConfig {
+  const current = requireConfig();
+  return scenario() === 'error' ? { ...current, error: UNREACHABLE } : previewConfig(current.url);
+}
+
+export const providerHandlers = {
+  provider_config: () => structuredClone(config),
+  provider_config_set: ({ url }) => {
+    if (!URL.canParse(url) || !url.startsWith('https://')) throw new Error('Enter an https link to a provider configuration.');
+    if (new URL(url).host === 'offline.example.com') throw new Error(UNREACHABLE);
+    return announce(previewConfig(url));
+  },
+  provider_config_refresh: () => announce(refreshed()),
+  provider_config_remove: () => announce(null),
+  device_provider_offer: ({ device }) => deviceOffer(device),
+  device_provider_copy: ({ device }) => copyFrom(device)
+} satisfies Partial<PreviewHandlers>;

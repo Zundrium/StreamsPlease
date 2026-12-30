@@ -1,0 +1,22 @@
+{
+  "data": [
+    {
+      "entry": {
+        "mal_id": 5114,
+        "url": "https://myanimelist.net/anime/5114/Fullmetal_Alchemist__Brotherhood",
+        "images": {
+          "jpg": {
+            "image_url": "https://cdn.myanimelist.net/images/anime/1208/94745.jpg",
+            "large_image_url": "https://cdn.myanimelist.net/images/anime/1208/94745l.jpg"
+          },
+          "webp": {
+            "image_url": "https://cdn.myanimelist.net/ignored.webp"
+          }
+        },
+        "title": "Fullmetal Alchemist: Brotherhood"
+      },
+      "url": "https://myanimelist.net/recommendations/anime/1-5114",
+      "votes": 42
+    }
+  ]
+}

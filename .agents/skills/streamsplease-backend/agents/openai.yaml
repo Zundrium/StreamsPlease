@@ -1,0 +1,4 @@
+interface:
+  display_name: "StreamsPlease Backend"
+  short_description: "Change a Rust command, contract and preview together"
+  default_prompt: "Use $streamsplease-backend to add a validated Tauri command and cover its browser fixture."

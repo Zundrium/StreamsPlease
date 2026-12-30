@@ -1,0 +1,171 @@
+import { Generation } from '$lib/async/generation';
+import type { CurrentTorrent, TorrentStats } from '$lib/torrent/types';
+import type { Phase } from '$lib/player/types';
+
+export type StreamPhase = Extract<Phase, 'buffering' | 'ready' | 'error'>;
+
+export type StreamLifecycleOptions = {
+  minStartBytes: number;
+  retryDelayMs: number;
+  maxFailures: number;
+  watchdogMs: number;
+  phase: () => Phase;
+  onPhase: (phase: StreamPhase, error?: string) => void;
+};
+
+export function selectedFileProgress(torrent: CurrentTorrent, stats: TorrentStats | null): number {
+  return stats?.file_progress?.[torrent.fileId] ?? stats?.progress_bytes ?? 0;
+}
+
+export class StreamLifecycle {
+  private readonly options: StreamLifecycleOptions;
+  private torrentValue: CurrentTorrent | null = null;
+  private statsValue: TorrentStats | null = null;
+  private started = false;
+  private failures = 0;
+  private retryAt = 0;
+  private pausedForCache = false;
+  private bufferingSince = 0;
+  private watchdog: ReturnType<typeof setTimeout> | null = null;
+  private readonly attempts = new Generation();
+
+  constructor(options: StreamLifecycleOptions) {
+    this.options = options;
+  }
+
+  get torrent(): CurrentTorrent | null {
+    return this.torrentValue;
+  }
+
+  get stats(): TorrentStats | null {
+    return this.statsValue;
+  }
+
+  get bufferingStartedAt(): number {
+    return this.bufferingSince;
+  }
+
+  get livePeers(): number {
+    return this.statsValue?.live?.snapshot.peer_stats.live ?? 0;
+  }
+
+  begin(torrent: CurrentTorrent | null): void {
+    this.torrentValue = torrent;
+    this.statsValue = null;
+    this.restart();
+  }
+
+  updateStats(stats: TorrentStats): void {
+    this.statsValue = stats;
+  }
+
+  isCurrent(attempt: number): boolean {
+    return this.attempts.isCurrent(attempt);
+  }
+
+  claimAttempt(): number | null {
+    if (!this.statsValue || this.statsValue.state === 'error') return null;
+    if (this.started || this.failures >= this.options.maxFailures || Date.now() < this.retryAt) return null;
+    return this.claimRetry();
+  }
+
+  restart(): void {
+    this.bufferingSince = Date.now();
+    this.suspend();
+    this.pausedForCache = false;
+    this.started = false;
+    this.failures = 0;
+    this.retryAt = 0;
+  }
+
+  claimRetry(): number | null {
+    const torrent = this.torrentValue;
+    if (!torrent) return null;
+    const enoughBuffered =
+      this.statsValue?.finished ||
+      selectedFileProgress(torrent, this.statsValue) >= this.options.minStartBytes;
+    return enoughBuffered ? this.claim() : null;
+  }
+
+  suspend(): void {
+    this.attempts.next();
+    this.clearWatchdog();
+  }
+
+  fail(message: string, attempt = this.attempts.current): void {
+    if (!this.torrentValue || !this.attempts.isCurrent(attempt)) return;
+    this.suspend();
+    this.pausedForCache = false;
+    this.started = false;
+    this.failures += 1;
+    if (this.failures >= this.options.maxFailures) return this.giveUp(message);
+    this.retryAt = Date.now() + this.options.retryDelayMs;
+    this.bufferingSince = Date.now();
+    this.options.onPhase('buffering', '');
+  }
+
+  private giveUp(message: string) {
+    this.retryAt = Number.POSITIVE_INFINITY;
+    this.options.onPhase('error', `${message} The local stream was attempted ${this.options.maxFailures} times.`);
+  }
+
+  markReady(): void {
+    if (!this.torrentValue || !this.started) return;
+    this.clearWatchdog();
+    this.pausedForCache = false;
+    this.failures = 0;
+    this.retryAt = 0;
+    this.options.onPhase('ready', '');
+  }
+
+  fileStarted(): void {
+    if (!this.torrentValue) return;
+    this.bufferingSince = Date.now();
+    this.startBuffering();
+  }
+
+  cacheStateChanged(paused: boolean, hasProgress: boolean): void {
+    if (!this.torrentValue || !this.started) return;
+    if (paused) {
+      if (this.options.phase() !== 'buffering') this.bufferingSince = Date.now();
+      return this.startBuffering();
+    }
+    this.pausedForCache = false;
+    if (hasProgress) this.markReady();
+  }
+
+  progressObserved(): void {
+    if (!this.pausedForCache) this.markReady();
+  }
+
+  dispose(): void {
+    this.begin(null);
+  }
+
+  private claim(): number {
+    this.started = true;
+    return this.attempts.next();
+  }
+
+  private startBuffering() {
+    this.pausedForCache = true;
+    this.options.onPhase('buffering');
+    this.armWatchdog();
+  }
+
+  private armWatchdog(attempt = this.attempts.current): void {
+    this.clearWatchdog();
+    this.watchdog = setTimeout(() => {
+      this.watchdog = null;
+      if (!this.attempts.isCurrent(attempt) || this.options.phase() !== 'buffering' || !this.started) {
+        return;
+      }
+      this.fail('mpv kept waiting for video data from the local torrent stream.', attempt);
+    }, this.options.watchdogMs);
+  }
+
+  private clearWatchdog(): void {
+    if (this.watchdog !== null) clearTimeout(this.watchdog);
+    this.watchdog = null;
+  }
+}

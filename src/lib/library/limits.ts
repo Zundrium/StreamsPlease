@@ -1,0 +1,3 @@
+export const MAX_LIBRARY_ENTRIES = 10_000;
+export const MAX_EPISODES_PER_ENTRY = 10_000;
+export const MAX_LIBRARY_FILE_BYTES = 5_000_000;

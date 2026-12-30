@@ -1,0 +1,168 @@
+use std::sync::Arc;
+
+use iroh::{
+    endpoint::{Connection, Incoming},
+    Endpoint, PublicKey, SecretKey,
+};
+use tokio::{
+    sync::{OwnedSemaphorePermit, Semaphore},
+    time::timeout,
+};
+
+use super::{
+    blocking,
+    pairing::Registration,
+    protocol::{answer, receive, Playback, Reply, Request, HELLO_TIMEOUT},
+    store::Store,
+    DeviceEvent, Devices, Response, MAX_CONNECTIONS, NOT_LINKED,
+};
+use crate::room::parse_invite;
+
+impl Devices {
+    pub(super) async fn listen(self: Arc<Self>, endpoint: Endpoint) {
+        let connections = Arc::new(Semaphore::new(MAX_CONNECTIONS));
+        while let Some(incoming) = endpoint.accept().await {
+            let Ok(permit) = connections.clone().try_acquire_owned() else {
+                incoming.refuse();
+                continue;
+            };
+            let key = endpoint.secret_key().clone();
+            tokio::spawn(self.clone().accept(incoming, key, permit));
+        }
+    }
+
+    async fn accept(
+        self: Arc<Self>,
+        incoming: Incoming,
+        key: SecretKey,
+        _permit: OwnedSemaphorePermit,
+    ) {
+        if let Ok(Ok(connection)) = timeout(HELLO_TIMEOUT, incoming).await {
+            let _ = self.serve(&connection, key).await;
+            connection.close(0u32.into(), b"done");
+        }
+    }
+
+    async fn serve(&self, connection: &Connection, key: SecretKey) -> Result<(), String> {
+        let peer = connection.remote_id();
+        let store = self.links.lock().await.store.clone();
+        let store = store.filter(|store| store.knows(peer));
+        let _permit = self.limit_strangers(store.is_some())?;
+        let (send, request) = receive(connection, store.is_some()).await?;
+        let store = store.filter(|store| store.knows(peer));
+        let linked = store.is_some();
+        let (reply, event) = self.dispatch(peer, key, store, request).await?;
+        self.report_event(connection, linked, event);
+        answer(connection, send, reply).await;
+        Ok(())
+    }
+
+    fn report_event(&self, connection: &Connection, linked: bool, event: Option<DeviceEvent>) {
+        if linked || matches!(event, Some(DeviceEvent::Linked)) {
+            self.network.observe(connection);
+        }
+        if let Some(event) = event {
+            self.emit(event);
+        }
+    }
+
+    fn limit_strangers(
+        &self,
+        linked: bool,
+    ) -> Result<Option<tokio::sync::SemaphorePermit<'_>>, String> {
+        if linked {
+            return Ok(None);
+        }
+        let permit = self.strangers.try_acquire().map_err(|_| NOT_LINKED)?;
+        Ok(Some(permit))
+    }
+
+    async fn dispatch(
+        &self,
+        peer: PublicKey,
+        key: SecretKey,
+        store: Option<Arc<Store>>,
+        request: Request,
+    ) -> Result<Response, String> {
+        match (request, store) {
+            (Request::Pair { ticket, name }, _) => {
+                self.admit(Registration::new(peer, key, ticket, name)).await
+            }
+            (request, Some(store)) => self.handle_linked(peer, store, request).await,
+            (_, None) => Ok((Reply::Unlinked {}, None)),
+        }
+    }
+
+    async fn handle_linked(
+        &self,
+        peer: PublicKey,
+        store: Arc<Store>,
+        request: Request,
+    ) -> Result<Response, String> {
+        match request {
+            Request::Read { known } => read_profile(store, known).await,
+            Request::Write { expected, contents } => write_profile(store, expected, contents).await,
+            Request::Playing { playback } => self.report(peer.to_z32(), playback),
+            Request::ProviderOffer {} | Request::ProviderUrl {} => self.share_providers(&request),
+            _ => acknowledge(peer, request),
+        }
+    }
+
+    fn share_providers(&self, request: &Request) -> Result<Response, String> {
+        let (offer, url) = self.providers.shared()?.unzip();
+        let reply = match request {
+            Request::ProviderUrl {} => Reply::ProviderUrl { url },
+            _ => Reply::ProviderOffer { offer },
+        };
+        Ok((reply, None))
+    }
+
+    fn report(&self, device: String, playback: Option<Playback>) -> Result<Response, String> {
+        Playback::validate_optional(&playback)?;
+        let playing = self.playing.lock().ok().and_then(|current| current.clone());
+        let reply = Reply::Playing {
+            playback: playing.map(|(playback, reported)| playback.after(reported.elapsed())),
+        };
+        Ok((reply, Some(DeviceEvent::Playing { device, playback })))
+    }
+}
+
+fn acknowledge(peer: PublicKey, request: Request) -> Result<Response, String> {
+    let device = peer.to_z32();
+    let event = match request {
+        Request::Pause {} => DeviceEvent::Pause,
+        Request::Join {} => DeviceEvent::JoinAsked { device },
+        Request::Answer { invite } => {
+            if let Some(invite) = &invite {
+                parse_invite(invite)?;
+            }
+            DeviceEvent::JoinAnswered { device, invite }
+        }
+        _ => return Err(NOT_LINKED.into()),
+    };
+    Ok((Reply::Received {}, Some(event)))
+}
+
+async fn read_profile(store: Arc<Store>, known: String) -> Result<Response, String> {
+    let own = blocking(move || store.read()).await?;
+    let reply = if own.revision == known {
+        Reply::Unchanged {}
+    } else {
+        Reply::Profile {
+            contents: own.contents,
+        }
+    };
+    Ok((reply, None))
+}
+
+async fn write_profile(
+    store: Arc<Store>,
+    expected: String,
+    contents: String,
+) -> Result<Response, String> {
+    let saved = blocking(move || store.write(&expected, &contents)).await?;
+    Ok((
+        Reply::Written { saved },
+        saved.then_some(DeviceEvent::Changed),
+    ))
+}

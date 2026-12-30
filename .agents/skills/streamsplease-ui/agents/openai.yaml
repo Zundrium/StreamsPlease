@@ -1,0 +1,4 @@
+interface:
+  display_name: "StreamsPlease UI"
+  short_description: "Reuse Lily components and check responsive screens"
+  default_prompt: "Use $streamsplease-ui to add a settings row that follows the existing design."

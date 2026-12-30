@@ -1,0 +1,4 @@
+interface:
+  display_name: "StreamsPlease Playback"
+  short_description: "Work safely on libmpv, streams and room playback"
+  default_prompt: "Use $streamsplease-playback to investigate why a trailer fails to restore the previous episode."

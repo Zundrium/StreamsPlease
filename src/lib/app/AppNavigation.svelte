@@ -1,0 +1,83 @@
+<script lang="ts">
+  import { BookOpen, CalendarDays, CircleUserRound, DoorOpen, MonitorPlay, MonitorSmartphone, Search, Sparkles, Users } from '@lucide/svelte';
+  import { Button } from '$lib/ui/button';
+  import { Tabs, TabsList, TabsTrigger } from '$lib/ui/tabs';
+  import TransferSpeeds from '$lib/app/TransferSpeeds.svelte';
+  import WindowControls from '$lib/app/WindowControls.svelte';
+  import logoUrl from '$lib/assets/logo.png';
+  import { isDesktop } from '$lib/backend/invoke';
+  import type { AppView } from '$lib/app/navigation';
+
+  let { activeView, onNavigate, overVideo, visible, fullscreen, roomPeople, online, devicesOnline, onOpenDevices, onOpenRoom, onOpenFriends }: {
+    activeView: AppView;
+    onNavigate: (view: AppView) => void;
+    overVideo: boolean;
+    visible: boolean;
+    fullscreen: boolean;
+    roomPeople: number;
+    online: boolean;
+    devicesOnline: number;
+    onOpenDevices: () => void;
+    onOpenRoom: () => void;
+    onOpenFriends: () => void;
+  } = $props();
+
+  const dragRegion = $derived(fullscreen ? undefined : '');
+  const windowButtons = $derived(isDesktop() && !fullscreen);
+  const views = [
+    { id: 'player', label: 'Player', icon: MonitorPlay },
+    { id: 'library', label: 'Library', icon: BookOpen },
+    { id: 'search', label: 'Search', icon: Search },
+    { id: 'discovery', label: 'Discovery', icon: Sparkles },
+    { id: 'schedule', label: 'AniList', icon: CalendarDays }
+  ] as const;
+</script>
+
+<header
+  class="app-bar player-chrome flex min-w-0 items-center gap-1 px-2 transition-opacity duration-300 max-[23rem]:px-1 xl:gap-4 xl:px-4 {overVideo ? 'text-white' : 'bg-(--bg)'} {visible ? '' : 'pointer-events-none opacity-0'}"
+  data-tauri-drag-region={dragRegion}
+>
+  <div class="flex shrink-0 items-center px-1 sm:px-2 {windowButtons ? 'max-[29rem]:hidden [@media(width<40rem)_and_(height<=30rem)]:hidden' : ''}" data-tauri-drag-region={dragRegion}>
+    <span class="pointer-events-none flex select-none items-center gap-2.5">
+      <img src={logoUrl} alt="StreamsPlease" width="192" height="125" class="h-8 w-auto" draggable="false" />
+      <span class={isDesktop() ? 'hidden xl:block' : 'hidden min-[24rem]:block'}><TransferSpeeds /></span>
+    </span>
+  </div>
+  <Tabs value={activeView} onValueChange={(value) => onNavigate(value as AppView)} class="main-navigation @container min-w-0 flex-1" data-tauri-drag-region={dragRegion}>
+    <TabsList class="h-full gap-1 rounded-none bg-transparent p-0" aria-label="Main navigation">
+      {#each views as view (view.id)}
+        <TabsTrigger value={view.id} aria-label={view.label}
+          class="h-10 gap-2 rounded-full px-1.5 py-0 shadow-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-chart-1 data-[state=active]:bg-(--text)/10 data-[state=active]:shadow-none @min-[14rem]:px-2.5 @min-[35rem]:px-4">
+          <view.icon class="size-4" /><span class="hidden @min-[31rem]:inline">{view.label}</span>
+        </TabsTrigger>
+      {/each}
+    </TabsList>
+  </Tabs>
+  <div class="ml-auto flex shrink-0 items-center min-[26rem]:gap-1 [&_button]:transition-colors {windowButtons ? 'max-[24rem]:[&_button]:size-9' : ''}">
+    <Button variant="ghost" size="icon" class="bg-transparent" aria-label="My devices" aria-haspopup="dialog" aria-describedby={devicesOnline ? 'devices-online' : undefined}
+      title={devicesOnline ? `My devices · ${devicesOnline} online` : 'My devices'} onclick={onOpenDevices}>
+      <span class="relative">
+        <MonitorSmartphone class="size-5" />
+        {#if devicesOnline}
+          <span class="absolute -bottom-0.5 -right-0.5 size-2 rounded-full bg-chart-2"></span>
+          <span class="sr-only" id="devices-online">{devicesOnline} online</span>
+        {/if}
+      </span>
+    </Button>
+    <Button variant="ghost" class="shrink-0 gap-1.5 bg-transparent px-2.5" title="Room" aria-haspopup="dialog"
+      aria-label={roomPeople ? `Room, ${roomPeople} ${roomPeople === 1 ? 'person' : 'people'}` : 'Room'} onclick={onOpenRoom}>
+      <DoorOpen class="size-5" />{#if roomPeople}<span class="text-sm tabular-nums max-[24rem]:hidden">{roomPeople}</span>{/if}
+    </Button>
+    <Button variant="ghost" size="icon" class="shrink-0 bg-transparent" aria-label={online ? 'Friends, online' : 'Friends'}
+      aria-haspopup="dialog" title="Friends" onclick={onOpenFriends}>
+      <span class="relative">
+        <Users class="size-5" />
+        {#if online}<span class="absolute -bottom-0.5 -right-0.5 size-2 rounded-full bg-chart-2"></span>{/if}
+      </span>
+    </Button>
+    <Button variant="ghost" size="icon" class="shrink-0 {activeView === 'account' ? 'bg-(--text)/10 text-(--text)' : 'bg-transparent'}"
+      aria-label="Account settings" title="Account settings" aria-current={activeView === 'account' ? 'page' : undefined}
+      onclick={() => onNavigate('account')}><CircleUserRound class="size-5" /></Button>
+  </div>
+  {#if windowButtons}<WindowControls />{/if}
+</header>

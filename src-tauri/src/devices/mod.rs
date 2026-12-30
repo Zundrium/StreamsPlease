@@ -1,0 +1,351 @@
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex as SyncMutex},
+    time::{Duration, Instant},
+};
+
+use iroh::{Endpoint, SecretKey};
+use qrcode::{EcLevel, QrCode};
+use serde::Serialize;
+use tauri::{ipc::Channel, AppHandle, State};
+use tokio::sync::{Mutex, Notify, Semaphore};
+
+use crate::{
+    profile_sync::{has_file, ProfileLink, WRONG_FILE},
+    providers::{set_config, ConfigSummary, ProviderOffer, ProviderState},
+    room::parse_invite,
+};
+
+mod client;
+pub mod local;
+mod pairing;
+mod protocol;
+mod server;
+mod store;
+#[cfg(test)]
+mod tests;
+
+use pairing::Pairing;
+use protocol::{Network, Playback, Reply, Request};
+pub use store::Device;
+use store::Store;
+
+type Response = (Reply, Option<DeviceEvent>);
+
+pub(crate) const PAIRING_TIME: Duration = Duration::from_secs(300);
+const MAX_CONNECTIONS: usize = 16;
+const MAX_STRANGERS: usize = 4;
+const NOT_LINKED: &str = "This device is not linked.";
+const FILE_LINKED: &str = "Disconnect the profile file before linking devices.";
+const EXPIRED: &str = "This code has expired. Show a new QR code and try again.";
+const UNLINKED: &str = "This device was removed there. Remove it here and link again.";
+const UNEXPECTED: &str = "That device sent an unexpected answer.";
+
+type EventSink = Box<dyn Fn(DeviceEvent) + Send + Sync>;
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum DeviceEvent {
+    Linked,
+    Changed,
+    Playing {
+        device: String,
+        playback: Option<Playback>,
+    },
+    Pause,
+    JoinAsked {
+        device: String,
+    },
+    JoinAnswered {
+        device: String,
+        invite: Option<String>,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevicePairing {
+    code: String,
+    modules: String,
+    expires_in: u64,
+}
+
+#[derive(Default)]
+struct Links {
+    loaded: bool,
+    store: Option<Arc<Store>>,
+    endpoint: Option<Endpoint>,
+    pairing: Option<Pairing>,
+}
+
+impl Links {
+    async fn close(&mut self) {
+        self.pairing = None;
+        if let Some(endpoint) = self.endpoint.take() {
+            endpoint.close().await;
+        }
+    }
+}
+
+pub struct Devices {
+    directory: PathBuf,
+    providers: Arc<ProviderState>,
+    network: Network,
+    links: Mutex<Links>,
+    events: SyncMutex<Option<EventSink>>,
+    strangers: Semaphore,
+    closing: Notify,
+    playing: SyncMutex<Option<(Playback, Instant)>>,
+}
+
+async fn blocking<T: Send + 'static>(
+    task: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(task)
+        .await
+        .map_err(|_| "The device operation was interrupted.")?
+}
+
+fn link(store: &Store) -> ProfileLink {
+    ProfileLink {
+        id: store.profile.clone(),
+        name: String::new(),
+        devices: Some(store.devices()),
+    }
+}
+
+impl Devices {
+    pub fn new(directory: PathBuf, providers: Arc<ProviderState>) -> Self {
+        Self {
+            directory,
+            providers,
+            network: Network::default(),
+            links: Mutex::default(),
+            events: SyncMutex::default(),
+            strangers: Semaphore::new(MAX_STRANGERS),
+            closing: Notify::new(),
+            playing: SyncMutex::default(),
+        }
+    }
+
+    fn emit(&self, event: DeviceEvent) {
+        if let Ok(events) = self.events.lock() {
+            if let Some(send) = events.as_ref() {
+                send(event);
+            }
+        }
+    }
+
+    async fn load(&self, links: &mut Links) -> Result<Option<Arc<Store>>, String> {
+        if !links.loaded {
+            let directory = self.directory.clone();
+            links.store = blocking(move || Store::load(&directory))
+                .await?
+                .map(Arc::new);
+            links.loaded = true;
+        }
+        Ok(links.store.clone())
+    }
+
+    async fn open(
+        self: &Arc<Self>,
+        links: &mut Links,
+        store: Option<&Store>,
+    ) -> Result<Endpoint, String> {
+        if let Some(endpoint) = links.endpoint.as_ref().filter(|open| !open.is_closed()) {
+            return Ok(endpoint.clone());
+        }
+        let key = store.map_or_else(SecretKey::generate, |store| store.key.clone());
+        let endpoint = self.network.bind(key).await?;
+        tokio::spawn(self.clone().listen(endpoint.clone()));
+        links.endpoint = Some(endpoint.clone());
+        Ok(endpoint)
+    }
+
+    async fn subscribe(self: &Arc<Self>, events: EventSink) -> Result<(), String> {
+        if let Ok(mut current) = self.events.lock() {
+            *current = Some(events);
+        }
+        let mut links = self.links.lock().await;
+        if let Some(store) = self.load(&mut links).await? {
+            self.open(&mut links, Some(&store)).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn link(&self) -> Result<Option<ProfileLink>, String> {
+        let store = self.load(&mut *self.links.lock().await).await?;
+        Ok(store.map(|store| link(&store)))
+    }
+
+    async fn store(&self, id: &str) -> Result<Arc<Store>, String> {
+        self.load(&mut *self.links.lock().await)
+            .await?
+            .filter(|store| store.profile == id)
+            .ok_or_else(|| WRONG_FILE.into())
+    }
+
+    async fn remove(&self, id: String) -> Result<Option<ProfileLink>, String> {
+        let store = self.linked().await?;
+        if store.devices().iter().all(|device| device.id == id) {
+            self.disconnect().await?;
+            return Ok(None);
+        }
+        self.network.forget(&id);
+        blocking(move || {
+            store.remove(&id)?;
+            Ok(Some(link(&store)))
+        })
+        .await
+    }
+
+    pub async fn disconnect(&self) -> Result<(), String> {
+        let mut links = self.links.lock().await;
+        links.close().await;
+        self.network.clear_routes();
+        let directory = self.directory.clone();
+        blocking(move || Store::delete(&directory)).await?;
+        links.store = None;
+        links.loaded = true;
+        Ok(())
+    }
+
+    pub async fn shutdown(&self) {
+        self.closing.notify_one();
+        self.links.lock().await.close().await;
+    }
+}
+
+pub(crate) fn draw(code: String) -> Result<DevicePairing, String> {
+    let qr = QrCode::with_error_correction_level(&code, EcLevel::M)
+        .map_err(|_| "The QR code could not be created.")?;
+    let modules = qr
+        .to_colors()
+        .into_iter()
+        .map(|color| color.select('1', '0'))
+        .collect();
+    Ok(DevicePairing {
+        code,
+        modules,
+        expires_in: PAIRING_TIME.as_secs(),
+    })
+}
+
+#[cfg(target_os = "android")]
+async fn device_name(app: &AppHandle) -> String {
+    tauri_plugin_streamsplease_mobile::send(app, "deviceName", serde_json::json!({}))
+        .await
+        .unwrap_or_else(|_| "Android".into())
+}
+
+#[cfg(desktop)]
+async fn device_name(_: &AppHandle) -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Computer".into())
+}
+
+#[tauri::command]
+pub async fn device_listen(
+    devices: State<'_, Arc<Devices>>,
+    on_event: Channel<DeviceEvent>,
+) -> Result<(), String> {
+    let events = Box::new(move |event| {
+        let _ = on_event.send(event);
+    });
+    devices.subscribe(events).await
+}
+
+#[tauri::command]
+pub async fn device_pair(
+    app: AppHandle,
+    devices: State<'_, Arc<Devices>>,
+    initial: String,
+    on_nearby: crate::nearby::Events,
+) -> Result<DevicePairing, String> {
+    if has_file(&app).await? {
+        return Err(FILE_LINKED.into());
+    }
+    let code = devices.pair(&device_name(&app).await, initial).await?;
+    devices.advertise(app, on_nearby, &code).await?;
+    draw(code)
+}
+
+#[tauri::command]
+pub async fn device_pair_stop(devices: State<'_, Arc<Devices>>) -> Result<(), String> {
+    devices.stop_pairing().await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn device_link(
+    app: AppHandle,
+    devices: State<'_, Arc<Devices>>,
+    code: String,
+) -> Result<ProfileLink, String> {
+    if has_file(&app).await? {
+        return Err(FILE_LINKED.into());
+    }
+    devices.join(&code, &device_name(&app).await).await
+}
+
+#[tauri::command]
+pub async fn device_remove(
+    devices: State<'_, Arc<Devices>>,
+    device: String,
+) -> Result<Option<ProfileLink>, String> {
+    devices.remove(device).await
+}
+
+#[tauri::command]
+pub async fn device_playing(
+    devices: State<'_, Arc<Devices>>,
+    device: String,
+    playback: Option<Playback>,
+) -> Result<Option<Playback>, String> {
+    devices.tell(&device, playback).await
+}
+
+#[tauri::command]
+pub async fn device_pause(devices: State<'_, Arc<Devices>>, device: String) -> Result<(), String> {
+    devices.request(&device, Request::Pause {}).await
+}
+
+#[tauri::command]
+pub async fn device_join(devices: State<'_, Arc<Devices>>, device: String) -> Result<(), String> {
+    devices.request(&device, Request::Join {}).await
+}
+
+#[tauri::command]
+pub async fn device_answer(
+    devices: State<'_, Arc<Devices>>,
+    device: String,
+    invite: Option<String>,
+) -> Result<(), String> {
+    if let Some(invite) = &invite {
+        parse_invite(invite)?;
+    }
+    devices.request(&device, Request::Answer { invite }).await
+}
+
+#[tauri::command]
+pub async fn device_provider_offer(
+    devices: State<'_, Arc<Devices>>,
+    device: String,
+) -> Result<Option<ProviderOffer>, String> {
+    devices.provider_offer(&device).await
+}
+
+#[tauri::command]
+pub async fn device_provider_copy(
+    app: AppHandle,
+    devices: State<'_, Arc<Devices>>,
+    device: String,
+) -> Result<Option<ConfigSummary>, String> {
+    let url = devices.provider_url(&device).await?;
+    set_config(&app, devices.providers.clone(), &url).await
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn device_scan(app: AppHandle, tv: bool) -> Result<Option<String>, String> {
+    tauri_plugin_streamsplease_mobile::send(&app, "scanCode", serde_json::json!({ "tv": tv })).await
+}

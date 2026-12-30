@@ -1,0 +1,125 @@
+import type { Channel } from '@tauri-apps/api/core';
+import type { CatalogRequest } from '$lib/catalog/providers';
+import type { RoomChannel, RoomOutbound } from '$lib/room/protocol';
+import type {
+  AddTorrentResponse,
+  ProviderConfig,
+  ProviderOffer,
+  SearchRelease,
+  SeedingOverview,
+  TorrentLink,
+  TorrentStats,
+  TransferSpeeds
+} from '$lib/torrent/types';
+import type {
+  CatalogMedia,
+  SeriesLinks,
+  ScheduleResponse,
+  ShowDetails
+} from '$lib/catalog/types';
+import type { DevicePairing, DevicePlayback, ProfileLink, ProfileRead } from '$lib/sync/types';
+import type { EpisodeSegment } from '$lib/player/types';
+import type { FriendProfile, FriendStatus, SocialAction, SocialAnswer, Watching } from '$lib/social/types';
+import type { MalRating, RatingMapping } from '$lib/ratings/types';
+import type { MobileAction } from '$lib/player/android/actions';
+import type { RoomHostResult, RoomJoinResult } from '$lib/room/results';
+import type { NearbyKind, NearbyTarget } from '$lib/nearby/types';
+import type { RuntimeInfo } from '$lib/backend/runtime';
+import type { UpdateCheckResult, UpdateDownloadEvent } from '$lib/updates/types';
+
+type Command<Args, Result> = { args: Args; result: Result };
+type NoArgs = Record<string, never>;
+
+export type BackendCommands = {
+  runtime_info: Command<NoArgs, RuntimeInfo>;
+  is_television: Command<NoArgs, boolean>;
+  window_fullscreen: Command<{ value: boolean }, void>;
+  mobile_events: Command<{ onEvent: Channel<unknown> }, void>;
+  mobile_player: Command<{ action: MobileAction }, unknown>;
+  check_for_update: Command<NoArgs, UpdateCheckResult>;
+  install_update: Command<{ onEvent: Channel<UpdateDownloadEvent> }, void>;
+  add_magnet: Command<{ magnet: string; episode?: string }, AddTorrentResponse>;
+  torrent_link: Command<{ link: string }, TorrentLink>;
+  torrent_status: Command<{ id: number }, TorrentStats>;
+  stream_url: Command<{ id: number; fileId: number }, string>;
+  release_torrent: Command<{ id: number }, void>;
+  transfer_speeds: Command<NoArgs, TransferSpeeds>;
+  remove_torrent: Command<{ infoHash: string }, void>;
+  seeding_overview: Command<NoArgs, SeedingOverview>;
+  set_seeding_target_ratio: Command<{ ratio: number }, SeedingOverview>;
+  set_seeding_upload_limit: Command<{ bytesPerSecond: number | null }, SeedingOverview>;
+  export_library_file: Command<{ contents: string }, boolean>;
+  import_library_file: Command<NoArgs, string | null>;
+  profile_status: Command<NoArgs, ProfileLink | null>;
+  profile_select: Command<{ initial: string | null }, ProfileLink | null>;
+  profile_read: Command<{ id: string; device: string | null }, ProfileRead>;
+  profile_write: Command<{ id: string; device: string | null; expected: string; contents: string }, boolean>;
+  profile_disconnect: Command<NoArgs, void>;
+  device_listen: Command<{ onEvent: RoomChannel }, void>;
+  nearby_browse: Command<{ kind: NearbyKind; session: string; onEvent: RoomChannel }, void>;
+  nearby_stop: Command<{ session: string }, void>;
+  nearby_confirm: Command<{ request: string; accept: boolean }, void>;
+  device_nearby: Command<NearbyTarget, ProfileLink>;
+  device_pair: Command<{ initial: string; onNearby: RoomChannel }, DevicePairing>;
+  device_pair_stop: Command<NoArgs, void>;
+  device_link: Command<{ code: string }, ProfileLink>;
+  device_scan: Command<{ tv: boolean }, string | null>;
+  device_remove: Command<{ device: string }, ProfileLink | null>;
+  device_playing: Command<{ device: string; playback: DevicePlayback | null }, DevicePlayback | null>;
+  device_pause: Command<{ device: string }, void>;
+  device_join: Command<{ device: string }, void>;
+  device_answer: Command<{ device: string; invite: string | null }, void>;
+  device_provider_offer: Command<{ device: string }, ProviderOffer | null>;
+  device_provider_copy: Command<{ device: string }, ProviderConfig>;
+  rating_mappings: Command<{ source: 'anilist' | 'myanimelist'; ids: number[] }, RatingMapping[]>;
+  export_mal_ratings: Command<{ ratings: MalRating[] }, boolean>;
+  catalog_providers: Command<NoArgs, unknown>;
+  catalog_media: Command<{ anilistId: number }, CatalogMedia>;
+  catalog_series_links: Command<{ ids: number[] }, SeriesLinks[]>;
+  episode_segments: Command<{ anilistId: number; episode: number; duration: number }, EpisodeSegment[]>;
+  provider_config: Command<NoArgs, ProviderConfig | null>;
+  provider_config_set: Command<{ url: string }, ProviderConfig>;
+  provider_config_refresh: Command<NoArgs, ProviderConfig>;
+  provider_config_remove: Command<NoArgs, null>;
+  provider_search: Command<{ provider: string; query: string }, SearchRelease[]>;
+  provider_pack_episodes: Command<{ provider: string; torrentId: string; infoHash: string }, number[]>;
+  provider_release_page: Command<{ magnet: string }, string | null>;
+  provider_open_release: Command<{ magnet: string }, null>;
+  catalog_request: Command<
+    { provider: string; request: CatalogRequest; myAnimeListClientId?: string },
+    unknown
+  >;
+  provider_schedule: Command<{ provider: string; timezone: string }, ScheduleResponse>;
+  provider_index: Command<{ provider: string }, unknown>;
+  provider_show: Command<
+    { page: string; timezone: string; anilistId?: number; includeMetadata?: boolean },
+    ShowDetails
+  >;
+  social_profile: Command<{ name: string; onEvent: RoomChannel }, FriendProfile>;
+  social_update: Command<{ name: string; watching: Watching | null }, void>;
+  social_online: Command<NoArgs, string>;
+  social_contact: Command<{ code: string; action: SocialAction }, FriendStatus | null>;
+  social_answer: Command<{ id: string; accepted: boolean }, SocialAnswer>;
+  social_remove: Command<{ code: string }, void>;
+  room_host: Command<{ name: string; onEvent: RoomChannel; nearby?: boolean }, RoomHostResult>;
+  room_join: Command<{ invite: string; name: string; onEvent: RoomChannel }, RoomJoinResult>;
+  room_send: Command<{ message: RoomOutbound }, void>;
+  room_remove: Command<{ id: number }, void>;
+  room_lock: Command<{ locked: boolean }, void>;
+  room_pass: Command<NoArgs, string>;
+  room_tv_receive: Command<{ onCode: RoomChannel; onEvent: RoomChannel; onNearby: RoomChannel }, RoomJoinResult>;
+  room_tv_nearby: Command<NearbyTarget & { name: string }, string | null>;
+  room_tv_send: Command<{ code: string; name: string }, string>;
+  room_leave: Command<NoArgs, void>;
+};
+
+export type BackendCommand = keyof BackendCommands;
+export type BackendArgs<K extends BackendCommand> = BackendCommands[K]['args'];
+export type BackendResult<K extends BackendCommand> = BackendCommands[K]['result'];
+export type BackendArgsTuple<K extends BackendCommand> =
+  BackendArgs<K> extends NoArgs ? [args?: NoArgs] : [args: BackendArgs<K>];
+
+export type BackendCall = <K extends BackendCommand>(
+  name: K,
+  ...args: BackendArgsTuple<K>
+) => Promise<BackendResult<K>>;

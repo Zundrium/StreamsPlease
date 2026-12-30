@@ -1,0 +1,512 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+html,
+body {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+body {
+  -webkit-tap-highlight-color: transparent;
+  text-size-adjust: 100%;
+}
+
+.app-shell {
+  --bar-height: 4rem;
+  --navigation-height: 0px;
+  --chrome-bottom: 0px;
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  grid-template-rows: var(--bar-height) minmax(0, 1fr);
+}
+
+.app-shell.fullscreen .player-chrome {
+  margin-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+
+.app-shell.over-video {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.app-shell.over-video > .app-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 45;
+  height: var(--bar-height);
+}
+
+.player-vignette {
+  background:
+    radial-gradient(ellipse 44rem 34rem at 0 0, rgb(0 0 0 / 90%), rgb(0 0 0 / 66%) 42%, rgb(0 0 0 / 24%) 74%, transparent),
+    radial-gradient(ellipse 38rem 34rem at 100% 0, rgb(0 0 0 / 90%), rgb(0 0 0 / 66%) 42%, rgb(0 0 0 / 24%) 74%, transparent),
+    linear-gradient(rgb(0 0 0 / 82%), rgb(0 0 0 / 40%) 6rem, transparent 15rem);
+}
+
+.center-vignette {
+  position: relative;
+}
+
+.center-vignette::before {
+  content: '';
+  position: absolute;
+  inset: -7rem -10rem;
+  z-index: -1;
+  background: radial-gradient(ellipse closest-side, rgb(0 0 0 / 88%), rgb(0 0 0 / 62%) 48%, rgb(0 0 0 / 20%) 78%, transparent);
+  pointer-events: none;
+}
+
+.player-track {
+  min-width: 8rem;
+  background-color: rgb(255 255 255 / 10%);
+  color: white;
+}
+
+.player-track:hover { background-color: rgb(255 255 255 / 15%); }
+
+@media (width < 64rem) {
+  .player-track { width: 2.5rem; min-width: 0; justify-content: center; padding: 0; }
+  .player-track > svg:last-child { display: none; }
+}
+
+@media (width < 55rem) and (height > 30rem), (width < 35rem) {
+  .app-shell {
+    --bar-height: 3.25rem;
+    --navigation-height: 4rem;
+    padding-bottom: var(--navigation-height);
+  }
+
+  .app-shell.over-video {
+    --chrome-bottom: var(--navigation-height);
+    padding-bottom: 0;
+  }
+
+  .main-navigation {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 45;
+    height: var(--navigation-height);
+    background: var(--bg);
+  }
+
+  .app-shell.over-video .main-navigation { background: transparent; }
+
+  .main-navigation [role='tablist'] {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 4px;
+    gap: 2px;
+  }
+
+  .main-navigation [role='tab'] {
+    height: 100%;
+    padding: 0;
+    gap: 4px;
+    font-size: clamp(0.65rem, 3.05vw, 0.75rem);
+    flex-direction: column;
+    border: 0;
+    border-radius: 0.9rem;
+  }
+
+  .main-navigation [role='tab'][data-state='active'] {
+    background: color-mix(in srgb, var(--chart-1) 13%, transparent);
+    color: var(--chart-1);
+  }
+
+  .main-navigation [role='tab'] svg { width: 1.25rem; height: 1.25rem; }
+  .main-navigation [role='tab'] span { display: inline; }
+}
+
+@media (height <= 30rem) {
+  .app-shell { --bar-height: 2.875rem; --navigation-height: 3.375rem; }
+  [data-slot='context-toolbar'] { position: relative; }
+}
+
+@media (pointer: coarse) {
+  input:not([type='checkbox']), textarea { font-size: 1rem; }
+  [data-series-action] { opacity: 1; }
+  input, button, [role='button'] { touch-action: manipulation; }
+}
+
+@media (width < 40rem) {
+  [data-slot='section-header'] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem;
+    padding-block: 0.8rem;
+  }
+  [data-slot='section-header'] > :first-child {
+    grid-column: 1;
+    text-align: left;
+    font-size: 1.25rem;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+  .section-page [data-slot='section-header'] {
+    padding-inline: 1.125rem;
+  }
+}
+
+/* On a TV the picture stays full screen while controls keep clear of the edges. */
+[data-television] {
+  --safe-x: 2.5rem;
+  --safe-y: 1.375rem;
+  --text-xs: 0.875rem;
+  font-size: clamp(16px, 1.6667vw, 32px);
+}
+
+[data-television] .app-shell:not(.over-video) {
+  background: var(--bg);
+  padding: var(--safe-y) var(--safe-x);
+}
+
+[data-television] .app-shell.over-video {
+  --bar-height: calc(4rem + var(--safe-y));
+  --chrome-bottom: var(--safe-y);
+}
+
+[data-television] .app-shell.over-video > .app-bar { padding: var(--safe-y) var(--safe-x) 0; }
+
+[data-television] .player-panels,
+[data-television] .player-transport { padding-inline: calc(var(--safe-x) + 1rem); }
+
+[data-television] .next-episode-prompt { right: var(--safe-x); }
+
+[data-television] .update-status { inset: auto var(--safe-x) var(--safe-y) auto; }
+
+[data-television] .player-transport > [data-slot='button'] { right: calc(var(--safe-x) + 1rem); }
+
+[data-television] .app-bar { gap: 0.25rem; padding-inline: 0.5rem; }
+
+[data-television] :focus,
+[data-television] [data-slot='input-group']:has(input:focus) {
+  outline: 0.1875rem solid var(--text);
+  outline-offset: 0.1875rem;
+}
+
+[data-television] [role='radio']:focus,
+[data-television] button.w-full:focus { outline-offset: -0.1875rem; }
+
+[data-television] [data-slot='input-group'] input:focus,
+[data-television] .card-open-button:focus { outline: none; }
+
+[data-television] .poster-card:has(.card-open-button:focus) .poster-frame::after { border: 0.3125rem solid var(--text); }
+
+[data-television] [data-remote-editing]:focus,
+[data-television] [data-slot='input-group']:has([data-remote-editing]) { outline-color: var(--chart-3); }
+
+/* lily design system — written into your stylesheet by the lily CLI; yours to edit. */
+
+@custom-variant dark (&:is(.dark *));
+
+@custom-variant roomy {
+	@media (width >= 64rem) and (height >= 36rem) { @slot; }
+}
+
+/* Motion: a gentle spring easing used as the default transition timing. */
+@theme {
+	--ease-spring: cubic-bezier(0.34, 1.2, 0.64, 1);
+	--default-transition-timing-function: var(--ease-spring);
+	--default-transition-duration: 150ms;
+}
+
+@layer base {
+	html {
+		scroll-behavior: smooth;
+	}
+
+	:root {
+		--bg: #f8f8f8;
+		--bg-elevated: #ffffff;
+		--text: #0d0d0d;
+		--chart-1: #3182f6;
+		--chart-2: #10b981;
+		--chart-3: #f59e0b;
+		--chart-4: #8b5cf6;
+		--chart-5: #f43f5e;
+	}
+
+	:root.dark {
+		--bg: #111111;
+		--bg-elevated: #1c1c1c;
+		--text: #efefef;
+		--chart-1: #4593fc;
+		--chart-2: #34d399;
+		--chart-3: #fbbf24;
+		--chart-4: #a78bfa;
+		--chart-5: #fb7185;
+	}
+
+	body {
+		background: transparent;
+		color: var(--text);
+		font-family:
+			'Pretendard JP Variable',
+			-apple-system,
+			BlinkMacSystemFont,
+			system-ui,
+			Roboto,
+			'Helvetica Neue',
+			'Segoe UI',
+			'Apple SD Gothic Neo',
+			'Noto Sans KR',
+			'Malgun Gothic',
+			'Apple Color Emoji',
+			'Segoe UI Emoji',
+			'Segoe UI Symbol',
+			sans-serif;
+		word-break: keep-all;
+		overflow-wrap: break-word;
+		-webkit-font-smoothing: antialiased;
+	}
+
+	::selection {
+		background: color-mix(in srgb, var(--text) 12%, transparent);
+		color: var(--text);
+	}
+
+	* {
+		scrollbar-color: color-mix(in srgb, var(--text) 22%, transparent) transparent;
+		scrollbar-width: thin;
+	}
+
+	*::-webkit-scrollbar {
+		width: 11px;
+		height: 11px;
+	}
+
+	*::-webkit-scrollbar-track,
+	*::-webkit-scrollbar-corner {
+		background: transparent;
+	}
+
+	*::-webkit-scrollbar-thumb {
+		background: color-mix(in srgb, var(--text) 22%, transparent);
+		background-clip: content-box;
+		border: 3px solid transparent;
+		border-radius: 999px;
+	}
+
+	*::-webkit-scrollbar-thumb:hover {
+		background: color-mix(in srgb, var(--text) 36%, transparent);
+		background-clip: content-box;
+	}
+
+	*::-webkit-scrollbar-button {
+		display: none;
+	}
+
+	h1,
+	h2,
+	h3 {
+		text-wrap: balance;
+	}
+
+	p,
+	li,
+	figcaption {
+		text-wrap: pretty;
+	}
+
+	a {
+		color: inherit;
+		text-decoration: none;
+	}
+
+	button,
+	a[data-slot='button'] {
+		transition: transform 0.2s var(--ease-spring);
+	}
+
+	button:active,
+	a[data-slot='button']:active {
+		transform: scale(0.96);
+	}
+}
+
+@layer utilities {
+	.link {
+		background-image: linear-gradient(currentcolor, currentcolor);
+		background-position: 0 100%;
+		background-repeat: no-repeat;
+		background-size: 0% 1px;
+		transition:
+			color 0.15s cubic-bezier(0.2, 0, 0, 1),
+			background-size 0.25s cubic-bezier(0.2, 0, 0, 1),
+			transform 0.15s cubic-bezier(0.2, 0, 0, 1);
+	}
+
+	.link:hover {
+		background-size: 100% 1px;
+	}
+}
+
+@theme inline {
+	--color-chart-1: var(--chart-1);
+	--color-chart-2: var(--chart-2);
+	--color-chart-3: var(--chart-3);
+	--color-chart-4: var(--chart-4);
+	--color-chart-5: var(--chart-5);
+	--animate-accordion-down: accordion-down 0.25s cubic-bezier(0.32, 0.72, 0, 1);
+	--animate-accordion-up: accordion-up 0.25s cubic-bezier(0.32, 0.72, 0, 1);
+	--animate-collapsible-down: collapsible-down 0.25s cubic-bezier(0.32, 0.72, 0, 1);
+	--animate-collapsible-up: collapsible-up 0.25s cubic-bezier(0.32, 0.72, 0, 1);
+	--animate-caret-blink: caret-blink 1s ease-out infinite;
+
+	@keyframes caret-blink {
+		0%,
+		70%,
+		100% { opacity: 1; }
+		20%,
+		50% { opacity: 0; }
+	}
+
+	@keyframes accordion-down {
+		from { height: 0; }
+		to { height: var(--bits-accordion-content-height, var(--accordion-panel-height, auto)); }
+	}
+
+	@keyframes accordion-up {
+		from { height: var(--bits-accordion-content-height, var(--accordion-panel-height, auto)); }
+		to { height: 0; }
+	}
+
+	@keyframes collapsible-down {
+		from { height: 0; }
+		to { height: var(--bits-collapsible-content-height); }
+	}
+
+	@keyframes collapsible-up {
+		from { height: var(--bits-collapsible-content-height); }
+		to { height: 0; }
+	}
+}
+
+@custom-variant data-open {
+	&:where([data-state='open']),
+	&:where([data-open]:not([data-open='false'])) { @slot; }
+}
+
+@custom-variant data-closed {
+	&:where([data-state='closed']),
+	&:where([data-closed]:not([data-closed='false'])) { @slot; }
+}
+
+@custom-variant data-checked {
+	&:where([data-state='checked']),
+	&:where([data-checked]:not([data-checked='false'])) { @slot; }
+}
+
+@custom-variant data-unchecked {
+	&:where([data-state='unchecked']),
+	&:where([data-unchecked]:not([data-unchecked='false'])) { @slot; }
+}
+
+@custom-variant data-disabled {
+	&:where([data-disabled='true']),
+	&:where([data-disabled]:not([data-disabled='false'])) { @slot; }
+}
+
+@custom-variant data-active {
+	&:where([data-state='active']),
+	&:where([data-active]:not([data-active='false'])) { @slot; }
+}
+
+@custom-variant data-horizontal {
+	&:where([data-orientation='horizontal']) { @slot; }
+}
+
+@custom-variant data-vertical {
+	&:where([data-orientation='vertical']) { @slot; }
+}
+
+@utility poster-layout {
+	@apply px-3 min-[24rem]:px-4 sm:px-7 lg:px-12 xl:px-14 2xl:px-16;
+}
+
+@utility section-page {
+	container-type: inline-size;
+	overflow-x: hidden;
+
+	& [data-slot='section-header'] {
+		margin-inline: calc(50% - 50cqw);
+	}
+}
+
+@utility poster-grid {
+	@apply grid grid-cols-2 gap-y-5 min-[34rem]:grid-cols-3 sm:gap-y-8 md:grid-cols-4 lg:grid-cols-5;
+	column-gap: clamp(0.75rem, 2vw, 2rem);
+}
+
+@utility poster-art {
+	@apply relative aspect-2/3 overflow-hidden;
+
+	& > img {
+		@apply absolute inset-0 size-full object-cover object-center;
+	}
+}
+
+@utility no-scrollbar {
+	-ms-overflow-style: none;
+	scrollbar-width: none;
+
+	&::-webkit-scrollbar {
+		display: none;
+	}
+}
+
+/*
+ * Images and remote frames reveal only after their own load event. Page
+ * backgrounds and layout containers never participate in these animations.
+ */
+.reveal-image[data-image-state='loading'],
+.reveal-image[data-image-state='waiting'],
+.reveal-image[data-image-state='error'],
+.reveal-frame[data-frame-state='loading'],
+.reveal-frame[data-frame-state='waiting'] {
+	opacity: 0 !important;
+}
+
+.reveal-image[data-image-state='ready'],
+.reveal-frame[data-frame-state='ready'] {
+	animation: loaded-media-fade-in 520ms ease-out both;
+}
+
+.media-placeholder {
+	background-color: color-mix(in srgb, var(--text) 5%, var(--bg));
+}
+
+.text-reveal {
+	animation: text-fade-in 360ms ease-out both;
+}
+
+@keyframes loaded-media-fade-in {
+	from { opacity: 0; }
+}
+
+@keyframes text-fade-in {
+	from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.reveal-image[data-image-state='ready'],
+	.reveal-frame[data-frame-state='ready'],
+	.text-reveal {
+		animation-duration: 1ms;
+	}
+}
+
+.video-surface {
+  background:
+    radial-gradient(circle at 50% 30%, rgba(255, 255, 255, 0.08), transparent 38%),
+    #090909;
+}
+
+.video-surface.live {
+  background: transparent;
+}

@@ -1,0 +1,18 @@
+{
+  "identifier": "android",
+  "description": "Android main window",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "https://www.youtube.com/watch?v=*" },
+        { "url": "https://www.youtube.com/results?search_query=*" },
+        { "url": "https://www.dailymotion.com/video/*" },
+        { "url": "https://myanimelist.net/panel.php?go=export" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "StreamsPlease Verification"
+  short_description: "Run focused tests, Windows Tauri and browser checks"
+  default_prompt: "Use $streamsplease-verify to verify the affected source and describe manual coverage."

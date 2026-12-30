@@ -1,0 +1,4 @@
+interface:
+  display_name: "StreamsPlease Dependencies"
+  short_description: "Update compatible Tauri, Rust and npm dependencies"
+  default_prompt: "Use $streamsplease-dependencies to review compatible Tauri updates and test both platforms."

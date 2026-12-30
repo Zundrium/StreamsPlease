@@ -1,0 +1,48 @@
+{
+  "id": "46474",
+  "type": "anime",
+  "links": {
+    "self": "https://kitsu.io/api/edge/anime/46474"
+  },
+  "attributes": {
+    "createdAt": "2022-09-13T05:36:19.002Z",
+    "slug": "sousou-no-frieren",
+    "synopsis": "An elf mage retraces a journey.",
+    "description": "An elf mage retraces a journey.",
+    "titles": {
+      "en": "Frieren: Beyond Journey’s End",
+      "en_jp": "Sousou no Frieren",
+      "ja_jp": "葬送のフリーレン"
+    },
+    "canonicalTitle": "Sousou no Frieren",
+    "abbreviatedTitles": [
+      "Frieren at the Funeral"
+    ],
+    "averageRating": "88.81",
+    "userCount": 21024,
+    "startDate": "2023-09-29",
+    "endDate": "2024-03-22",
+    "subtype": "TV",
+    "showType": "TV",
+    "status": "finished",
+    "posterImage": {
+      "large": "https://media.kitsu.app/anime/46474/poster_image/large.jpeg",
+      "meta": {
+        "dimensions": {
+          "large": {
+            "width": 550,
+            "height": 780
+          }
+        }
+      }
+    },
+    "coverImage": null,
+    "episodeCount": 28,
+    "episodeLength": 24,
+    "youtubeVideoId": "qgQunxD0qCk",
+    "ratingFrequencies": {
+      "20": "1"
+    },
+    "nsfw": false
+  }
+}

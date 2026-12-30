@@ -1,0 +1,139 @@
+{
+  "format": "streamsplease-providers",
+  "version": 1,
+  "name": "Example sources",
+  "providers": [
+    {
+      "id": "archive",
+      "label": "Example Archive",
+      "hosts": ["archive.example.com"],
+      "archive": {
+        "pagePrefix": "",
+        "index": {
+          "attempts": [{
+            "url": "https://archive.example.com/shows/",
+            "parse": {
+              "type": "html",
+              "items": "a[href]",
+              "fields": {
+                "title": {},
+                "slug": { "attr": "href", "regex": "^/shows/([a-z0-9-]+)/?$" }
+              }
+            }
+          }]
+        },
+        "show": {
+          "attempts": [{
+            "url": "https://archive.example.com/shows/{slug}/",
+            "parse": {
+              "type": "html",
+              "fields": {
+                "showId": { "path": "#releases", "attr": "data-id", "regex": "^\\d+$", "required": true },
+                "title": { "path": "h1" },
+                "synopsis": { "path": ".synopsis p" },
+                "imageUrl": { "path": "img.cover", "attr": "src" }
+              }
+            }
+          }]
+        },
+        "releases": {
+          "attempts": [{
+            "url": "https://archive.example.com/api/",
+            "query": [["tz", "{timezone}"], ["id", "{showId}"]],
+            "parse": {
+              "type": "json",
+              "items": "/*/*",
+              "fields": {
+                "kind": { "key": 1 },
+                "name": { "key": 2 },
+                "episode": { "path": "/episode", "required": true },
+                "show": { "path": "/show", "required": true },
+                "time": { "path": "/time", "default": "" },
+                "releaseDate": { "path": "/date", "required": true },
+                "downloads": {
+                  "items": "/files/*",
+                  "required": true,
+                  "fields": {
+                    "quality": { "path": "/res", "required": true },
+                    "magnet": { "path": "/magnet", "required": true },
+                    "torrent": { "path": "/torrent", "default": "" }
+                  }
+                }
+              },
+              "emptyWhen": { "path": "/episode" }
+            }
+          }]
+        },
+        "schedule": {
+          "attempts": [{
+            "url": "https://archive.example.com/api/week",
+            "query": [["tz", "{timezone}"]],
+            "parse": {
+              "type": "json",
+              "items": "/week/*/*",
+              "fields": {
+                "day": { "key": 1, "map": { "mon": "Monday", "sun": "Sunday" } },
+                "title": { "path": "/title" },
+                "slug": { "path": "/slug" },
+                "imageUrl": { "path": "/image" },
+                "time": { "path": "/time" }
+              },
+              "emptyWhen": { "path": "/week" }
+            }
+          }]
+        }
+      }
+    },
+    {
+      "id": "index",
+      "label": "Example Index",
+      "hosts": ["index.example.com"],
+      "trackers": ["udp://tracker.example.com:1337/announce"],
+      "torrentFile": { "url": "https://index.example.com/download/{id}.torrent", "idPattern": "[1-9][0-9]{0,8}" },
+      "releasePage": "https://index.example.com/view/{id}",
+      "search": {
+        "attempts": [
+          {
+            "url": "https://index.example.com/",
+            "query": [["sort", "seeders"], ["q", "{query}"]],
+            "headers": { "Accept": "text/html" },
+            "parse": {
+              "type": "html",
+              "items": "tbody > tr",
+              "fields": {
+                "category": { "attr": "data-category" },
+                "title": { "path": "a.title", "attr": "title" },
+                "torrentId": { "path": "a.title", "attr": "href", "regex": "^/view/(\\d+)$" },
+                "magnet": { "path": "a[href^='magnet:']", "attr": "href" },
+                "publishedAt": { "path": "td.date", "format": "utc" },
+                "seeders": { "path": "td.date + td" },
+                "trusted": { "attr": "class", "map": { "good": "true" }, "default": "false" }
+              },
+              "where": [{ "field": "category", "equals": "1_2" }],
+              "emptyWhen": { "path": "h3", "matches": "No results" }
+            }
+          },
+          {
+            "url": "https://index.example.com/feed",
+            "query": [["q", "{query}"]],
+            "parse": {
+              "type": "xml",
+              "items": "/rss/channel/item",
+              "fields": {
+                "category": { "path": "x:category", "attr": "id" },
+                "title": { "path": "title" },
+                "torrentId": { "path": "link", "regex": "/download/(\\d+)\\.torrent$" },
+                "infoHash": { "path": "x:hash" },
+                "publishedAt": { "path": "pubDate" },
+                "seeders": { "path": "x:seeders" },
+                "remake": { "path": "x:remake", "map": { "Yes": "true" } }
+              },
+              "where": [{ "field": "category", "matches": "^1_[23]$" }],
+              "emptyWhen": { "path": "/rss/channel" }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

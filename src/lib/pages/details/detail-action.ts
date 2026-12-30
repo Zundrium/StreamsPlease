@@ -1,0 +1,1 @@
+export const detailAction = 'h-auto min-h-17 w-full min-w-0 flex-col justify-center gap-1.5 rounded-2xl bg-transparent px-1 py-2.5 text-center text-xs font-medium whitespace-normal text-(--text)/80 hover:bg-(--text)/8 hover:text-(--text) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-chart-1 disabled:opacity-35 [&_svg]:size-5';

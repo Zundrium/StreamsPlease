@@ -1,0 +1,47 @@
+package app.streamsplease.bridge
+
+import dev.jdtech.mpv.MPVLib
+import dev.jdtech.mpv.MPVLib.MpvFormat
+
+private val options = mapOf(
+    "config" to "no",
+    "load-scripts" to "no",
+    "ytdl" to "no",
+    "osc" to "no",
+    "msg-level" to "all=warn",
+    "input-default-bindings" to "no",
+    "idle" to "yes",
+    "keep-open" to "yes",
+    "force-window" to "no",
+    "ao" to "audiotrack,opensles",
+    "vo" to "gpu",
+    "gpu-context" to "android",
+    "opengl-es" to "yes",
+    "hwdec" to "mediacodec-copy",
+    "cache" to "yes",
+    "cache-pause" to "yes",
+    "cache-pause-initial" to "yes",
+    "cache-pause-wait" to "3",
+    "demuxer-max-bytes" to "64MiB",
+    "demuxer-max-back-bytes" to "16MiB",
+    "cache-secs" to "60",
+    "alang" to "jpn,eng,nld"
+)
+
+internal fun MPVLib.configurePlayer(language: String) {
+    for ((key, value) in options) setOptionString(key, value)
+    setOptionString("slang", language)
+    setOptionString("pause", "yes")
+    setOptionString("sub-auto", "no")
+    setOptionString("audio-file-auto", "no")
+    setOptionString("access-references", "no")
+    init()
+}
+
+internal fun MPVLib.observePlayback(listener: MPVLib.EventObserver) {
+    addObserver(listener)
+    for (key in listOf("pause", "mute", "paused-for-cache")) observeProperty(key, MpvFormat.MPV_FORMAT_FLAG)
+    for (key in listOf("time-pos", "duration", "volume", "speed")) observeProperty(key, MpvFormat.MPV_FORMAT_DOUBLE)
+    for (key in listOf("media-title", "path")) observeProperty(key, MpvFormat.MPV_FORMAT_STRING)
+    for (key in listOf("track-list", "chapter-list")) observeProperty(key, MpvFormat.MPV_FORMAT_NONE)
+}
