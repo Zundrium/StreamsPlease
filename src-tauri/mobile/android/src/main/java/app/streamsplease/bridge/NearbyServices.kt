@@ -12,9 +12,9 @@ import java.net.Inet4Address
 private const val SERVICE = "_sp-pair-v1._udp"
 private const val UNAVAILABLE = "Nearby discovery is unavailable. Check your network or use a QR code."
 private const val LIMIT = 32
-private val instanceName = Regex("(tv|pc|phone)-[a-z0-9]{52}")
+private val instanceName = Regex("(pc|phone)-[a-z0-9]{52}")
 
-class NearbyServices(context: Context) {
+class NearbyServices(context: Context, private val television: Boolean) {
     private val manager = context.getSystemService(NsdManager::class.java)
     private var offer: Offer? = null
     private var browser: Browser? = null
@@ -38,6 +38,7 @@ class NearbyServices(context: Context) {
             serviceType = SERVICE
             setPort(port)
             setAttribute("v", "1")
+            if (television) setAttribute("platform", "tv")
         }
         offer?.stop()
         val listener = Offer(manager, key, instance, invoke)
@@ -156,7 +157,8 @@ private class Browser(
             resolving = false
             val name = source.serviceName
             if (active && info != null && services[name] === source) {
-                update(name, mapOf("instance" to name, "port" to info.port, "addresses" to addresses(info)))
+                val tv = info.attributes["platform"]?.decodeToString() == "tv"
+                update(name, mapOf("instance" to name, "port" to info.port, "addresses" to addresses(info), "tv" to tv))
             }
             resolveNext()
         }

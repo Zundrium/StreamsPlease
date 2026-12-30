@@ -23,13 +23,6 @@ export async function view(page: Page, name: string) {
   await expect(tab).toHaveAttribute('aria-selected', 'true');
 }
 
-export async function pairTv(page: Page, scenario = '') {
-  await page.goto('/?tv=' + scenario);
-  await view(page, 'Player');
-  await button(page, 'Watch on this TV').click();
-  await expect(page.getByRole('main', { name: 'Watch on this TV' })).toBeVisible();
-}
-
 export async function search(page: Page, title: string) {
   await view(page, 'Search');
   const input = page.getByLabel('Search anime', { exact: true });

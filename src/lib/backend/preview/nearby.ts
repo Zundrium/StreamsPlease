@@ -1,17 +1,12 @@
 import type { BackendArgs } from '$lib/backend/command-contract';
-import type { NearbyDevice, NearbyKind, NearbyTarget } from '$lib/nearby/types';
+import type { NearbyDevice, NearbyTarget } from '$lib/nearby/types';
 import type { RoomChannel } from '$lib/room/protocol';
 
-const samples: Record<NearbyKind, NearbyDevice[]> = {
-  tv: [
-    { name: 'Android TV · J7PQ', id: 'tv-' + 'j7pq'.repeat(13) },
-    { name: 'Android TV · BT5D', id: 'tv-' + 'bt5d'.repeat(13) }
-  ],
-  profile: [
-    { name: 'Windows PC · HX6J', id: 'pc-' + 'hx6j'.repeat(13) },
-    { name: 'Android phone · Y3TZ', id: 'phone-' + 'y3tz'.repeat(13) }
-  ]
-};
+const samples: NearbyDevice[] = [
+  { name: 'Windows PC · HX6J', id: 'pc-' + 'hx6j'.repeat(13), platform: 'pc' },
+  { name: 'Android phone · Y3TZ', id: 'phone-' + 'y3tz'.repeat(13), platform: 'phone' },
+  { name: 'Android TV · J7PQ', id: 'phone-' + 'j7pq'.repeat(13), platform: 'tv' }
+];
 
 type Search = BackendArgs<'nearby_browse'> & { finish: () => void };
 type Prompt = { request: string; session: string; finish: (accept: boolean) => void };
@@ -47,7 +42,7 @@ export function previewStop(session: string): void {
 export function previewBrowse(args: BackendArgs<'nearby_browse'>): Promise<void> {
   if (search) previewStop(search.session);
   if (scenario('nearby') === 'blocked') throw new Error('Nearby discovery is unavailable. Check your network or use a QR code.');
-  const devices = scenario('nearby') === 'empty' ? [] : samples[args.kind];
+  const devices = scenario('nearby') === 'empty' ? [] : samples;
   return new Promise(finish => {
     search = { ...args, finish };
     args.onEvent.onmessage({ type: 'devices', devices });
@@ -59,9 +54,10 @@ export function previewConfirm({ request, accept }: BackendArgs<'nearby_confirm'
   prompt.finish(accept);
 }
 
-export async function previewSelect(kind: NearbyKind, { session, peer }: NearbyTarget): Promise<void> {
-  const device = samples[kind].find(entry => entry.id === peer);
-  if (search?.session !== session || search.kind !== kind || !device) throw new Error('This device is no longer available.');
+export async function previewSelect({ session, peer }: NearbyTarget): Promise<NearbyDevice> {
+  const device = samples.find(entry => entry.id === peer);
+  if (search?.session !== session || !device) throw new Error('This device is no longer available.');
   const accepted = await previewCompare(session, search.onEvent, device.name);
   if (!accepted || search?.session !== session) throw new Error('Pairing was cancelled.');
+  return device;
 }

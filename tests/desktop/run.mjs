@@ -24,8 +24,7 @@ async function exercise(run) {
 }
 
 function testServer() {
-  const fs = { allow: [resolve('tests/desktop/tv.mjs')] };
-  return createServer({ server: { host: '127.0.0.1', port: 5173, strictPort: false, fs }, logLevel: 'warn' });
+  return createServer({ server: { host: '127.0.0.1', port: 5173, strictPort: false }, logLevel: 'warn' });
 }
 
 async function runDesktop() {

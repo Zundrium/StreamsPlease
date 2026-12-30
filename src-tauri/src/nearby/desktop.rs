@@ -72,6 +72,7 @@ fn change(event: ServiceEvent) -> Option<Change> {
             instance: instance(&name),
             addresses: Vec::new(),
             port: 0,
+            tv: false,
         }),
         _ => None,
     }
@@ -87,6 +88,7 @@ fn resolved(info: &mdns_sd::ResolvedService) -> Change {
         instance: instance(info.get_fullname()),
         addresses,
         port: info.get_port(),
+        tv: info.get_property_val_str("platform") == Some("tv"),
     }
 }
 

@@ -1,6 +1,4 @@
 import { PREVIEW_PEOPLE, previewInvite } from '$lib/backend/preview/social';
-import { demoModules, TV_CODE } from '$lib/backend/preview/devices';
-import { previewCompare, previewStop, scenario } from '$lib/backend/preview/nearby';
 import type { Friend } from '$lib/social/types';
 import { localNow } from '$lib/room/clock';
 import { friendCodeFromInvite } from '$lib/social/codes';
@@ -69,8 +67,6 @@ export class PreviewRoom {
   private hostFriend = PREVIEW_PEOPLE.host;
   private selfStatus: GuestStatus | null = null;
   private queue = new WatchQueue();
-  private cancelTv: (() => void) | null = null;
-  private remote = false;
 
   constructor(media: RoomMedia, now: () => number = localNow, setTimer: SetTimer = defaultSetTimer) {
     this.media = media;
@@ -127,55 +123,6 @@ export class PreviewRoom {
     };
   }
 
-  receiveTv({ onCode, onEvent, onNearby }: { onCode: RoomChannel; onEvent: RoomChannel; onNearby?: RoomChannel }): Promise<RoomJoinResult> {
-    this.showOffer(onCode, onNearby);
-    return new Promise((resolve, reject) => {
-      this.cancelTv = () => {
-        previewStop('tv');
-        reject(new Error('The TV connection was cancelled.'));
-      };
-      const join = () => {
-        this.cancelTv = null;
-        onCode.onmessage(null);
-        resolve(this.join({ invite: previewInvite(PREVIEW_PEOPLE.host), name: 'Viewer', onEvent }));
-      };
-      this.waitForTv(onNearby, join, reject);
-    });
-  }
-
-  private showOffer(onCode: RoomChannel, onNearby?: RoomChannel) {
-    this.leave();
-    if (scenario('tv') !== 'local') onCode.onmessage({ code: TV_CODE, modules: demoModules(), expiresIn: 300 });
-    if (scenario('nearby') === 'blocked') return onNearby?.onmessage({ type: 'unavailable' });
-    onNearby?.onmessage({ type: 'visible', name: 'Android TV · J7PQ' });
-  }
-
-  private waitForTv(channel: RoomChannel | undefined, join: () => void, reject: (error: Error) => void) {
-    this.later(300_000, () => reject(new Error('This code expired. Show a new code to try again.')));
-    if (scenario('tv') === 'watch') this.later(700, join);
-    if (scenario('tv') !== 'pair' || !channel || scenario('nearby') === 'blocked') return;
-    this.later(700, async () => {
-      if (await previewCompare('tv', channel, 'Windows PC')) join();
-    });
-  }
-
-  sendNearby(): string | null {
-    const pass = this.sendTv(TV_CODE);
-    return this.role === 'host' ? null : pass;
-  }
-
-  sendTv(code: string): string {
-    if (this.role === 'solo') throw new Error('You are not in a room.');
-    if (code !== TV_CODE) throw new Error('Scan the QR code StreamsPlease shows on your TV.');
-    if (this.role === 'host') {
-      if (!this.remote) this.guestJoins({ ...PREVIEW_GUESTS[0], id: this.nextGuest++, name: 'TV' }, 0);
-      this.remote = true;
-      return PREVIEW_INVITE;
-    }
-    this.remote = true;
-    return previewInvite(this.hostFriend);
-  }
-
   send({ message }: { message: RoomOutbound }): void {
     if (this.role === 'solo') throw new Error('You are not in a room.');
     if (this.role === 'host') this.hostSent(message);
@@ -198,9 +145,6 @@ export class PreviewRoom {
   }
 
   private reset(role: Role, channel: RoomChannel | null): void {
-    this.cancelTv?.();
-    this.cancelTv = null;
-    this.remote = false;
     for (const cancel of this.timers) cancel();
     this.timers.clear();
     this.invited = false;
@@ -246,12 +190,10 @@ export class PreviewRoom {
     }));
   }
 
-  private guestJoins(guest: PreviewGuest, person = guest.id): void {
-    if (this.locked && person !== 0) return;
+  private guestJoins(guest: PreviewGuest): void {
+    if (this.locked) return;
     this.guests.set(guest.id, guest);
-    const event = { type: 'peerJoined' as const, id: guest.id, person, name: guest.name };
-    if (person === 0) this.channel?.onmessage(event);
-    else this.emit({ ...event, friendCode: guest.friendCode });
+    this.emit({ type: 'peerJoined', id: guest.id, person: guest.id, name: guest.name, friendCode: guest.friendCode });
     this.emit({ type: 'route', id: guest.id, route: guest.route });
     if (this.state) this.guestLoads(guest, this.state, guest.loadStepMs);
   }
@@ -293,8 +235,6 @@ export class PreviewRoom {
   }
 
   private updateGuestStatus(status: GuestStatus): void {
-    if (this.remote && status.phase === 'away') status = { ...status, phase: 'ready' };
-    else this.remote = false;
     const wasReady = this.selfIsReady();
     this.selfStatus = status;
     this.emitRoster();

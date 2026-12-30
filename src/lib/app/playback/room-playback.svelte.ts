@@ -24,10 +24,6 @@ export class RoomPlayback {
   readonly room: RoomSession;
   readonly controlled = $derived.by(() => Boolean(this.room.roomState?.media));
   readonly host = $derived.by(() => this.room.role === 'host' && this.controlled);
-  private readonly tvHost = $derived.by(() => {
-    const { role, remote, ownDevice, roster, roomState } = this.room;
-    return role === 'host' && remote && Boolean(ownDevice || roster.length > 1 || roomState?.playing);
-  });
   readonly guest = $derived.by(() => this.room.role === 'guest' && this.controlled);
   readonly solo = $derived.by(() =>
     this.room.role === 'solo' || this.room.idleHost || (this.room.automatic && this.room.role === 'connecting')
@@ -70,24 +66,11 @@ export class RoomPlayback {
       if (room.role === 'host' || room.role === 'guest') room.localChanged(this.local);
     });
     $effect(() => room.setAttached(attached()));
-    $effect(() => this.hostTv());
     $effect(() => {
       if (!isAndroid() || !this.preparing || !visible()) return;
       this.keepAwake(true);
       return () => this.keepAwake(false);
     });
-  }
-
-  private hostTv() {
-    if (!isAndroid() || !this.tvHost) return;
-    let active = true;
-    void callBackend('mobile_player', { action: { type: 'tvHost', value: true } }).catch(() => {
-      if (active) this.room.error = 'Android could not keep the room online. Keep this phone awake while hosting.';
-    });
-    return () => {
-      active = false;
-      void callBackend('mobile_player', { action: { type: 'tvHost', value: false } }).catch(() => undefined);
-    };
   }
 
   private keepAwake(value: boolean) {

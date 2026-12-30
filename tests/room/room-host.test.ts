@@ -492,7 +492,7 @@ async function switchToLoadingDevice() {
   return room;
 }
 
-test('a remote phone going away or dropping out leaves the same viewer’s TV playing', async () => {
+test('a device going away or dropping out leaves the same viewer’s other devices playing', async () => {
   const { host, status, addDevice, time, player } = await playingWithAlice();
   addDevice(2, 1, 'Alice');
   addDevice(3, 1, 'Alice');

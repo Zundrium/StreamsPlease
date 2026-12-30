@@ -2,10 +2,10 @@
   import { Check, ShieldCheck } from '@lucide/svelte';
   import { Button } from '$lib/ui/button';
   import { Spinner } from '$lib/ui/spinner';
-  import { formattedCode, type NearbyKind } from './types';
+  import { formattedCode } from './types';
   import type { NearbySession } from './session.svelte';
 
-  let { nearby, kind }: { nearby: NearbySession; kind: NearbyKind } = $props();
+  let { nearby }: { nearby: NearbySession } = $props();
   const prompt = $derived(nearby.prompt);
 </script>
 
@@ -17,11 +17,7 @@
       <p class="text-4xl font-semibold tracking-wider tabular-nums" aria-label="Pairing code">{formattedCode(prompt.digits)}</p>
     </div>
     <p class="max-w-80 leading-relaxed text-(--text)/70">
-      {#if kind === 'tv'}
-        If both screens match, confirm here and press OK on the TV remote. The TV can join this room only.
-      {:else}
-        Confirm on both devices only if the codes match. Linking merges your profiles and shares your friends list.
-      {/if}
+      Confirm on both devices only if the codes match. Linking merges your profiles and shares your friends list.
     </p>
     {#if nearby.error}<p role="alert" class="text-chart-5">{nearby.error}</p>{/if}
     {#if nearby.waiting}

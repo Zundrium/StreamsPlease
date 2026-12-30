@@ -53,7 +53,7 @@
 </script>
 
 {#if sync.pairing && sync.nearby.prompt}
-  <CompareDevices nearby={sync.nearby} kind="profile" />
+  <CompareDevices nearby={sync.nearby} />
   {#if sync.nearby.waiting}
     <Button variant="ghost" class="justify-self-center" data-mobile-back onclick={() => void sync.stopPairing()}>Cancel pairing</Button>
   {/if}
@@ -77,7 +77,7 @@
     </div>
   </div>
 {:else if sync.finding && !sync.link}
-  <NearbyBrowser kind="profile" connect={target => sync.joinNearby(target)} {disabled} onCancel={() => (sync.finding = false)} />
+  <NearbyBrowser connect={target => sync.joinNearby(target)} {disabled} onCancel={() => (sync.finding = false)} />
 {:else}
   <div class="flex flex-wrap gap-2 [&>button]:max-sm:grow {sync.link ? 'max-sm:basis-full' : ''}">
     <Button class="gap-2" {disabled} onclick={() => { entering = false; void sync.pair(); }}>

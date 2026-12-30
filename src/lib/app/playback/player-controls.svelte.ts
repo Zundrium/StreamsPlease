@@ -79,7 +79,7 @@ export class PlayerControls {
   };
 
   async pauseEpisode() {
-    if (this.sharing.host && !this.sharing.room.remote) this.sharing.room.pause();
+    if (this.sharing.host) this.sharing.room.pause();
     if (!this.engine.current || this.engine.playback.paused) return;
     this.engine.playback = { ...this.engine.playback, paused: true };
     await this.engine.setPaused(true).catch(() => undefined);

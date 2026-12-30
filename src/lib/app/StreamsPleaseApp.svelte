@@ -1,15 +1,13 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount } from 'svelte';
   import { AppSession } from '$lib/app/session.svelte';
   import { mountWindow } from '$lib/app/window-events';
-  import type { AppView } from '$lib/app/navigation';
   import AppNavigation from '$lib/app/AppNavigation.svelte';
   import { canJoinRoom } from '$lib/sync/handoff.svelte';
   import ContinueBar from '$lib/app/ContinueBar.svelte';
   import DiscoveryPage from '$lib/pages/discovery/DiscoveryPage.svelte';
   import LibraryPage from '$lib/pages/library/LibraryPage.svelte';
   import PlayerPage from '$lib/pages/player/PlayerPage.svelte';
-  import TvRemote from '$lib/pages/player/TvRemote.svelte';
   import TrailerOverlay from '$lib/pages/player/TrailerOverlay.svelte';
   import SeasonPage from '$lib/pages/schedule/SeasonPage.svelte';
   import SearchPage from '$lib/pages/search/SearchPage.svelte';
@@ -21,8 +19,7 @@
   import SocialNotices from '$lib/social/components/SocialNotices.svelte';
   import UpdateStatus from '$lib/updates/components/UpdateStatus.svelte';
 
-  let { view = 'library', onPairTv }: { view?: AppView; onPairTv: (closed: () => Promise<void>) => void } = $props();
-  const app = new AppSession(untrack(() => view));
+  const app = new AppSession();
   const { catalog, library, releases, preferences, progress, controls, layout, trailers, episodes, engine } = app;
   const { sharing, room, together, presence, profile, deviceJoin, openLibrary, updates } = app;
   const details = $derived({
@@ -141,13 +138,10 @@
           openProviders={app.openProviders}
           onOpenConsumed={() => (app.openProviders = false)}
         />
-      {:else if room.remote}
-        <TvRemote {together} {openLibrary} />
       {:else}
         <PlayerPage
           {engine} {episodes} {progress} {layout} {controls} {sharing} {together}
           {library} {presence} {profile} {deviceJoin} {openLibrary}
-          onPairTv={() => onPairTv(() => room.closing)}
         />
       {/if}
     </div>
@@ -178,7 +172,7 @@
 {#if app.panelOpen}
   <RoomPanel onAddSeries={openLibrary}>
     {#snippet devices()}
-      <DevicesPanel {presence} handoff={profile.handoff} onRemote={() => { together.close(); void app.navigate('player'); }} />
+      <DevicesPanel {presence} handoff={profile.handoff} />
     {/snippet}
   </RoomPanel>
 {:else}

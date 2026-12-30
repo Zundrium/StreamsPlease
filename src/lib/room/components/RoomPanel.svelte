@@ -10,8 +10,6 @@
   import SyncPicker from '$lib/social/components/SyncPicker.svelte';
   import SocialNotices from '$lib/social/components/SocialNotices.svelte';
   import { getTogether } from '$lib/social/context';
-  import { callBackend, isDesktop } from '$lib/backend/invoke';
-  import NearbyBrowser from '$lib/nearby/NearbyBrowser.svelte';
   import RoomActions from '$lib/room/components/RoomActions.svelte';
   import RoomQueue from '$lib/room/components/RoomQueue.svelte';
   import RoomRoster from '$lib/room/components/RoomRoster.svelte';
@@ -33,14 +31,12 @@
 
   let dialog = $state<HTMLDivElement | null>(null);
   const managing = $derived(together.panel === 'devices');
-  const inline = $derived(managing || together.panel === 'tv');
   const notice = $derived(room.error || (room.closeReason ? CLOSE_MESSAGES[room.closeReason] : ''));
   const title = $derived.by(() => {
     switch (together.panel) {
       case 'devices': return 'My devices';
       case 'friends': return 'Friends';
       case 'queue': return 'Up next';
-      case 'tv': return 'Watch on TV';
       case 'sync': return 'Sync series';
       case 'invite': return 'Watch together';
       default: return room.hostName || 'Room';
@@ -84,11 +80,6 @@
 
       {#if managing}
         {@render devices()}
-      {:else if together.panel === 'tv'}
-        <NearbyBrowser kind="tv" disabled={together.connectingTv}
-          connect={(target) => together.watchOnTv(callBackend, target)}
-          scan={isDesktop() ? undefined : () => together.watchOnTv(callBackend)}
-        />
       {:else if together.panel === 'invite' && together.target}
         <InvitePicker series={together.target} />
       {:else if together.panel === 'sync' && together.target}
@@ -119,8 +110,8 @@
         <RoomQueue showCurrent onAdd={addSeries} />
         <div class="flex flex-wrap gap-2"><RoomActions /></div>
       {/if}
-      {#if inline}<SocialNotices inline />{/if}
+      {#if managing}<SocialNotices inline />{/if}
     </CardContent>
-    {#if !inline}<SocialNotices />{/if}
+    {#if !managing}<SocialNotices />{/if}
   </Card>
 </div>

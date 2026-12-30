@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { Check, FileVideo2, Play, TvMinimalPlay, Users } from '@lucide/svelte';
+  import { Check, FileVideo2, Play, Users } from '@lucide/svelte';
   import type { AppSession } from '$lib/app/session.svelte';
-  import { isTauri, isTelevision } from '$lib/backend/invoke';
+  import { isTauri } from '$lib/backend/invoke';
   import { posterUrl } from '$lib/catalog/presentation';
   import { libraryEntryMatches } from '$lib/library/identity';
   import { torrentPieceRanges } from '$lib/torrent/media';
@@ -11,7 +11,6 @@
   import RoomOverlay from '$lib/room/components/RoomOverlay.svelte';
   import RoomQueue from '$lib/room/components/RoomQueue.svelte';
   import RoomStart from '$lib/room/components/RoomStart.svelte';
-  import WatchOnTv from '$lib/room/components/WatchOnTv.svelte';
   import EpisodeStatus from '$lib/pages/player/EpisodeStatus.svelte';
   import NextEpisodePrompt from '$lib/pages/player/NextEpisodePrompt.svelte';
   import NowPlaying from '$lib/pages/player/NowPlaying.svelte';
@@ -19,9 +18,9 @@
   import TrackPicker from '$lib/pages/player/TrackPicker.svelte';
 
   let {
-    engine, episodes, progress, layout, controls, sharing, together, library, presence, profile, deviceJoin, openLibrary, onPairTv
+    engine, episodes, progress, layout, controls, sharing, together, library, presence, profile, deviceJoin, openLibrary
   }: Pick<AppSession, 'engine' | 'episodes' | 'progress' | 'layout' | 'controls' | 'sharing' |
-    'together' | 'library' | 'presence' | 'profile' | 'deviceJoin' | 'openLibrary'> & { onPairTv: () => void } = $props();
+    'together' | 'library' | 'presence' | 'profile' | 'deviceJoin' | 'openLibrary'> = $props();
 
   const current = $derived(engine.current);
   const shownEpisode = $derived(episodes.shown);
@@ -88,11 +87,6 @@
             <div class="no-scrollbar pointer-events-auto flex max-h-full w-full overflow-y-auto">
               <div class="m-auto flex w-full max-w-md flex-col items-center gap-4 py-4">
                 <RoomStart onAdd={openLibrary} />
-                {#if isTelevision()}
-                  <Button variant="ghost" class="gap-2 bg-(--text)/10 text-(--text)" onclick={onPairTv}><TvMinimalPlay class="size-5" /> Watch on this TV</Button>
-                {:else}
-                  <WatchOnTv />
-                {/if}
               </div>
             </div>
           {/if}
@@ -132,7 +126,6 @@
         />
       {/if}
       {#snippet episodeSecondaryControls()}
-        <WatchOnTv compact />
         <Button
           variant="ghost"
           size="icon"

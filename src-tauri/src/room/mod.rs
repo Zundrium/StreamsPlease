@@ -12,7 +12,6 @@ mod identity;
 mod invite;
 mod protocol;
 mod social;
-pub mod television;
 mod transport;
 
 pub use invite::{new_ticket, parse_invite};
@@ -144,13 +143,9 @@ fn event_sink(channel: Channel<RoomEvent>) -> EventSink {
 }
 
 async fn bind_endpoint(social: Option<&Social>) -> Result<Endpoint, String> {
-    bind_protocol(social, protocol::ALPN).await
-}
-
-async fn bind_protocol(social: Option<&Social>, alpn: &[u8]) -> Result<Endpoint, String> {
     let mut builder = Endpoint::builder(presets::Minimal)
         .relay_mode(RelayMode::Default)
-        .alpns(vec![alpn.to_vec()]);
+        .alpns(vec![protocol::ALPN.to_vec()]);
     if let Some(social) = social {
         builder = builder.secret_key(social.identity.key.clone());
     }
@@ -177,11 +172,10 @@ pub async fn room_host(
     service: State<'_, RoomService>,
     name: String,
     on_event: Channel<RoomEvent>,
-    nearby: Option<bool>,
 ) -> Result<RoomHostResult, String> {
     let generation = service.replace().await;
     let session = tokio::select! {
-        session = HostSession::start(&name, event_sink(on_event), service.social.get().cloned(), nearby == Some(true)) => session?,
+        session = HostSession::start(&name, event_sink(on_event), service.social.get().cloned()) => session?,
         _ = service.superseded(generation) => return Err(SUPERSEDED.into()),
     };
     let invite = session.invite();
@@ -222,16 +216,6 @@ impl RoomService {
         events: EventSink,
     ) -> Result<RoomJoinResult, String> {
         let generation = self.replace().await;
-        self.join_at(generation, invite, name, events).await
-    }
-
-    async fn join_at(
-        &self,
-        generation: u64,
-        invite: invite::RoomInvite,
-        name: &str,
-        events: EventSink,
-    ) -> Result<RoomJoinResult, String> {
         let (session, joined) = tokio::select! {
             result = GuestSession::join(invite, name, events, self.social.get().cloned()) => result?,
             _ = self.superseded(generation) => return Err(SUPERSEDED.into()),

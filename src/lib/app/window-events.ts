@@ -72,7 +72,7 @@ function visibilityChanged(app: AppSession) {
   app.hidden = document.hidden;
   if (!app.hidden) return;
   if (app.trailers.state) void app.trailers.controller.pause();
-  else if (!app.room.remote && !app.together.connectingTv) void app.controls.pauseEpisode();
+  else void app.controls.pauseEpisode();
 }
 
 function mobileEvent(app: AppSession, message: unknown, remote?: RemoteControl) {

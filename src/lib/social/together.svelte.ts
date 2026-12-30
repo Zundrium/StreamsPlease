@@ -1,7 +1,4 @@
 import { Generation } from '$lib/async/generation';
-import type { BackendCall } from '$lib/backend/command-contract';
-import type { NearbyTarget } from '$lib/nearby/types';
-import { errorMessage } from '$lib/shared/errors';
 import type { RoomMedia } from '$lib/room/protocol';
 import { QueueActions, type QueuePlayback } from '$lib/social/queue-actions';
 import { friendNames } from '$lib/social/watching';
@@ -50,20 +47,17 @@ type Options = QueuePlayback & {
   follow: (series: Series, details?: ShowDetails) => boolean;
   showPlayer: () => Promise<void>;
   currentEpisode: () => EpisodePlaybackRequest | null;
-  openingEpisode?: () => EpisodePlaybackRequest | null;
-  playingLocally?: () => boolean;
   adopt: () => void;
 };
 
 export class WatchTogether {
-  panel = $state<'room' | 'friends' | 'queue' | 'invite' | 'sync' | 'tv' | 'devices' | null>(null);
+  panel = $state<'room' | 'friends' | 'queue' | 'invite' | 'sync' | 'devices' | null>(null);
   picker = $state<'invite' | 'sync'>('invite');
   target = $state.raw<Series | null>(null);
   readonly series: SharedSeries;
   readonly queue: QueueActions;
   waiting = $state('');
   opening = $state(false);
-  connectingTv = $state(false);
   readonly room: RoomSession;
   readonly social: SocialSession;
   readonly loadShow: Options['loadShow'];
@@ -140,62 +134,6 @@ export class WatchTogether {
     await this.leave();
   }
 
-  async watchOnTv(call: BackendCall, target?: NearbyTarget): Promise<void> {
-    if (this.disposed || this.connectingTv || this.room.role === 'connecting' || this.room.link !== 'connected') return;
-    this.connectingTv = true;
-    try {
-      if (this.room.role === 'solo' && !await this.host(false, true, Boolean(target))) return;
-      if (!this.disposed && this.room.inRoom) await this.pairTv(call, target);
-    } finally {
-      this.connectingTv = false;
-      if (!this.disposed && !this.room.remote) this.syncCurrentEpisode();
-    }
-  }
-
-  private async pairTv(call: BackendCall, target?: NearbyTarget): Promise<void> {
-    const generation = this.room.generation;
-    const current = () => !this.disposed && this.room.generation === generation;
-    const playing = this.options.playingLocally?.() ? this.options.currentEpisode()?.magnet : undefined;
-    try {
-      const pass = target ? await call('room_tv_nearby', { ...target, name: this.social.name }) : await this.scanTv(call, current);
-      if (pass !== undefined && current()) await this.connectRemote(pass, current, playing);
-    } catch (reason) {
-      if (target && current()) throw reason;
-      if (current()) this.social.notify(errorMessage(reason), true);
-    }
-  }
-
-  private async scanTv(call: BackendCall, current: () => boolean): Promise<string | undefined> {
-    const code = await call('device_scan', { tv: true });
-    if (!code || !current()) return;
-    if (this.room.link !== 'connected') throw new Error('Wait for the room to reconnect and scan again.');
-    return call('room_tv_send', { code, name: this.social.name });
-  }
-
-  private shareWithTv(playing?: string): void {
-    if (this.room.role !== 'host' || this.room.roomState?.media || this.waiting) return;
-    const current = this.options.currentEpisode();
-    const episode = current ?? this.options.openingEpisode?.();
-    if (!episode || this.series.missing(episode).length) return;
-    if (current) {
-      this.options.adopt();
-      if (playing && current.magnet === playing) this.room.play();
-    } else this.room.load(episode, this.series.resume(episode));
-  }
-
-  private async connectRemote(pass: string | null, current: () => boolean, playing?: string): Promise<void> {
-    this.shareWithTv(playing);
-    await this.room.useRemote(pass);
-    if (!current() || !this.room.remote) return;
-    this.close();
-    await this.options.showPlayer();
-  }
-
-  async reconnectRemote(): Promise<void> {
-    if (await this.room.reconnectRemote(this.social.name)) this.syncRoom();
-    else if (this.room.role === 'solo' && this.room.error) this.panel = 'room';
-  }
-
   shareCode(): void {
     this.codeShared = true;
   }
@@ -225,7 +163,7 @@ export class WatchTogether {
   }
 
   syncCurrentEpisode(): void {
-    if (!this.connectingTv && this.room.automatic && (this.codeShared || this.members.length || this.room.ownDevice)) this.shareEpisode();
+    if (this.room.automatic && (this.codeShared || this.members.length || this.room.ownDevice)) this.shareEpisode();
   }
 
   get canPlayLink(): boolean {
@@ -274,13 +212,13 @@ export class WatchTogether {
     }
   }
 
-  async host(adopt: boolean, automatic = false, nearby = false): Promise<boolean> {
+  async host(adopt: boolean, automatic = false): Promise<boolean> {
     if (this.disposed || this.room.role !== 'solo' || this.social.connecting) return false;
     if (automatic && !this.social.id) return false;
     this.reset();
     this.stayClosed = false;
     const attempt = this.attempts.current;
-    const hosted = await this.room.host(this.social.name, automatic, nearby);
+    const hosted = await this.room.host(this.social.name, automatic);
     if (!this.attempts.isCurrent(attempt)) return false;
     if (!hosted) return this.hostFailed(automatic);
     const code = friendCodeFromInvite(this.room.invite);

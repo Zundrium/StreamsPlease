@@ -23,7 +23,7 @@ export class Presence {
   });
   readonly busy = $derived.by(() => {
     const { engine, trailers, episodes } = this.app;
-    return this.app.room.remote || this.app.together.connectingTv || trailers.openPlayer || (engine.phase !== 'error' && (episodes.opening !== null ||
+    return trailers.openPlayer || (engine.phase !== 'error' && (episodes.opening !== null ||
       (engine.current !== null && !engine.playback.paused)));
   });
   readonly canJoin = $derived.by(() => this.app.sharing.solo && !this.busy);

@@ -2,7 +2,7 @@ import manifest from '../../../../package.json' with { type: 'json' };
 import { catalogHandlers } from '$lib/backend/preview/catalog';
 import { previewId } from '$lib/backend/preview/catalog-fixtures';
 import { deviceHandlers } from '$lib/backend/preview/devices';
-import { previewBrowse, previewConfirm, previewSelect, previewStop, scenario } from '$lib/backend/preview/nearby';
+import { previewBrowse, previewConfirm, previewStop, scenario } from '$lib/backend/preview/nearby';
 import { releaseHandlers } from '$lib/backend/preview/releases';
 import { PREVIEW_DURATION } from '$lib/backend/preview/playback';
 import { providerHandlers } from '$lib/backend/preview/providers';
@@ -87,12 +87,6 @@ const previewHandlers: PreviewHandlers = {
   room_remove: (args) => previewRoom.remove(args),
   room_lock: (args) => previewRoom.lock(args),
   room_pass: () => previewInvite(PREVIEW_PEOPLE.host),
-  room_tv_receive: args => previewRoom.receiveTv(args),
-  room_tv_nearby: async args => {
-    await previewSelect('tv', args);
-    return previewRoom.sendNearby();
-  },
-  room_tv_send: ({ code }) => previewRoom.sendTv(code),
   room_leave: () => {
     previewSocial.setActive(false);
     previewRoom.leave();

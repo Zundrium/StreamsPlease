@@ -23,7 +23,7 @@ import type { FriendProfile, FriendStatus, SocialAction, SocialAnswer, Watching 
 import type { MalRating, RatingMapping } from '$lib/ratings/types';
 import type { MobileAction } from '$lib/player/android/actions';
 import type { RoomHostResult, RoomJoinResult } from '$lib/room/results';
-import type { NearbyKind, NearbyTarget } from '$lib/nearby/types';
+import type { NearbyTarget } from '$lib/nearby/types';
 import type { RuntimeInfo } from '$lib/backend/runtime';
 import type { UpdateCheckResult, UpdateDownloadEvent } from '$lib/updates/types';
 
@@ -56,14 +56,14 @@ export type BackendCommands = {
   profile_write: Command<{ id: string; device: string | null; expected: string; contents: string }, boolean>;
   profile_disconnect: Command<NoArgs, void>;
   device_listen: Command<{ onEvent: RoomChannel }, void>;
-  nearby_browse: Command<{ kind: NearbyKind; session: string; onEvent: RoomChannel }, void>;
+  nearby_browse: Command<{ session: string; onEvent: RoomChannel }, void>;
   nearby_stop: Command<{ session: string }, void>;
   nearby_confirm: Command<{ request: string; accept: boolean }, void>;
   device_nearby: Command<NearbyTarget, ProfileLink>;
   device_pair: Command<{ initial: string; onNearby: RoomChannel }, DevicePairing>;
   device_pair_stop: Command<NoArgs, void>;
   device_link: Command<{ code: string }, ProfileLink>;
-  device_scan: Command<{ tv: boolean }, string | null>;
+  device_scan: Command<NoArgs, string | null>;
   device_remove: Command<{ device: string }, ProfileLink | null>;
   device_playing: Command<{ device: string; playback: DevicePlayback | null }, DevicePlayback | null>;
   device_pause: Command<{ device: string }, void>;
@@ -103,15 +103,12 @@ export type BackendCommands = {
   social_contact: Command<{ code: string; action: SocialAction }, FriendStatus | null>;
   social_answer: Command<{ id: string; accepted: boolean }, SocialAnswer>;
   social_remove: Command<{ code: string }, void>;
-  room_host: Command<{ name: string; onEvent: RoomChannel; nearby?: boolean }, RoomHostResult>;
+  room_host: Command<{ name: string; onEvent: RoomChannel }, RoomHostResult>;
   room_join: Command<{ invite: string; name: string; onEvent: RoomChannel }, RoomJoinResult>;
   room_send: Command<{ message: RoomOutbound }, void>;
   room_remove: Command<{ id: number }, void>;
   room_lock: Command<{ locked: boolean }, void>;
   room_pass: Command<NoArgs, string>;
-  room_tv_receive: Command<{ onCode: RoomChannel; onEvent: RoomChannel; onNearby: RoomChannel }, RoomJoinResult>;
-  room_tv_nearby: Command<NearbyTarget & { name: string }, string | null>;
-  room_tv_send: Command<{ code: string; name: string }, string>;
   room_leave: Command<NoArgs, void>;
 };
 

@@ -85,16 +85,13 @@ test('a phone in its own idle room follows the room its computer hosts', async (
   assert.equal(phone.handoff.offer?.room, true);
 });
 
-test('a linked phone waits until device management and TV pairing close before following a room', async t => {
+test('a linked phone waits until device management closes before following a room', async t => {
   const { pc, phone, friend, pass } = await setup(t);
   phone.together.panel = 'devices';
   await pc.play(link, 100);
   await friend.together.join(pc.room.invite);
   await pass(5_000);
   assert.equal(phone.handoff.offer?.room, true);
-  assert.equal(phone.asks, 0);
-  phone.together.panel = 'tv';
-  await pass(3_000);
   assert.equal(phone.asks, 0);
   phone.together.close();
   await pass(5_000);

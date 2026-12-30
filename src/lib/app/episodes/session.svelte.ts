@@ -62,7 +62,6 @@ export class EpisodeSession {
     progress.flush();
     if (room.role === 'host' && !room.idleHost) {
       if (!room.load(episode, together.series.resume(episode))) together.panel = 'room';
-      else if (room.remote) await this.app.navigate('player');
     } else await this.startOwn(episode, progress.savedTime(episode));
   };
 

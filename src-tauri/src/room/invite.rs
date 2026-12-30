@@ -13,7 +13,7 @@ pub fn new_ticket() -> String {
     SecretKey::generate().public().to_z32()
 }
 
-pub(super) fn encode_address(addr: &EndpointAddr) -> Result<String, String> {
+fn encode_address(addr: &EndpointAddr) -> Result<String, String> {
     let relay_host = addr
         .relay_urls()
         .find_map(|relay| relay.host_str())
@@ -33,7 +33,7 @@ pub fn friend_code(addr: &EndpointAddr) -> Result<String, String> {
     Ok(format!("{FRIEND_PREFIX}{}", encode_address(addr)?))
 }
 
-pub(super) fn decode_address(value: &str) -> Result<EndpointAddr, String> {
+fn decode_address(value: &str) -> Result<EndpointAddr, String> {
     let (id, host) = value.split_once('@').ok_or("The code is incomplete.")?;
     let key = PublicKey::from_z32(id).map_err(|_| "The code has an invalid ID.")?;
     if key.to_z32() != id {

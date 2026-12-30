@@ -6,7 +6,7 @@ use tokio::{sync::oneshot, time::timeout};
 
 use super::{device_name, protocol::parse_code, Devices, ProfileLink, EXPIRED, FILE_LINKED};
 use crate::{
-    nearby::{self, Event, Events, Kind, Nearby, Offer, Verified},
+    nearby::{self, Event, Events, Nearby, Offer, Verified},
     profile_sync::has_file,
     room::{read_frame, write_frame},
 };
@@ -22,7 +22,7 @@ struct Credential {
 
 impl Credential {
     async fn publish(self, app: AppHandle, events: Events) -> Result<(), String> {
-        let offer = Offer::start(app, Kind::Profile, events).await?;
+        let offer = Offer::start(app, events).await?;
         loop {
             let peer = offer.accept().await?;
             let _ = timeout(Duration::from_secs(15), self.deliver(peer)).await;
@@ -70,8 +70,8 @@ impl Devices {
         app: &AppHandle,
         target: nearby::Target,
     ) -> Result<ProfileLink, String> {
-        let endpoint = nearby::bind(Kind::Profile).await?;
-        let mut matched = target.connect(&endpoint).await?;
+        let endpoint = nearby::bind().await?;
+        let mut matched = target.connect(app, &endpoint).await?;
         let (code, address) = Credential::receive(&mut matched).await?;
         let name = device_name(app).await;
         if has_file(app).await? {
@@ -120,7 +120,7 @@ pub async fn device_nearby(
     session: String,
     peer: String,
 ) -> Result<ProfileLink, String> {
-    let target = nearby.target(&session, &peer, Kind::Profile)?;
+    let target = nearby.target(&session, &peer)?;
     if has_file(&app).await? {
         return Err(FILE_LINKED.into());
     }

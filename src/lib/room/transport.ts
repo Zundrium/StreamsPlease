@@ -7,8 +7,7 @@ import {
   type RoomOutbound,
   type RoomTransport
 } from '$lib/room/protocol';
-import type { RoomHostResult, RoomJoinResult, RoomTarget } from '$lib/room/results';
-import { isRecord } from '$lib/shared/guards';
+import type { RoomHostResult, RoomJoinResult } from '$lib/room/results';
 
 export type BackendRoomTransportOptions = {
   call: BackendCall;
@@ -25,23 +24,12 @@ export class BackendRoomTransport implements RoomTransport {
     this.options = options;
   }
 
-  host(name: string, nearby = false): Promise<RoomHostResult> {
-    return this.options.call('room_host', { name, onEvent: this.openChannel(), ...(nearby && { nearby }) });
+  host(name: string): Promise<RoomHostResult> {
+    return this.options.call('room_host', { name, onEvent: this.openChannel() });
   }
 
-  join(invite: RoomTarget, name: string): Promise<RoomJoinResult> {
-    const onEvent = this.openChannel();
-    if (typeof invite === 'string') return this.options.call('room_join', { invite, name, onEvent });
-    const onCode = this.options.createChannel();
-    onCode.onmessage = value => {
-      if (this.channel !== onEvent) return;
-      if (value === null) return invite.onCode(null);
-      if (!isRecord(value) || typeof value.modules !== 'string') return;
-      const size = Math.sqrt(value.modules.length);
-      if (size >= 21 && size <= 177 && size % 4 === 1 && /^[01]+$/.test(value.modules)) invite.onCode(value.modules);
-    };
-    const onNearby = invite.onNearby ?? this.options.createChannel();
-    return this.options.call('room_tv_receive', { onCode, onEvent, onNearby });
+  join(invite: string, name: string): Promise<RoomJoinResult> {
+    return this.options.call('room_join', { invite, name, onEvent: this.openChannel() });
   }
 
   send(message: RoomOutbound): void {

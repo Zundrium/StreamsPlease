@@ -113,16 +113,3 @@ test('manual code entry and scanning both reach the device list', async ({ page 
   await button(page, 'Scan QR code').click();
   await expect(device(page, 'Desktop')).toContainText('Online');
 });
-
-test('the TV shortcut opens room pairing and the remote without linking the TV to the profile', async ({ page }) => {
-  await open(page);
-  await dialog(page).getByRole('button', { name: 'Watch on TV' }).click();
-  await button(page, 'Connect to Android TV · J7PQ').click();
-  await button(page, 'Codes match').click();
-  await expect(page.getByRole('main', { name: 'TV remote' })).toBeVisible();
-  await button(page, 'My devices').click();
-  await expect(list(page)).toHaveCount(0);
-  await dialog(page).getByRole('button', { name: /^Open TV remote/ }).click();
-  await expect(dialog(page)).toHaveCount(0);
-  await expect(page.getByRole('main', { name: 'TV remote' })).toBeVisible();
-});

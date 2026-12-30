@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PREVIEW_PEOPLE, previewInvite } from '$lib/backend/preview/social';
 import { callPreviewBackend } from '$lib/backend/preview/handlers';
-import { TV_CODE } from '$lib/backend/preview/devices';
 import { PreviewRoom } from '$lib/backend/preview/room';
 import type { BackendCall } from '$lib/backend/command-contract';
 import { parseRoomEvent, type RoomChannel, type RoomEvent } from '$lib/room/protocol';
@@ -16,7 +15,7 @@ function backend(calls: Call[], fail: boolean): BackendCall {
     calls.push({ name, args });
     if (fail) throw new Error('offline');
     if (name === 'room_host') return { invite: previewInvite(PREVIEW_PEOPLE.host) };
-    if (name === 'room_join' || name === 'room_tv_receive') return { selfId: 1, hostName: 'Host' };
+    if (name === 'room_join') return { selfId: 1, hostName: 'Host' };
     return undefined;
   }) as BackendCall;
   return call;
@@ -68,21 +67,6 @@ test('the transport ignores sends outside a room', () => {
   assert.deepEqual(idle.calls, []);
 });
 
-test('the TV accepts only QR modules from the active attempt and clears them after a scan', async () => {
-  const { transport, calls, channels } = setupTransport();
-  const codes: Array<string | null> = [];
-  const modules = '1'.repeat(21 * 21);
-  await transport.join({ onCode: code => codes.push(code) }, 'TV');
-  assert.equal(calls[0].name, 'room_tv_receive');
-  const code = channels[1];
-  for (const invalid of ['', '1'.repeat(22 ** 2), 'a'.repeat(21 ** 2), modules + '1']) code.onmessage({ modules: invalid });
-  code.onmessage({ modules, code: 'private' });
-  code.onmessage(null);
-  await transport.leave();
-  code.onmessage({ modules });
-  assert.deepEqual(codes, [modules, null]);
-});
-
 test('the transport reports a failed room send', async () => {
   const failing = setupTransport(true);
   await assert.rejects(failing.transport.host('Sem'));
@@ -123,29 +107,6 @@ async function previewHost() {
   );
   return fixture;
 }
-
-test('the TV preview expires unused codes and cancels pending offers on leave', async () => {
-  const { time, room, channel } = setupPreview();
-  const codes: RoomChannel[] = [];
-  const offer = () => room.receiveTv({ onCode: openChannel(codes), onEvent: channel });
-  const expired = assert.rejects(offer(), /expired/);
-  await time.advance(300_000);
-  await expired;
-  const cancelled = assert.rejects(offer(), /cancelled/);
-  room.leave();
-  await cancelled;
-});
-
-test('guests and hosts can send their own room to a TV using a TV code', () => {
-  const { room, channel } = setupPreview();
-  const invite = previewInvite(PREVIEW_PEOPLE.host);
-  assert.throws(() => room.sendTv(TV_CODE), /not in a room/);
-  const hosted = room.host({ name: 'Sem', onEvent: channel });
-  assert.equal(room.sendTv(TV_CODE), hosted.invite);
-  room.join({ invite, name: 'Sem', onEvent: channel });
-  assert.throws(() => room.sendTv(invite), /QR code/);
-  assert.equal(room.sendTv(TV_CODE), invite);
-});
 
 async function loadPreviewGuests() {
   const fixture = await previewHost();

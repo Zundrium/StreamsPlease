@@ -384,19 +384,19 @@ async fn a_pass_adds_a_second_device_as_the_same_person() {
 }
 
 #[tokio::test]
-async fn the_hosts_phone_and_tv_share_a_seat_in_a_locked_and_full_room() {
+async fn the_hosts_phone_and_tablet_share_a_seat_in_a_locked_and_full_room() {
     let mut room = host_room().await;
     let pass = room.host.pass();
     let _guests = room.fill().await;
     let phone = room.extra_device("The Host", &pass, 8, 0).await;
-    let mut tv = room.extra_device("TV", &pass, 9, 0).await;
+    let mut tablet = room.extra_device("Tablet", &pass, 9, 0).await;
     let fourth = join_with(&room, "Extra", &pass).await.err().unwrap();
     assert_eq!(fourth, "The room is full.");
     phone.endpoint.close().await;
     room.events.left(8, PeerLeftReason::Lost).await;
     room.send(state_update());
-    tv.events.state().await;
-    tv.reconnect(&room, 9).await;
+    tablet.events.state().await;
+    tablet.reconnect(&room, 9).await;
     room.host.close().await;
 }
 

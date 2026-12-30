@@ -182,7 +182,7 @@ export class ProfileSync {
 
   scan(): Promise<void> {
     return this.run(async () => {
-      const code = await this.options.call('device_scan', { tv: false });
+      const code = await this.options.call('device_scan');
       if (code) await this.joinDevice(code);
     });
   }

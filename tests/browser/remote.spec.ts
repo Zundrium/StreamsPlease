@@ -83,7 +83,6 @@ test('a dialog keeps focus until Back returns to the button that opened it', asy
   await expect(dialog).toBeVisible();
   await expectFocusInside(page, dialog);
   await expect(dialog.getByRole('button', { name: 'Scan QR code' })).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Watch on TV' })).toHaveCount(0);
   await press(page, 'Escape');
   await expect(dialog).toHaveCount(0);
   await expect(button(page, 'My devices')).toBeFocused();
@@ -201,14 +200,9 @@ test('track menus and the timeline work from the remote and Back hides the contr
   await expect(button(page, 'Add to library')).toBeVisible();
 });
 
-test('the empty player receives from a phone and hides sending to another TV', async ({ page }) => {
+test('the D-pad reaches the controls of the empty player', async ({ page }) => {
   await openTv(page);
   await press(page, 'ArrowLeft', 'Enter');
-  await expect(page.getByRole('button', { name: 'Watch on TV', exact: true })).toHaveCount(0);
-  await pressUntil(page, 'ArrowDown', 'Watch on this TV');
-  await press(page, 'Enter');
-  await expect(page.getByRole('main', { name: 'Watch on this TV' })).toBeVisible();
-  await press(page, 'Escape');
   await expect(tab(page, 'Player')).toHaveAttribute('aria-selected', 'true');
   await press(page, 'ArrowDown');
   await expect(focused(page)).toHaveCount(1);

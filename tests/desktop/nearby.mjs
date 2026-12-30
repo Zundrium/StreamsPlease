@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { button, tab } from './controls.mjs';
+import { button } from './controls.mjs';
 import { withPlayer } from './instance.mjs';
 import { checkNavigation } from './navigation.mjs';
 
@@ -52,37 +52,6 @@ async function disconnect(page) {
   await expect(button(page, 'My devices')).toBeVisible();
 }
 
-async function checkTv(host, guest) {
-  const name = await guest.getByText(/^Android TV · /).innerText();
-  await tab(host, 'Player').click();
-  await button(host, 'Watch on TV').click();
-  await expect(button(host, 'Scan QR code')).toHaveCount(0);
-  await compare(host, guest, name);
-  await guest.keyboard.press('Enter');
-  await expect(guest.getByText('Waiting for confirmation…')).toBeVisible();
-  await button(host, 'Codes match').click();
-  await expect(guest.getByText('You’re in the room')).toBeVisible({ timeout: 30_000 });
-  await expect(host.getByRole('main', { name: 'TV remote' })).toBeVisible();
-  await expect(button(host, 'Choose a video')).toBeVisible();
-  await checkNavigation(host);
-  console.log('Passed TV discovery, confirmation on the TV, native room join and host remote');
-}
-
-async function asTv(host, guest, origin) {
-  const body = '<!doctype html><body><script type="module" src="/tests/desktop/tv.mjs"></script>';
-  const url = origin + '/tests/desktop/tv.html';
-  await guest.route(url, route => route.fulfill({ contentType: 'text/html', body }));
-  try {
-    await guest.goto(url);
-    await checkTv(host, guest);
-    await guest.keyboard.press('Escape');
-    await expect(guest.getByText(/^Android TV · /)).toBeVisible();
-  } finally {
-    await guest.goto(origin);
-    await tab(guest, 'Player').waitFor();
-  }
-}
-
 async function closeDialogs(...pages) {
   for (const page of pages) {
     if (await page.getByRole('dialog').isVisible()) await page.keyboard.press('Escape');
@@ -96,7 +65,6 @@ export function checkNearby(run) {
       try {
         await linkProfiles(host.page, guest.page);
         await confirmProfiles(host.page, guest.page);
-        await asTv(host.page, guest.page, run.origin);
       } finally {
         await closeDialogs(guest.page, host.page);
       }

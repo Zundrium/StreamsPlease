@@ -213,12 +213,8 @@ impl PeerTable {
     }
 
     pub(super) fn changed_invite(&mut self, addr: &EndpointAddr) -> Option<String> {
-        let ticket = if self.invite.is_empty() {
-            new_ticket()
-        } else {
-            self.invite.split_once('#')?.1.to_owned()
-        };
-        let invite = encode_invite(addr, &ticket).ok()?;
+        let ticket = self.invite.split_once('#')?.1;
+        let invite = encode_invite(addr, ticket).ok()?;
         if invite == self.invite {
             return None;
         }

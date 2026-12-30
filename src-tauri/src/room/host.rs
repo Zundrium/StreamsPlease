@@ -72,18 +72,7 @@ struct Peer {
     outbound: mpsc::Sender<HostMessage>,
 }
 
-async fn open_host(
-    social: Option<&Social>,
-    timing: Timing,
-    nearby: bool,
-) -> Result<(Endpoint, String), String> {
-    if nearby {
-        return Ok((bind_endpoint(social).await?, String::new()));
-    }
-    online(social, timing).await
-}
-
-async fn online(social: Option<&Social>, timing: Timing) -> Result<(Endpoint, String), String> {
+async fn open_host(social: Option<&Social>, timing: Timing) -> Result<(Endpoint, String), String> {
     let endpoint = bind_endpoint(social).await?;
     let online = tokio::time::timeout(timing.online, endpoint.online()).await;
     let invite = match online {
@@ -117,10 +106,9 @@ impl HostSession {
         name: &str,
         events: EventSink,
         social: Option<Arc<Social>>,
-        nearby: bool,
     ) -> Result<Self, String> {
         let timing = Timing::default();
-        let (endpoint, invite) = open_host(social.as_deref(), timing, nearby).await?;
+        let (endpoint, invite) = open_host(social.as_deref(), timing).await?;
         let addrs = endpoint.watch_addr();
         let session = Self::serve(endpoint, invite, name, events, timing, social);
         tokio::spawn(session.room.clone().follow_invite(addrs));

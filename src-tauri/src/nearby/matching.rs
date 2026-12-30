@@ -15,11 +15,12 @@ use tokio::{
 };
 
 use super::{
-    discovery::Discovery, port, private, Event, Events, Kind, Platform, Target, CANCELLED, MISSING,
+    discovery::Discovery, port, private, Event, Events, Platform, Target, CANCELLED, MISSING,
     UNAVAILABLE,
 };
 use crate::room::{new_ticket, read_frame, write_frame, Stream};
 
+pub(super) const ALPN: &[u8] = b"streamsplease/nearby/profile/1";
 const HELLO: Duration = Duration::from_secs(5);
 const DECISION: Duration = Duration::from_secs(60);
 const EXPIRED: &str = "The pairing request expired. Choose the device again.";
@@ -52,15 +53,6 @@ pub(crate) struct Offer {
 pub(crate) struct Verified {
     pub stream: Stream,
     pub address: SocketAddr,
-}
-
-impl Kind {
-    pub(super) fn alpn(self) -> &'static [u8] {
-        match self {
-            Self::Profile => b"streamsplease/nearby/profile/1",
-            Self::Tv => b"streamsplease/nearby/tv/1",
-        }
-    }
 }
 
 fn digits(connection: &Connection) -> Result<String, String> {
@@ -174,20 +166,20 @@ async fn agree(stream: &mut Stream, decision: oneshot::Receiver<bool>) -> Result
     tokio::try_join!(local, remote).map(|_| ())
 }
 
-pub(crate) async fn bind(kind: Kind) -> Result<Endpoint, String> {
+pub(crate) async fn bind() -> Result<Endpoint, String> {
     Endpoint::builder(presets::Minimal)
         .relay_mode(RelayMode::Disabled)
-        .alpns(vec![kind.alpn().to_vec()])
+        .alpns(vec![ALPN.to_vec()])
         .bind()
         .await
         .map_err(|_| UNAVAILABLE.into())
 }
 
 impl Offer {
-    pub(crate) async fn start(app: AppHandle, kind: Kind, events: Events) -> Result<Self, String> {
+    pub(crate) async fn start(app: AppHandle, events: Events) -> Result<Self, String> {
         let confirmation = app.state::<super::Nearby>().confirmation.clone();
-        let endpoint = bind(kind).await?;
-        let device = Platform::local(kind).device(endpoint.id());
+        let endpoint = bind().await?;
+        let device = Platform::local(&app).await.device(endpoint.id());
         let discovery = Discovery::publish(app, &device.id, port(&endpoint)?).await?;
         Ok(Self {
             endpoint,
@@ -239,15 +231,24 @@ async fn receive(incoming: Incoming) -> Result<(Verified, Platform), String> {
 }
 
 impl Target {
-    pub(crate) async fn connect(&self, endpoint: &Endpoint) -> Result<Verified, String> {
+    pub(crate) async fn connect(
+        &self,
+        app: &AppHandle,
+        endpoint: &Endpoint,
+    ) -> Result<Verified, String> {
+        let platform = Platform::local(app).await;
         tokio::select! {
             _ = self.search.cancelled() => Err(CANCELLED.into()),
-            result = self.match_device(endpoint) => result,
+            result = self.match_device(endpoint, platform) => result,
         }
     }
 
-    async fn match_device(&self, endpoint: &Endpoint) -> Result<Verified, String> {
-        let mut peer = timeout(HELLO, self.dial(endpoint))
+    async fn match_device(
+        &self,
+        endpoint: &Endpoint,
+        platform: Platform,
+    ) -> Result<Verified, String> {
+        let mut peer = timeout(HELLO, self.dial(endpoint, platform))
             .await
             .map_err(|_| MISSING)??;
         self.confirmation
@@ -256,15 +257,14 @@ impl Target {
         Ok(peer)
     }
 
-    async fn dial(&self, endpoint: &Endpoint) -> Result<Verified, String> {
-        let alpn = self.search.kind.alpn();
+    async fn dial(&self, endpoint: &Endpoint, platform: Platform) -> Result<Verified, String> {
         let connection = endpoint
-            .connect(self.address.clone(), alpn)
+            .connect(self.address.clone(), ALPN)
             .await
             .map_err(|_| MISSING)?;
         let address = direct_address(&connection).ok_or(MISSING)?;
         let mut stream = Stream::open(connection).await.ok_or(MISSING)?;
-        write_frame(&mut stream.send, &Platform::local(Kind::Profile)).await?;
+        write_frame(&mut stream.send, &platform).await?;
         Ok(Verified { stream, address })
     }
 }

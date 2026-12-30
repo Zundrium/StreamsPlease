@@ -90,7 +90,7 @@ export class AppSession {
     resumeAt: media => this.together.series.resume(media),
     onLeave: reason => this.deviceJoin.left(reason)
   });
-  readonly playerVisible = $derived(this.view === 'player' && !this.room.remote);
+  readonly playerVisible = $derived(this.view === 'player');
   readonly sharing = new RoomPlayback(this.room, this.engine,
     () => this.playerVisible, () => this.playerVisible && !this.trailers.openPlayer && !this.hidden);
   readonly controls = new PlayerControls(this.engine, this.sharing, this.trailers, () => this.playerVisible);
@@ -110,8 +110,6 @@ export class AppSession {
     },
     showPlayer: () => this.navigate('player'),
     currentEpisode: () => this.engine.current && !this.trailers.state ? this.episodes.playing : null,
-    openingEpisode: () => this.trailers.state ? null : this.episodes.opening,
-    playingLocally: () => Boolean(this.engine.current && !this.engine.playback.paused && !this.trailers.state),
     occupiedBy: () => this.engine.phase === 'error' || this.sharing.ended
       ? null : this.room.roomState?.media ?? this.episodes.shown,
     play: this.episodes.playNow,
@@ -149,8 +147,7 @@ export class AppSession {
   });
   readonly providerPromptOpen = $derived(this.providersOffered && !this.panelOpen && !this.ratingDialog);
 
-  constructor(view: AppView = 'library') {
-    this.view = view;
+  constructor() {
     setRatings(this.ratings);
     setTogether(this.together);
     setProviderConfig(this.providers);
@@ -166,9 +163,7 @@ export class AppSession {
   }
 
   private handleRoomClosure() {
-    if (!this.room.closeReason) return;
-    if (!this.room.remote) untrack(() => void this.together.closed());
-    else if (!this.hidden) untrack(() => void this.together.reconnectRemote());
+    if (this.room.closeReason) untrack(() => void this.together.closed());
   }
 
   navigate = async (view: AppView) => {

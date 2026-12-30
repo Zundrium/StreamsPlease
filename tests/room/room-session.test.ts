@@ -4,7 +4,7 @@ import { PREVIEW_PEOPLE, previewInvite } from '$lib/backend/preview/social';
 import type { Participant, RoomEvent } from '$lib/room/protocol';
 import { RoomSession, type RoomSessionOptions, type RoomSessionTransport } from '$lib/room/session.svelte';
 import { newRoomName } from '$lib/room/name';
-import type { RoomHostResult, RoomJoinResult, RoomTarget } from '$lib/room/results';
+import type { RoomHostResult, RoomJoinResult } from '$lib/room/results';
 import { FakePlayer, FakeTime, FakeTransport, localPlayback, media, roomState, settle } from './room-fakes.ts';
 
 const INVITE = previewInvite(PREVIEW_PEOPLE.host);
@@ -32,8 +32,7 @@ class FakeSessionTransport extends FakeTransport implements RoomSessionTransport
     return this.hosting.promise;
   }
 
-  join(invite: RoomTarget, name: string): Promise<RoomJoinResult> {
-    assert.ok(typeof invite === 'string');
+  join(invite: string, name: string): Promise<RoomJoinResult> {
     this.joined = [invite, name];
     this.joining = Promise.withResolvers<RoomJoinResult>();
     return this.joining.promise;
@@ -54,7 +53,7 @@ class FakeSessionTransport extends FakeTransport implements RoomSessionTransport
   }
 }
 
-function setup(options: Pick<RoomSessionOptions, 'keepOnHostLoss' | 'onLeave'> = {}) {
+function setup(options: Pick<RoomSessionOptions, 'onLeave'> = {}) {
   const time = new FakeTime();
   const transport = new FakeSessionTransport();
   const player = new FakePlayer(time);
@@ -85,29 +84,11 @@ async function join(room: SessionRoom) {
   assert.equal(await joining, true);
 }
 
-test('a nearby host can join a TV before the relay publishes an invite', async () => {
-  const { session, transport } = setup();
-  const start = session.host('Sem', true, true);
-  transport.hosting.resolve({ invite: '' });
-  assert.equal(await start, true);
-  assert.equal(session.invite, '');
-  await session.useRemote(null);
-  assert.equal(session.remote, true);
-  transport.emit({ type: 'inviteChanged', invite: INVITE });
-  assert.equal(session.invite, INVITE);
-  session.watchHere();
-  assert.equal(session.remote, false);
-  session.dispose();
-});
-
-test('a missing relay invite is rejected for normal hosting and for guest remote access', async () => {
+test('a missing relay invite is rejected when hosting', async () => {
   const room = setup();
   const start = room.session.host('Sem');
   room.transport.hosting.resolve({ invite: '' });
   assert.equal(await start, false);
-  await join(room);
-  await room.session.useRemote(null);
-  assert.equal(room.session.remote, false);
   room.session.dispose();
 });
 
@@ -121,69 +102,6 @@ test('one host gets a fresh room name on every new room without using a pass or 
   await host(room);
   assert.notEqual(room.session.hostName, first);
   assert.equal([...newRoomName('🎬'.repeat(30))].length, 24);
-});
-
-async function tvHost() {
-  const room = setup();
-  await host(room);
-  room.transport.emit({ type: 'peerJoined', id: 8, person: 0, name: 'TV' });
-  await room.session.useRemote(INVITE);
-  room.session.setAttached(false);
-  room.session.load(media(), 123);
-  const status = { epoch: 1, phase: 'ready' as const, progress: null, confirmed: false };
-  room.transport.emit({ type: 'peerStatus', id: 8, status });
-  await room.time.advance(1_000);
-  return room;
-}
-
-test('a remote host maintains a clock without a phone player and forwards play and pause while hidden', async () => {
-  const { session, transport, time, player } = await tvHost();
-  await time.advance(45_000);
-  assert.equal(session.roomState?.playing, true);
-  assert.ok(session.position > 167);
-  transport.emit({ type: 'peerPlayback', id: 8, playing: false });
-  const position = session.position;
-  await time.advance(4_000);
-  assert.equal(session.position, position);
-  transport.emit({ type: 'peerPlayback', id: 8, playing: true });
-  await time.advance(3_000);
-  assert.ok(session.position > position + 2);
-  assert.deepEqual(player.calls, ['stop']);
-});
-
-test('a remote host keeps time through a short connection loss and respects pause', async () => {
-  const { session, transport, time } = await tvHost();
-  const before = session.position;
-  transport.emit({ type: 'peerLeft', id: 8, reason: 'lost' });
-  await time.advance(12_000);
-  assert.ok(session.roomState?.playing);
-  assert.ok(session.position > before + 11);
-  session.pause();
-  const paused = session.position;
-  transport.emit({ type: 'peerJoined', id: 8, person: 0, name: 'TV' });
-  await time.advance(31_000);
-  assert.equal(session.position, paused);
-  assert.equal(session.wantsPlay, false);
-});
-
-test('the remote clock stops waiting for a lost TV after the reconnect window', async () => {
-  const { session, transport, time } = await tvHost();
-  transport.emit({ type: 'peerLeft', id: 8, reason: 'lost' });
-  await time.advance(31_000);
-  assert.equal(session.roomState?.playing, false);
-  assert.equal(session.wantsPlay, true);
-  assert.equal(session.remote, true);
-});
-
-test('the host can resume local viewing at the TV position after remote playback', async () => {
-  const { session, player, time } = await tvHost();
-  await time.advance(15_000);
-  const position = session.position;
-  session.watchHere();
-  await settle();
-  assert.equal(session.remote, false);
-  assert.equal(session.role, 'host');
-  assert.ok(player.calls.includes(`load:01@${position}`), JSON.stringify(player.calls));
 });
 
 async function hostWithGuest() {
@@ -390,87 +308,6 @@ async function followingGuest(room = setup()) {
   room.transport.emit({ type: 'state', state: roomState({ speed: 1.5 }) });
   await settle();
   return room;
-}
-
-async function remoteGuest() {
-  const room = await followingGuest();
-  await room.session.useRemote(INVITE);
-  await settle();
-  assert.equal(room.session.remote, true);
-  assert.equal(room.player.calls.at(-1), 'stop');
-  assert.equal(room.transport.last('status')?.status.phase, 'away');
-  return room;
-}
-
-test('the phone in remote mode sends only explicit commands and stays detached after sleep', async () => {
-  const { session, transport, time } = await remoteGuest();
-  session.setAttached(false);
-  await time.advance(30_000);
-  session.setAttached(true);
-  assert.deepEqual(transport.of('playback'), []);
-  session.pause();
-  await time.advance(500);
-  session.play();
-  assert.deepEqual(transport.of('playback').map(request => request.playing), [false, true]);
-});
-
-test('remote mode avoids the next torrent until the phone also chooses to watch', async () => {
-  const { session, transport, player } = await remoteGuest();
-  transport.emit({ type: 'state', state: roomState({ seq: 2, epoch: 2, mediaSeq: 2, media: media('02') }) });
-  await settle();
-  assert.equal(player.calls.at(-1), 'stop');
-  assert.equal(transport.last('status')?.status.phase, 'away');
-  session.watchHere();
-  await settle();
-  assert.equal(session.remote, false);
-  assert.ok(player.calls.includes('load:02@0'));
-});
-
-test('the phone rejoins as a remote before processing buffered room state', async () => {
-  const { session, transport, player } = await remoteGuest();
-  transport.emit({ type: 'closed', reason: 'hostLost' });
-  const reconnect = session.reconnectRemote('Sem');
-  await settle();
-  assert.deepEqual(transport.joined, [INVITE, 'Sem']);
-  transport.emit({ type: 'state', state: roomState({ playing: true }) });
-  transport.joining.resolve({ selfId: 1, hostName: 'Host' });
-  assert.equal(await reconnect, true);
-  assert.equal(session.remote, true);
-  assert.equal(transport.last('status')?.status.phase, 'away');
-  assert.equal(player.calls.filter(call => call.startsWith('load:')).length, 1);
-});
-
-test('a remote forgets the room pass on removal, room end or a deliberate exit', async () => {
-  for (const reason of ['removed', 'ended', 'failed', null] as const) {
-    const { session, transport } = await remoteGuest();
-    if (reason) transport.emit({ type: 'closed', reason });
-    else await session.leave();
-    assert.equal(session.remote, false);
-    assert.equal(await session.reconnectRemote('Sem'), false);
-  }
-});
-
-async function tvGuest(calls: string[]) {
-  return followingGuest(setup({
-    keepOnHostLoss: episode => {
-      calls.push(episode.episode);
-      return true;
-    },
-    onLeave: () => calls.push('stop')
-  }));
-}
-
-for (const reason of ['ended', 'removed', 'hostLost', 'failed', null] as const) {
-  test(`a TV preserves its player only for unexpected host loss (${reason ?? 'Back'})`, async () => {
-    const calls: string[] = [];
-    const room = await tvGuest(calls);
-    room.player.calls.length = 0;
-    if (reason) room.transport.emit({ type: 'closed', reason });
-    else await room.session.leave();
-    const lost = reason === 'hostLost';
-    assert.deepEqual(calls, lost ? ['01'] : ['stop']);
-    assert.deepEqual(room.player.calls, lost ? ['speed:1.5'] : ['pause', 'speed:1.5']);
-  });
 }
 
 for (const reason of ['ended', 'removed', 'hostLost', 'failed'] as const) {

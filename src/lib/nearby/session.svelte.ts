@@ -4,7 +4,7 @@ import { errorMessage } from '$lib/shared/errors';
 import { isRecord } from '$lib/shared/guards';
 import {
   comparison, validDevice, validName,
-  type Comparison, type NearbyDevice, type NearbyKind, type NearbyTarget
+  type Comparison, type NearbyDevice, type NearbyTarget
 } from './types';
 
 export class NearbySession {
@@ -25,30 +25,30 @@ export class NearbySession {
     this.channel = channel;
   }
 
-  listen(kind?: NearbyKind): RoomChannel {
+  listen(): RoomChannel {
     this.stop();
     const generation = this.generation;
     const channel = this.channel();
     channel.onmessage = event => {
-      if (this.generation === generation) this.receive(event, kind);
+      if (this.generation === generation) this.receive(event);
     };
     return channel;
   }
 
-  private receive(value: unknown, kind?: NearbyKind): void {
+  private receive(value: unknown): void {
     if (!isRecord(value)) return;
     if (value.type === 'unavailable') this.unavailable();
     if (value.type === 'visible' && validName(value.name)) {
       if (this.matched) this.clearPrompt();
       this.name = value.name;
     }
-    if (value.type === 'devices' && kind && Array.isArray(value.devices)) this.updateDevices(value.devices, kind);
+    if (value.type === 'devices' && Array.isArray(value.devices)) this.updateDevices(value.devices);
     if (value.type === 'compare' && !this.prompt) this.prompt = comparison(value);
     if (value.type === 'dismiss' && this.prompt?.request === value.request) this.dismiss(value.matched);
   }
 
-  private updateDevices(values: unknown[], kind: NearbyKind): void {
-    const devices = values.slice(0, 32).filter(validDevice).filter(device => device.id.startsWith('tv-') === (kind === 'tv'));
+  private updateDevices(values: unknown[]): void {
+    const devices = values.slice(0, 32).filter(validDevice);
     this.devices = [...new Map(devices.map(device => [device.id, device])).values()];
   }
 
@@ -82,11 +82,11 @@ export class NearbySession {
     }
   }
 
-  async browse(kind: NearbyKind): Promise<void> {
-    const onEvent = this.listen(kind);
+  async browse(): Promise<void> {
+    const onEvent = this.listen();
     const session = this.session = crypto.getRandomValues(new Uint32Array(4)).join('-');
     try {
-      await this.call('nearby_browse', { kind, session, onEvent });
+      await this.call('nearby_browse', { session, onEvent });
       if (this.session === session) this.error = 'Search stopped. Try again.';
     } catch (reason) {
       if (this.session === session) this.error = errorMessage(reason);

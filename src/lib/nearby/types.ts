@@ -1,9 +1,8 @@
 import { cleanDisplayName } from '$lib/room/protocol';
 import { isRecord } from '$lib/shared/guards';
 
-export type NearbyKind = 'profile' | 'tv';
 export type NearbyTarget = { session: string; peer: string };
-export type NearbyDevice = { id: string; name: string };
+export type NearbyDevice = { id: string; name: string; platform: 'tv' | 'phone' | 'pc' };
 export type Comparison = { request: string; digits: string; name: string };
 
 export function validName(name: unknown): name is string {
@@ -12,7 +11,8 @@ export function validName(name: unknown): name is string {
 
 export function validDevice(device: unknown): device is NearbyDevice {
   return isRecord(device) && validName(device.name) && typeof device.id === 'string'
-    && /^(tv|pc|phone)-[a-z0-9]{52}$/.test(device.id);
+    && /^(pc|phone)-[a-z0-9]{52}$/.test(device.id)
+    && ['tv', 'phone', 'pc'].includes(String(device.platform));
 }
 
 export function comparison(value: Record<string, unknown>): Comparison | null {

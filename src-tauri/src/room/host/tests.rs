@@ -18,21 +18,6 @@ fn open_room() -> (EndpointAddr, PeerTable) {
 }
 
 #[test]
-fn a_local_room_issues_its_first_public_invite_only_when_a_relay_arrives() {
-    let id = SecretKey::generate().public();
-    let mut table = PeerTable::new(String::new(), participant(0, "Host"));
-    let local = EndpointAddr::new(id);
-    assert!(table.changed_invite(&local).is_none());
-    assert!(!table.recognizes(id, ""));
-    let relay = relay_address(id);
-    let invite = table.changed_invite(&relay).unwrap();
-    let ticket = parse_invite(&invite).unwrap().ticket;
-    assert!(table.recognizes(id, &ticket));
-    assert!(table.changed_invite(&relay).is_none());
-    assert_eq!(table.invite, invite);
-}
-
-#[test]
 fn a_locked_room_never_releases_friend_tickets() {
     let (addr, mut table) = open_room();
     let friend = SecretKey::generate().public();

@@ -85,7 +85,6 @@ export class HostController {
   private cancelTick: (() => void) | null = null;
   private cancelRelease: (() => void) | null = null;
   private attached = true;
-  private remote = false;
   private disposed = false;
 
   constructor(options: HostControllerOptions) {
@@ -262,18 +261,7 @@ export class HostController {
     this.refresh();
   }
 
-  setRemote(remote: boolean): void {
-    if (this.remote === remote) return;
-    if (this.state.playing) this.commit({ position: this.playhead() });
-    this.remote = remote;
-    this.reconciler.release();
-    this.local = IDLE_PLAYBACK;
-    for (const device of this.connectedDevices(HOST_PERSON)) this.settled.add(device.id);
-    this.refresh();
-  }
-
   localChanged(local: LocalPlayback): void {
-    if (this.remote) return;
     this.local = local;
     this.reconciler.localChanged();
     if (this.state.media || this.reconciler.hasMedia) this.refresh();
@@ -302,18 +290,16 @@ export class HostController {
   private departed(id: number, reason: PeerLeftReason): void {
     if (!this.guests.delete(id)) return;
     if (reason !== 'lost') this.settled.delete(id);
-    if (!this.guests.size && this.state.media && (this.options.automatic || this.remote)) {
+    if (!this.guests.size && this.state.media && this.options.automatic) {
       if (reason === 'lost') this.waitForReturn();
-      else if (!this.remote) return this.releasePlayback();
+      else return this.releasePlayback();
     }
     this.refresh();
   }
 
   private waitForReturn(): void {
     this.cancelRelease = this.options.setTimer(() => {
-      this.cancelRelease = null;
-      if (this.remote) this.refresh();
-      else if (this.options.automatic) this.releasePlayback();
+      this.releasePlayback();
     }, PEER_SILENCE_MS * 2);
   }
 
@@ -366,12 +352,12 @@ export class HostController {
   private refresh(): void {
     if (this.disposed) return;
     const { state, local } = this;
-    this.self = this.readiness.forPlayback(state, local, this.reconciler.isSettled(state), !this.remote);
+    this.self = this.readiness.forPlayback(state, local, this.reconciler.isSettled(state), true);
     if (this.detectEndOfFile() && this.playQueued()) return;
     this.gate();
     if (this.state.wantsPlay !== this.wantsPlay) this.commit({});
     const clock = { hostNow: this.options.now(), synced: true, ready: this.self.phase === 'ready' };
-    if (!this.remote) this.reconciler.run(this.state, local, clock);
+    this.reconciler.run(this.state, local, clock);
     this.publishRoster();
     this.armTick();
     this.notify();
@@ -405,7 +391,7 @@ export class HostController {
       if (other !== person && code === friendCode) this.friendCodes.delete(other);
     }
     if (friendCode && person !== HOST_PERSON && !this.friendCodes.has(person)) this.friendCodes.set(person, friendCode);
-    if ((this.remote && person === HOST_PERSON) || !this.devicesOf(person).some((device) => device.id !== id)) this.settled.add(id);
+    if (!this.devicesOf(person).some((device) => device.id !== id)) this.settled.add(id);
     this.guests.set(id, { id, person, name, friendCode, status: null, readySince: null, bypassed: false });
   }
 
@@ -470,10 +456,6 @@ export class HostController {
 
   private hostBlocks(): boolean {
     if (!this.state.media) return false;
-    if (this.remote) {
-      if (!this.guests.size) return !this.cancelRelease || !this.state.playing;
-      return this.state.stage === 'check' && !this.hasConfirmed(HOST_PERSON);
-    }
     return this.self.phase !== 'ready' || (this.state.stage === 'check' && !(this.hasConfirmed(HOST_PERSON) && this.attached));
   }
 
@@ -521,7 +503,7 @@ export class HostController {
     this.commit({
       stage: 'started',
       playing: true,
-      position: this.remote ? this.state.position : clampPosition(this.local.position, this.local.duration),
+      position: clampPosition(this.local.position, this.local.duration),
       hostTime: now + START_LEAD_MS
     });
   }
@@ -582,7 +564,7 @@ export class HostController {
       return;
     }
     if (idle < STATE_HEARTBEAT_PLAYING_MS || this.options.now() < state.hostTime) return;
-    if (this.remote || (local.phase === 'ready' && !local.paused)) this.commit({ position: this.playhead() });
+    if (local.phase === 'ready' && !local.paused) this.commit({ position: this.playhead() });
     else this.broadcasts.state.request();
   }
 }

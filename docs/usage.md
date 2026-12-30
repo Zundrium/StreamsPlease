@@ -28,11 +28,11 @@ Select the account icon in the top bar. Choose **Account**, **Playback**, **Rati
 
 ## Link your devices
 
-Select **My devices** in the top bar, the phone and monitor icon beside **Room**. A green dot means at least one linked device is online. The panel shows each device’s availability, current video and last successful sync in this session. Choose **Continue here**, **Open paused** or **Join here too** on a device with available playback. Use **Watch on TV** to connect a TV for the current room only.
+Select **My devices** in the top bar, the phone and monitor icon beside **Room**. A green dot means at least one linked device is online. The panel shows each device’s availability, current video and last successful sync in this session. Choose **Continue here**, **Open paused** or **Join here too** on a device with available playback.
 
 Linked devices sync your library, progress, ratings, viewing preferences and friends directly. You need no account.
 
-1. Connect the two phones or computers to the same local network. On the device with your library, open **My devices** and choose **Add a device**.
+1. Connect the two devices to the same local network. On the device with your library, open **My devices** and choose **Add a device**.
 2. On the other device, open **My devices → Find nearby**. Select the name shown beside the QR code on the first device.
 3. Check all six digits on both screens. If they match, choose **Codes match** on both within a minute. Decline any unexpected request or different code.
 
@@ -75,13 +75,13 @@ When you watch in a room, as host or as guest, your linked devices can join it a
 
 The second device loads the current video by itself and catches up. The room keeps playing meanwhile, as long as you keep watching on the first device.
 
-Up to three devices can share one place in a room and follow each new video. The room waits for active players that buffer, and **Ready** on one device is enough. When you host, your other devices have guest controls. Keep the host player open and visible unless the host is a phone in **TV remote** mode. Ending the room stops it for everyone. As a guest, leave the room on the device you stop using.
+Up to three devices can share one place in a room and follow each new video. The room waits for active players that buffer, and **Ready** on one device is enough. When you host, your other devices have guest controls. Keep the host player open and visible. Ending the room stops it for everyone. As a guest, leave the room on the device you stop using.
 
 After you leave the room on Android, close the bar or are removed by the host, that device does not join by itself again until the other one plays something outside a room, or reports that it has played nothing in a room for two minutes. **Join here too** always works. Cancelling while it connects counts as leaving. Starting a video while it joins by itself stops the join and keeps your video. After a lost connection or an unanswered request it tries again every 30 seconds. If joining the room itself keeps failing, for example because it is full, the wait doubles up to 10 minutes.
 
 ## Watch on Google TV
 
-The regular Android app also runs on a Google TV Streamer, Google TV or Android TV. You can search, manage your library and play episodes on the TV itself, or let it receive video from your phone or computer. With a streamer connected over HDMI, the television itself needs no apps. If StreamsPlease is already on your TV, go straight to [Use the remote](#use-the-remote).
+The regular Android app also runs on a Google TV Streamer, Google TV or Android TV. You can search, manage your library and play episodes on the TV itself, and link it to your other devices. With a streamer connected over HDMI, the television itself needs no apps. If StreamsPlease is already on your TV, go straight to [Use the remote](#use-the-remote).
 
 ### Install on the TV
 
@@ -103,24 +103,24 @@ The app checks for updates at startup and asks before it downloads one. You can 
 
 Press **OK** on a text field to type. For a slider, press **OK**, change it with left and right, then press **OK** again. Tabs and options change only after you press **OK**.
 
-To bring your library to the TV, [link it with your phone or computer](#link-your-devices). On the TV, use **Add a device**, **Find nearby** or **Enter code**. The TV can then copy your provider configuration, so you do not have to type its link with the remote.
+### Link the TV
 
-### Send video from your phone or computer
+Link the TV to bring your library, progress and friends to it, and to watch together with your phone or computer.
 
-This lets a TV join your room without linking your profile. The TV needs no provider configuration for it.
+1. On the TV, open **My devices** and choose **Add a device**. On your phone or computer, open **My devices → Find nearby** and select the name shown on the TV. If the phone or computer is already linked to another device, choose **Add a device** there and **Find nearby** on the TV.
+2. Check all six digits on both screens. If they match, choose **Codes match** on both within a minute. Use the D-pad and **OK** on the TV.
+3. If the TV has no provider configuration, it asks to [copy it](#copy-the-configuration-to-another-device) from the linked device, so you do not have to type its link with the remote.
 
-1. On the TV, open **Player** and choose **Watch on this TV**. The button appears when no video is open. To close a video, show the player controls and select **Remove** beside its title. The TV shows its name and a QR code.
-2. On your phone or computer, open **Player** and choose **Watch on TV**. While a video plays, use the TV icon in the player controls. Join a friend’s room first if you want to watch with them. If you have no room open, StreamsPlease creates one when you connect.
-3. Choose the name shown on the TV. If all six digits match, select **Codes match** on the phone or computer and press **OK** on the TV remote within a minute. Press **Back** to decline. On Android you can also choose **Scan QR code** and point the camera at the TV.
-4. The offer works once and expires in five minutes. The TV joins only the current room. Your profile, library and friends stay on your usual devices. In an empty room you host, select **Choose a video** on your phone or computer.
-5. The TV downloads the video itself over BitTorrent and catches up to the room. Allow time and storage for the download. The host and torrent peers can see its IP address. If the room asks for **Ready**, press **OK** on the TV remote.
-6. Anyone in the room can play or pause. Use the host or guest app, or press **OK** on the TV remote. **Watch here too** starts a second player on your phone or computer.
+On an Android phone you can also scan the QR code on the TV. If the TV is missing from the list, keep **Add a device** open and choose **Refresh**. A wired TV and a phone on Wi-Fi can work together. Guest networks, client isolation and firewalls can block discovery. [More about linking](#link-your-devices)
 
-If the TV or another device is missing, keep the pairing screen open and choose **Refresh**. Use the same private IPv4 network. A wired TV and a phone on Wi-Fi can work together. Guest networks, client isolation and firewalls can block discovery or the direct connection. A local host can pair a TV without internet. TV QR codes, rooms hosted elsewhere and video downloads may still require internet access.
+### Watch on the TV and another device
 
-As a guest, choose **Disconnect phone** or **Disconnect computer** to leave the TV connected to the host. When hosting, leave StreamsPlease running and connected. You can lock the phone in **TV remote** mode. Android runs a foreground service while the phone hosts the TV.
+- **Join here too** on the TV joins the room your phone or computer has open and catches up to the video. The TV may join a shared session by itself while StreamsPlease is on screen and nothing plays on it.
+- **Continue here** outside a room moves the video to the TV at the same position and pauses the other device.
 
-Press **Back** on the TV to leave the room and return to a new code. Press it again to return to the app. **End room** on the host ends the session. If the host becomes unreachable, the TV can keep a loaded video playing locally. Use **OK** to play or pause and **Back** for a new code. Live sync needs a reachable host.
+Keep the player open and visible on the device that hosts the room. The room pauses when you close the player, minimize the app or lock the phone. To watch only on the TV, use **Continue here** or start the episode on the TV itself.
+
+The TV downloads the video itself over BitTorrent. Allow time and storage for the download. The other people in the room and torrent peers can see its IP address. [More about joining](#join-a-room-with-a-second-device)
 
 ## Sync a profile with Google Drive
 
@@ -300,7 +300,7 @@ Choose **Lock** in the player to prevent new joins while staying online. Choose 
 
 The top right shows a crown next to the host, your own name and everyone’s status, with the room controls below. Everyone can play and pause for the whole room. The host chooses the episode, seek and speed. The cross beside the title plays the next episode in the queue, or stops the video for everyone when the queue is empty. If the host has left the player, a guest can pause but not resume. Each guest controls their own volume, audio and subtitle tracks, and full screen.
 
-The room waits for people who are loading or buffering. The host can select **Play anyway**. A guest who leaves Player, opens a trailer, or hides the window goes away and resyncs on return. The room pauses when the host does the same, except when the phone is hosting in **TV remote** mode.
+The room waits for people who are loading or buffering. The host can select **Play anyway**. A guest who leaves Player, opens a trailer, or hides the window goes away and resyncs on return. The room pauses when the host does the same.
 
 Removing a guest disables **Join** for that person until they accept a new invitation or you open another room. Anyone with the shared room code can still use it, so choose **Lock room** to prevent all new joins. **End room** or closing the host app leaves guests with their episode loaded and paused.
 

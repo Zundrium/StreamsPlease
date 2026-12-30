@@ -122,7 +122,7 @@ export class DeviceJoin {
 
   private isFree(): boolean {
     const { room, waiting, opening, panel } = this.options.together;
-    if (panel === 'devices' || panel === 'tv') return false;
+    if (panel === 'devices') return false;
     const { busy, visible } = this.options.player();
     return (room.role === 'solo' || room.idleHost) && !waiting && !opening && visible && !busy;
   }

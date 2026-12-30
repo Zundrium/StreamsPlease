@@ -42,8 +42,8 @@ class StreamsPlugin(private val activity: Activity) : Plugin(activity) {
     private var video: VideoPlayer? = null
     private var channel: Channel? = null
     private val window = PlaybackWindow(activity)
-    private val nearby = NearbyServices(activity)
     private val television = isTelevision(activity)
+    private val nearby = NearbyServices(activity, television)
     private val installer = UpdateInstaller(activity, television)
     private val documents = DocumentStore(activity.contentResolver)
     private val files = Executors.newSingleThreadExecutor()
@@ -119,7 +119,6 @@ class StreamsPlugin(private val activity: Activity) : Plugin(activity) {
         when (args.getString("type")) {
             "background" -> activity.moveTaskToBack(true)
             "awake" -> window.keepAwake(args.getBoolean("value"))
-            "tvHost" -> TvRoomService.update(activity, args.getBoolean("value"))
             "fullscreen" -> window.showFullscreen(args.getBoolean("value"))
             else -> {
                 val player = video ?: return invoke.reject("The Android window is unavailable.")
@@ -274,10 +273,9 @@ class StreamsPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun scanCode(invoke: Invoke) {
-        val tv = invoke.getArgs().getBoolean("tv")
         val options = ScanOptions()
             .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            .setPrompt(if (tv) "Scan the StreamsPlease code on your TV" else "Scan the QR code on your other device")
+            .setPrompt("Scan the QR code on your other device")
             .setBeepEnabled(false)
             .setOrientationLocked(false)
         try {
@@ -298,7 +296,6 @@ class StreamsPlugin(private val activity: Activity) : Plugin(activity) {
 
     override fun onDestroy(activity: AppCompatActivity) {
         nearby.stop()
-        TvRoomService.update(activity, false)
         back.remove()
         channel = null
         video?.dispose()

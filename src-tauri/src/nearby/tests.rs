@@ -6,19 +6,21 @@ use std::time::Duration;
 use tauri::ipc::InvokeResponseBody;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 
+const ADDRESSES: [&str; 6] = [
+    "192.168.0.5",
+    "127.0.0.1",
+    "10.0.0.1",
+    "8.8.8.8",
+    "0.0.0.0",
+    "224.0.0.1",
+];
+
 fn change(instance: &str, port: u16) -> Change {
-    let addresses = [
-        "192.168.0.5",
-        "127.0.0.1",
-        "10.0.0.1",
-        "8.8.8.8",
-        "0.0.0.0",
-        "224.0.0.1",
-    ];
     Change {
         instance: instance.into(),
         port,
-        addresses: addresses.map(|s| s.parse().unwrap()).into(),
+        tv: false,
+        addresses: ADDRESSES.map(|s| s.parse().unwrap()).into(),
     }
 }
 
@@ -37,11 +39,11 @@ fn channel() -> (Events, UnboundedReceiver<Value>) {
 #[test]
 fn discovery_only_accepts_scoped_ephemeral_ids_and_private_addresses() {
     let key = SecretKey::generate().public();
-    let name = Platform::Tv.instance(key);
-    assert_eq!(parse(&name, Kind::Tv).unwrap().1, key);
-    assert!(parse(&name, Kind::Profile).is_none());
-    assert!(parse("tv-hello", Kind::Tv).is_none());
-    assert!(parse(&format!("pc-{}!", key.to_z32()), Kind::Profile).is_none());
+    let name = Platform::Phone.instance(key);
+    assert_eq!(parse(&name, false).unwrap().1, key);
+    assert!(parse(&format!("tv-{}", key.to_z32()), true).is_none());
+    assert!(parse("phone-hello", false).is_none());
+    assert!(parse(&format!("pc-{}!", key.to_z32()), false).is_none());
     assert!(change(&name, 22).resolve(key).is_none());
     let addr = change(&name, 4444).resolve(key).unwrap();
     assert_eq!(addr.ip_addrs().count(), 2);
@@ -52,24 +54,33 @@ fn discovery_only_accepts_scoped_ephemeral_ids_and_private_addresses() {
 }
 
 #[test]
+fn a_tv_keeps_the_name_older_devices_accept_and_is_listed_as_a_tv() {
+    let key = SecretKey::generate().public();
+    let tv = Platform::Tv.device(key);
+    assert_eq!(tv.id, Platform::Phone.instance(key));
+    let listed = parse(&tv.id, true).unwrap().0;
+    assert!(listed == tv && listed.name.starts_with("Android TV"));
+    assert!(parse(&tv.id, false).unwrap().0.platform == Platform::Phone);
+}
+
+#[test]
 fn only_devices_in_the_current_search_can_be_selected() {
     let nearby = Nearby::default();
     let name = Platform::Pc.instance(SecretKey::generate().public());
-    let search = Search::new("one".into(), Kind::Profile, channel().0);
+    let search = Search::new("one".into(), channel().0);
     nearby.start(search.clone()).unwrap();
     search.update(change(&name, 5544)).unwrap();
-    assert!(nearby.target("one", &name, Kind::Profile).is_ok());
-    assert!(nearby.target("two", &name, Kind::Profile).is_err());
-    assert!(nearby.target("one", &name, Kind::Tv).is_err());
+    assert!(nearby.target("one", &name).is_ok());
+    assert!(nearby.target("two", &name).is_err());
     search.update(change(&name, 0)).unwrap();
-    assert!(nearby.target("one", &name, Kind::Profile).is_err());
+    assert!(nearby.target("one", &name).is_err());
 }
 
 #[test]
 fn old_search_cleanup_does_not_cancel_its_replacement() {
     let nearby = Nearby::default();
-    let old = Search::new("old".into(), Kind::Tv, channel().0);
-    let current = Search::new("current".into(), Kind::Tv, channel().0);
+    let old = Search::new("old".into(), channel().0);
+    let current = Search::new("current".into(), channel().0);
     nearby.start(old.clone()).unwrap();
     nearby.start(current.clone()).unwrap();
     nearby.stop("old");
@@ -82,15 +93,15 @@ fn old_search_cleanup_does_not_cancel_its_replacement() {
 #[test]
 fn discovery_limits_the_list_and_never_sends_socket_addresses() {
     let (events, mut updates) = channel();
-    let search = Search::new(new_ticket(), Kind::Tv, events);
+    let search = Search::new(new_ticket(), events);
     for _ in 0..MAX_RESULTS + 4 {
-        let instance = Platform::Tv.instance(SecretKey::generate().public());
+        let instance = Platform::Phone.instance(SecretKey::generate().public());
         search.update(change(&instance, 3456)).unwrap();
     }
     assert_eq!(search.devices.lock().unwrap().len(), MAX_RESULTS);
     let first = updates.try_recv().unwrap();
     assert_eq!(first["type"], "devices");
-    assert_eq!(first["devices"][0].as_object().unwrap().len(), 2);
+    assert_eq!(first["devices"][0].as_object().unwrap().len(), 3);
     assert!(!first.to_string().contains("192.168"));
 }
 
@@ -103,7 +114,7 @@ async fn incoming(endpoint: &Endpoint) -> Stream {
 
 async fn outgoing(client: &Endpoint, server: &Endpoint) -> Stream {
     let addr = EndpointAddr::new(server.id()).with_ip_addr(server.bound_sockets()[0]);
-    let connection = client.connect(addr, Kind::Tv.alpn()).await.unwrap();
+    let connection = client.connect(addr, matching::ALPN).await.unwrap();
     let mut stream = Stream::open(connection).await.unwrap();
     write_frame(&mut stream.send, &Platform::Pc).await.unwrap();
     stream
@@ -162,7 +173,7 @@ async fn answers(mut a: Side, mut b: Side, decisions: (bool, bool)) {
 }
 
 async fn pairing(decisions: (bool, bool)) {
-    let server = loopback_endpoint(vec![Kind::Tv.alpn().to_vec()]).await;
+    let server = loopback_endpoint(vec![matching::ALPN.to_vec()]).await;
     let client = loopback_endpoint(Vec::new()).await;
     let (inbound, outbound) = tokio::join!(incoming(&server), outgoing(&client, &server));
     let (left, right) = (Side::new(), Side::new());
@@ -185,7 +196,7 @@ async fn both_peers_must_approve_the_same_encrypted_session() {
 
 #[tokio::test]
 async fn closing_a_pending_comparison_releases_its_request() {
-    let server = loopback_endpoint(vec![Kind::Tv.alpn().to_vec()]).await;
+    let server = loopback_endpoint(vec![matching::ALPN.to_vec()]).await;
     let client = loopback_endpoint(Vec::new()).await;
     let (inbound, _peer) = tokio::join!(incoming(&server), outgoing(&client, &server));
     let mut side = Side::new();

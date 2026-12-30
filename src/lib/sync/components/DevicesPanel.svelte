@@ -1,9 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { CloudCheck, RefreshCw, TvMinimalPlay, Unlink } from '@lucide/svelte';
+  import { CloudCheck, RefreshCw, Unlink } from '@lucide/svelte';
   import type { Presence } from '$lib/app/presence.svelte';
-  import WatchOnTv from '$lib/room/components/WatchOnTv.svelte';
-  import { getTogether } from '$lib/social/context';
   import DeviceLink from '$lib/sync/components/DeviceLink.svelte';
   import DeviceRow from '$lib/sync/components/DeviceRow.svelte';
   import FileSync from '$lib/sync/components/FileSync.svelte';
@@ -12,11 +10,9 @@
   import { Button } from '$lib/ui/button';
   import { Spinner } from '$lib/ui/spinner';
 
-  let { presence, handoff, onRemote }: { presence: Presence; handoff: DeviceHandoff; onRemote: () => void } = $props();
+  let { presence, handoff }: { presence: Presence; handoff: DeviceHandoff } = $props();
   const sync = getProfileSync();
-  const { room } = getTogether();
   const devices = $derived(sync.link?.devices);
-  const remote = $derived(room.remote && (room.role !== 'host' || room.ownDevice));
   const disabled = $derived(!sync.ready || sync.busy);
   let disconnecting = $state(false);
 
@@ -102,20 +98,9 @@
     {/if}
   </div>
 
-  {#if !sync.pairingOpen}
+  {#if !sync.pairingOpen && !sync.link}
     <div class="grid gap-1 border-t border-(--text)/10 pt-2">
-      {#if remote}
-        <Button variant="option" class="gap-3 rounded-2xl px-3 py-3" onclick={onRemote}>
-          <TvMinimalPlay class="size-5 text-chart-1" />
-          <span class="grid min-w-0 gap-0.5">
-            <span class="font-medium">Open TV remote</span>
-            <span class="text-xs text-(--text)/65 wrap-anywhere">{room.hostName} · Room access only</span>
-          </span>
-        </Button>
-      {:else}
-        <WatchOnTv row />
-      {/if}
-      {#if !sync.link}<FileSync />{/if}
+      <FileSync />
     </div>
   {/if}
 </div>

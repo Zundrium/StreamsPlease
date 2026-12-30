@@ -21,7 +21,6 @@ let demoInRoom = false;
 const demoStarted = Date.now();
 let demoPausedAt = 0;
 const DEMO_CODE = 'spdevice1:preview#preview';
-export const TV_CODE = 'sptv1:preview#preview';
 
 function linkDemo(device: string): ProfileLink {
   const devices = [...demoLink?.devices ?? [], { id: device.toLowerCase() + '-' + Date.now(), name: device }];
@@ -29,7 +28,7 @@ function linkDemo(device: string): ProfileLink {
   return demoLink;
 }
 
-export function demoModules(): string {
+function demoModules(): string {
   const size = 41;
   const fromFinder = (value: number) => Math.abs(Math.min(value, size - 1 - value) - 3);
   return Array.from({ length: size * size }, (_, index) => {
@@ -126,10 +125,10 @@ export const deviceHandlers = {
   device_pair_stop: stopPairing,
   device_link: ({ code }) => joinDemo(code),
   device_nearby: async target => {
-    await previewSelect('profile', target);
-    return joinDemo(DEMO_CODE, target.peer.startsWith('phone-') ? 'Android phone' : 'Windows PC');
+    const device = await previewSelect(target);
+    return joinDemo(DEMO_CODE, device.name.split(' · ')[0]);
   },
-  device_scan: ({ tv }) => tv ? TV_CODE : DEMO_CODE,
+  device_scan: () => DEMO_CODE,
   device_remove: ({ device }) => {
     const devices = demoLink?.devices?.filter((known) => known.id !== device) ?? [];
     demoLink = demoLink && devices.length ? { ...demoLink, devices } : null;

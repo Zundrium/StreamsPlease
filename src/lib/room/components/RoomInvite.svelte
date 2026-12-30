@@ -36,8 +36,6 @@
     <p class="text-sm text-(--text)/75">Your room is locked. Nobody new can join.</p>
     <Button size="sm" onclick={() => void room.setLocked(false)}>Unlock room</Button>
   </div>
-{:else if !room.invite}
-  <p class="text-sm text-(--text)/70" role="status">This room is available nearby. An invite code will appear when you’re online.</p>
 {:else}
   <div class="flex flex-col gap-2.5">
     <div class="flex items-center gap-2 rounded-full bg-(--text)/10 p-1.5 pl-5 focus-within:bg-(--text)/14">

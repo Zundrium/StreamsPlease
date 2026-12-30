@@ -216,7 +216,7 @@ impl Devices {
     }
 }
 
-pub(crate) fn draw(code: String) -> Result<DevicePairing, String> {
+fn draw(code: String) -> Result<DevicePairing, String> {
     let qr = QrCode::with_error_correction_level(&code, EcLevel::M)
         .map_err(|_| "The QR code could not be created.")?;
     let modules = qr
@@ -346,6 +346,6 @@ pub async fn device_provider_copy(
 
 #[cfg(target_os = "android")]
 #[tauri::command]
-pub async fn device_scan(app: AppHandle, tv: bool) -> Result<Option<String>, String> {
-    tauri_plugin_streamsplease_mobile::send(&app, "scanCode", serde_json::json!({ "tv": tv })).await
+pub async fn device_scan(app: AppHandle) -> Result<Option<String>, String> {
+    tauri_plugin_streamsplease_mobile::send(&app, "scanCode", serde_json::json!({})).await
 }

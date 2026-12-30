@@ -7,8 +7,8 @@ import type { RoomChannel } from '$lib/room/protocol';
 import { openChannel } from '../room/room-fakes.ts';
 import { fakeBackend } from '../sync/fake-backend.ts';
 
-const tv = { id: 'tv-' + 't'.repeat(52), name: 'Android TV · TTTT' };
-const phone = { id: 'phone-' + 'h'.repeat(52), name: 'Android phone · HHHH' };
+const tv = { id: 'phone-' + 't'.repeat(52), name: 'Android TV · TTTT', platform: 'tv' };
+const phone = { id: 'phone-' + 'h'.repeat(52), name: 'Android phone · HHHH', platform: 'phone' };
 const request = 'r'.repeat(52);
 const compare = { type: 'compare', name: tv.name, digits: '003512', request };
 const dismiss = { type: 'dismiss', request };
@@ -28,11 +28,11 @@ function fixture() {
   return { session, prompts, searches, stopped, pending };
 }
 
-test('discovery ignores unrelated, duplicated and malformed entries', async () => {
+test('discovery ignores duplicated and malformed entries', async () => {
   const { session, searches } = fixture();
-  void session.browse('tv');
-  const malformed = [{ ...tv, name: '\u202eHost' }, { ...tv, id: 'http://example.test' }];
-  searches[0].onEvent.onmessage({ type: 'devices', devices: [null, {}, ...malformed, phone, tv, tv] });
+  void session.browse();
+  const malformed = [{ ...tv, name: '\u202eHost' }, { ...tv, id: 'http://example.test' }, { ...tv, platform: 'fridge' }];
+  searches[0].onEvent.onmessage({ type: 'devices', devices: [null, {}, ...malformed, tv, tv] });
   assert.deepEqual(session.devices, [tv]);
   await session.choose(phone.id, async () => assert.fail());
   searches[0].onEvent.onmessage({ type: 'devices', devices: [] });
@@ -42,13 +42,13 @@ test('discovery ignores unrelated, duplicated and malformed entries', async () =
 
 test('replacing a search cancels its own subscription and ignores old prompts', async () => {
   const { session, searches, stopped, pending } = fixture();
-  const first = session.browse('tv');
-  const second = session.browse('profile');
+  const first = session.browse();
+  const second = session.browse();
   assert.notEqual(searches[0].session, searches[1].session);
   searches[0].onEvent.onmessage(compare);
   assert.equal(session.prompt, null);
   searches[1].onEvent.onmessage({ type: 'devices', devices: [tv, phone] });
-  assert.deepEqual(session.devices, [phone]);
+  assert.deepEqual(session.devices, [tv, phone]);
   session.stop();
   pending.resolve();
   await Promise.all([first, second]);
@@ -58,7 +58,7 @@ test('replacing a search cancels its own subscription and ignores old prompts', 
 
 test('a search that ended rejects stale selections and late results', async () => {
   const { session, searches, pending } = fixture();
-  const running = session.browse('profile');
+  const running = session.browse();
   const event = { type: 'devices', devices: [phone] };
   searches[0].onEvent.onmessage(event);
   pending.reject(new Error('Offline'));
@@ -113,7 +113,7 @@ test('confirming leaves the code on screen until the connection finishes or the 
 
 test('only one current device can be dialled at once and stale failures stay hidden', async () => {
   const { session, searches } = fixture();
-  void session.browse('tv');
+  void session.browse();
   searches[0].onEvent.onmessage({ type: 'devices', devices: [tv] });
   const calls: NearbyTarget[] = [];
   const dial = Promise.withResolvers<void>();

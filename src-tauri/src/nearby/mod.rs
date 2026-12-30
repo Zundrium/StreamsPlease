@@ -28,14 +28,7 @@ const CANCELLED: &str = "Nearby pairing was cancelled.";
 const MISSING: &str = "That device is no longer available. Open its pairing screen and try again.";
 const MAX_RESULTS: usize = 32;
 
-#[derive(Clone, Copy, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Kind {
-    Profile,
-    Tv,
-}
-
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 enum Platform {
     Tv,
@@ -47,6 +40,7 @@ enum Platform {
 pub struct Device {
     id: String,
     name: String,
+    platform: Platform,
 }
 
 #[derive(Serialize)]
@@ -85,11 +79,12 @@ struct Change {
     addresses: Vec<IpAddr>,
     #[serde(default)]
     port: u16,
+    #[serde(default)]
+    tv: bool,
 }
 
 struct Search {
     session: String,
-    kind: Kind,
     events: Events,
     devices: Mutex<BTreeMap<String, (Device, EndpointAddr)>>,
     stopped: watch::Sender<bool>,
@@ -103,12 +98,17 @@ pub(crate) struct Target {
 }
 
 impl Platform {
-    fn local(kind: Kind) -> Self {
-        match kind {
-            Kind::Tv => Self::Tv,
-            Kind::Profile if cfg!(target_os = "android") => Self::Phone,
-            Kind::Profile => Self::Pc,
+    #[cfg(target_os = "android")]
+    async fn local(app: &AppHandle) -> Self {
+        match crate::runtime::is_television(app.clone()).await {
+            Ok(true) => Self::Tv,
+            _ => Self::Phone,
         }
+    }
+
+    #[cfg(desktop)]
+    async fn local(_: &AppHandle) -> Self {
+        Self::Pc
     }
 
     fn label(self) -> &'static str {
@@ -119,10 +119,10 @@ impl Platform {
         }
     }
 
+    // Version 1.1.0 and older only list phones and computers, so a TV uses the phone prefix.
     fn instance(self, key: PublicKey) -> String {
         let prefix = match self {
-            Self::Tv => "tv",
-            Self::Phone => "phone",
+            Self::Tv | Self::Phone => "phone",
             Self::Pc => "pc",
         };
         format!("{prefix}-{}", key.to_z32())
@@ -133,16 +133,17 @@ impl Platform {
         Device {
             id: self.instance(key),
             name: format!("{} · {suffix}", self.label()),
+            platform: self,
         }
     }
 }
 
-fn parse(instance: &str, kind: Kind) -> Option<(Device, PublicKey)> {
+fn parse(instance: &str, tv: bool) -> Option<(Device, PublicKey)> {
     let (platform, key) = instance.split_once('-')?;
-    let platform = match (kind, platform) {
-        (Kind::Profile, "phone") => Platform::Phone,
-        (Kind::Profile, "pc") => Platform::Pc,
-        (Kind::Tv, "tv") => Platform::Tv,
+    let platform = match platform {
+        "phone" if tv => Platform::Tv,
+        "phone" => Platform::Phone,
+        "pc" => Platform::Pc,
         _ => return None,
     };
     let id = PublicKey::from_z32(key).ok()?;
@@ -180,10 +181,9 @@ impl Change {
 }
 
 impl Search {
-    fn new(session: String, kind: Kind, events: Events) -> Arc<Self> {
+    fn new(session: String, events: Events) -> Arc<Self> {
         Arc::new(Self {
             session,
-            kind,
             events,
             devices: Mutex::default(),
             stopped: watch::Sender::new(false),
@@ -191,7 +191,7 @@ impl Search {
     }
 
     fn update(&self, change: Change) -> Result<(), String> {
-        let Some((device, id)) = parse(&change.instance, self.kind) else {
+        let Some((device, id)) = parse(&change.instance, change.tv) else {
             return Ok(());
         };
         let Some(devices) = self.record(device, change.resolve(id)) else {
@@ -255,11 +255,9 @@ impl Nearby {
         }
     }
 
-    pub(crate) fn target(&self, session: &str, peer: &str, kind: Kind) -> Result<Target, String> {
+    pub(crate) fn target(&self, session: &str, peer: &str) -> Result<Target, String> {
         let current = self.search.lock().map_err(|_| UNAVAILABLE)?.clone();
-        let search = current
-            .filter(|s| s.session == session && s.kind == kind)
-            .ok_or(MISSING)?;
+        let search = current.filter(|s| s.session == session).ok_or(MISSING)?;
         let devices = search.devices.lock().map_err(|_| UNAVAILABLE)?;
         let (device, address) = devices.get(peer).ok_or(MISSING)?;
         Ok(Target {
@@ -275,11 +273,10 @@ impl Nearby {
 pub async fn nearby_browse(
     app: AppHandle,
     nearby: State<'_, Nearby>,
-    kind: Kind,
     session: String,
     on_event: Events,
 ) -> Result<(), String> {
-    let search = Search::new(session, kind, on_event);
+    let search = Search::new(session, on_event);
     nearby.start(search.clone())?;
     let result = search.listen(app).await;
     nearby.stop(&search.session);
