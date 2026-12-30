@@ -15,7 +15,7 @@ npm ci
 npm run tauri dev
 ```
 
-Use `npm run dev` for the loopback browser preview with deterministic data. Preview runs the same SvelteKit SPA using `src/lib/backend/preview/`. Try `?catalogPreview=offline` for a provider outage, `?catalogPreview=schedule-offline` for missing weekly times, `?providers=none` for the app without a provider configuration, `?providers=error` for a failed refresh, or `?social=visitors` for room guests.
+Use `npm run dev` for the loopback browser preview with deterministic data. Preview runs the same SvelteKit SPA using `src/lib/backend/preview/`. Try `?catalogPreview=offline` for a provider outage, `?catalogPreview=schedule-offline` for missing weekly times, `?providers=none` for the app without a provider configuration, `?providers=error` for a failed refresh, `?providers=file` for a configuration from a file, `?file=cancel`, `?file=invalid` or `?file=unavailable` for the file picker, or `?social=visitors` for room guests.
 
 Editing from WSL works. Run npm, Cargo and Tauri through Windows PowerShell to keep native packages and artifacts consistent. Replace the final command as needed.
 

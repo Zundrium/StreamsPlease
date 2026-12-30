@@ -160,6 +160,26 @@ test('replacing and removing the configuration also renews the open pages', asyn
   assert.deepEqual([state.changes, store.revision], [2, 2]);
 });
 
+function answering(answers: (ProviderConfig | null | Error)[]): BackendCall {
+  return (async () => {
+    const answer = answers.shift();
+    if (answer instanceof Error) throw answer;
+    return answer;
+  }) as BackendCall;
+}
+
+test('choosing a file replaces the configuration while cancelling or a bad file keeps it', async () => {
+  let changes = 0;
+  const call = answering([providerConfig([archiveProvider]), null, new Error('Not valid JSON.'), providerConfig([second], { url: undefined, file: 'a.json' })]);
+  const store = new ProviderConfigStore(() => { changes += 1; }, call, async () => () => {});
+  await store.load();
+  assert.equal(await store.choose(), false);
+  await assert.rejects(store.choose(), /Not valid JSON/);
+  assert.deepEqual([store.providers, store.busy, changes], [[archiveProvider], false, 0]);
+  assert.equal(await store.choose(), true);
+  assert.deepEqual([store.config?.file, store.revision, changes], ['a.json', 1, 1]);
+});
+
 test('waiting catalog loads continue when the configuration cannot be read', async () => {
   const store = new ProviderConfigStore(() => {}, (async () => { throw new Error('Unreadable'); }) as BackendCall, async () => () => {});
   store.connect();

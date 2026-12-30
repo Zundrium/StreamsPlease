@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use super::{
     config::ProviderConfig,
+    file::ConfigFile,
     http::{config_url, fetch_config, Provider},
     validate::{check_text, is_slug, parse_document},
 };
@@ -17,10 +18,24 @@ use crate::protected;
 const REFRESH_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 const NOT_CONFIGURED: &str = "Add a provider configuration in Settings first.";
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum Source {
+    Url(String),
+    File(String),
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum SharedConfig {
+    Url(String),
+    File(ConfigFile),
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Stored {
-    url: String,
+    #[serde(flatten)]
+    source: Source,
     updated_at: u64,
     document: String,
 }
@@ -48,7 +63,8 @@ pub(crate) struct ProviderState {
 #[serde(rename_all = "camelCase")]
 pub struct ConfigSummary {
     name: String,
-    url: String,
+    #[serde(flatten)]
+    source: Source,
     updated_at: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) error: Option<String>,
@@ -176,16 +192,37 @@ impl Active {
     }
 }
 
-fn read_stored(url: String, body: Vec<u8>) -> Result<(Stored, Active), String> {
+fn read_stored(source: Source, body: Vec<u8>) -> Result<(Stored, Active), String> {
     let document = String::from_utf8(body)
         .map_err(|_| "The provider configuration is not valid JSON.".to_string())?;
     let active = Active::parse(&document)?;
     let stored = Stored {
-        url,
+        source,
         updated_at: now(),
         document,
     };
     Ok((stored, active))
+}
+
+impl Stored {
+    fn url(&self) -> Option<&str> {
+        match &self.source {
+            Source::Url(url) => Some(url),
+            Source::File(_) => None,
+        }
+    }
+
+    fn shared(&self) -> Option<SharedConfig> {
+        match &self.source {
+            Source::Url(url) => config_url(url)
+                .is_ok()
+                .then(|| SharedConfig::Url(url.clone())),
+            Source::File(name) => {
+                let file = ConfigFile::new(name, self.document.clone());
+                Some(SharedConfig::File(file))
+            }
+        }
+    }
 }
 
 impl Slot {
@@ -203,7 +240,7 @@ impl Slot {
         let providers = self.active.providers.iter();
         Some(ConfigSummary {
             name: self.active.name.clone(),
-            url: stored.url.clone(),
+            source: stored.source.clone(),
             updated_at: stored.updated_at,
             error: self.error.clone(),
             providers: providers.map(|item| ProviderSummary::new(item)).collect(),
@@ -245,22 +282,38 @@ impl ProviderState {
         Ok(self.slot()?.summary())
     }
 
-    pub(crate) fn shared(&self) -> Result<Option<(ProviderOffer, String)>, String> {
+    pub(crate) fn shared(&self) -> Result<Option<(ProviderOffer, SharedConfig)>, String> {
         let slot = self.slot()?;
         let offer = ProviderOffer {
             name: slot.active.name.clone(),
             providers: slot.active.providers.len(),
         };
-        let url = slot.stored.as_ref().map(|stored| stored.url.clone());
-        let url = url.filter(|url| offer.is_valid() && config_url(url).is_ok());
-        Ok(url.map(|url| (offer, url)))
+        let stored = slot.stored.as_ref().filter(|_| offer.is_valid());
+        let shared = stored.and_then(Stored::shared);
+        Ok(shared.map(|shared| (offer, shared)))
     }
 
-    pub(super) async fn set(self: Arc<Self>, url: &str) -> Result<Option<ConfigSummary>, String> {
+    pub(crate) async fn set(
+        self: Arc<Self>,
+        shared: SharedConfig,
+    ) -> Result<Option<ConfigSummary>, String> {
+        match shared {
+            SharedConfig::Url(url) => self.set_url(&url).await,
+            SharedConfig::File(file) => self.set_file(file).await,
+        }
+    }
+
+    async fn set_file(self: Arc<Self>, file: ConfigFile) -> Result<Option<ConfigSummary>, String> {
+        let ticket = self.next_ticket()?;
+        let source = Source::File(file.name);
+        run_blocking(move || self.commit(ticket, source, file.document.into())).await
+    }
+
+    async fn set_url(self: Arc<Self>, url: &str) -> Result<Option<ConfigSummary>, String> {
         let url = config_url(url)?;
         let ticket = self.next_ticket()?;
         let body = fetch_config(url.clone()).await?;
-        let commit = move || self.commit(ticket, url.into(), body);
+        let commit = move || self.commit(ticket, Source::Url(url.into()), body);
         run_blocking(commit).await
     }
 
@@ -273,10 +326,10 @@ impl ProviderState {
     pub(super) fn commit(
         &self,
         ticket: u64,
-        url: String,
+        source: Source,
         body: Vec<u8>,
     ) -> Result<Option<ConfigSummary>, String> {
-        let (stored, active) = read_stored(url, body)?;
+        let (stored, active) = read_stored(source, body)?;
         let mut slot = self.slot()?;
         if slot.ticket != ticket {
             return Err("The provider configuration changed while it was loading.".into());
@@ -298,12 +351,12 @@ impl ProviderState {
     pub(super) async fn refresh(self: Arc<Self>) -> Result<Option<ConfigSummary>, String> {
         let (ticket, url) = {
             let slot = self.slot()?;
-            (
-                slot.ticket,
-                slot.stored.as_ref().map(|item| item.url.clone()),
-            )
+            let url = slot.stored.as_ref().and_then(Stored::url);
+            let Some(url) = url.map(String::from) else {
+                return Ok(slot.summary());
+            };
+            (slot.ticket, url)
         };
-        let Some(url) = url else { return Ok(None) };
         let body = match config_url(&url) {
             Ok(url) => fetch_config(url).await,
             Err(error) => Err(error),
@@ -317,7 +370,7 @@ impl ProviderState {
         url: String,
         body: Result<Vec<u8>, String>,
     ) -> Result<Option<ConfigSummary>, String> {
-        let result = body.and_then(|body| self.commit(ticket, url, body));
+        let result = body.and_then(|body| self.commit(ticket, Source::Url(url), body));
         let mut slot = self.slot()?;
         if slot.ticket == ticket {
             slot.error = result.err();
@@ -343,7 +396,7 @@ impl ProviderState {
 
     pub(super) fn is_stale(&self) -> bool {
         let updated = self.slot().ok().and_then(|slot| {
-            let stored = slot.stored.as_ref()?;
+            let stored = slot.stored.as_ref().filter(|item| item.url().is_some())?;
             Some((stored.updated_at, slot.error.is_some()))
         });
         updated.is_some_and(|(at, failed)| failed || is_old(at, now()))

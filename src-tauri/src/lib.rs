@@ -98,6 +98,8 @@ const COMMANDS: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_han
     torrent::provider_pack_episodes,
     providers::provider_config,
     providers::provider_config_set,
+    providers::provider_config_choose,
+    providers::provider_config_can_choose,
     providers::provider_config_refresh,
     providers::provider_config_remove,
     providers::provider_search,

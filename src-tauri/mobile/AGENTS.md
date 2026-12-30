@@ -7,7 +7,7 @@ Kotlin sources live in `android/src/main/java/app/streamsplease/bridge/`.
 - `StreamsPlugin.kt` owns commands, picker callbacks, QR scanning and lifecycle dispatch. Run UI work on the activity thread and file operations on the shared single-thread executor.
 - `PlaybackWindow.kt` handles insets, orientation and screen flags. `VideoPlayer.kt` owns the in-process engine, texture, surface and audio focus.
 - `MpvConfiguration.kt` sets options and observation formats. `MpvEvents.kt` drops stale events and reads bounded track and chapter fields when notified. Keep track IDs as strings and retain the existing property formats.
-- `DocumentStore.kt` checks content URIs, persisted profile permissions and document sizes. `UpdateInstaller.kt` verifies the APK digest before launching the installer while resumed. On a TV it first asks for the unknown apps permission.
+- `DocumentStore.kt` checks content URIs, persisted profile permissions and document sizes. A provider configuration is read once without a persisted permission. `StreamsPlugin.kt` ignores the TV stub when it checks for a file picker. `UpdateInstaller.kt` verifies the APK digest before launching the installer while resumed. On a TV it first asks for the unknown apps permission.
 
 One APK serves phones, tablets and Google TV. Keep the Leanback launcher and optional hardware features in `ApplicationManifest.xml`. `StreamsPlugin.kt` detects a TV and forwards its remote keys.
 

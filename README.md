@@ -35,7 +35,7 @@
 
 StreamsPlease shows the current anime season, tells you when the next episode airs, and starts playing an episode while it downloads. There is no file to download first and no separate torrent client or video player to set up.
 
-The app contains no torrent sources. You add your own with a link to a [provider configuration](docs/providers.md), a JSON file that describes where to look for episodes. Without one you can still browse the catalog, keep a library, join rooms and play torrent links.
+The app contains no torrent sources. You add your own with a [provider configuration](docs/providers.md), a JSON file that describes where to look for episodes. Use an `https` link or a file on your device. Without one you can still browse the catalog, keep a library, join rooms and play torrent links.
 
 Everything runs on your own machine. A Rust torrent engine fetches the pieces you are about to watch, and mpv plays them inside the app with the original subtitles and audio tracks.
 
@@ -110,7 +110,7 @@ Both people need to be online in StreamsPlease. First contact uses a public [iro
 
 1. Download `StreamsPlease_<version>_x64-setup.exe` from the [latest release](https://github.com/Zundrium/StreamsPlease/releases/latest).
 2. Run the installer and start StreamsPlease.
-3. Open **Account settings → Providers** and add the link to your [provider configuration](docs/providers.md).
+3. Open **Account settings → Providers** and add the link to your [provider configuration](docs/providers.md) or choose its file.
 4. Open **Search**, look up a series you are authorized to watch, and select an episode.
 
 The app checks for a signed update at startup and asks before it downloads one. You can also choose **Check for updates** under **Account settings → Account → App updates**.

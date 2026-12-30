@@ -7,6 +7,7 @@ use tauri_plugin_opener::OpenerExt;
 mod archive;
 mod config;
 mod extract;
+mod file;
 mod http;
 mod patterns;
 mod search;
@@ -16,8 +17,9 @@ mod torrents;
 mod validate;
 
 use archive::{validate_timezone, ShowQuery, ShowRequest};
+pub(crate) use file::ConfigFile;
 pub(crate) use http::config_url;
-pub(crate) use store::{ConfigSummary, ProviderOffer, ProviderState};
+pub(crate) use store::{ConfigSummary, ProviderOffer, ProviderState, SharedConfig};
 pub(crate) use torrents::TorrentSource;
 pub(crate) use validate::is_slug;
 
@@ -54,9 +56,9 @@ pub(crate) fn start(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> 
 pub(crate) async fn set_config(
     app: &AppHandle,
     state: Arc<ProviderState>,
-    url: &str,
+    shared: SharedConfig,
 ) -> Result<Option<ConfigSummary>, String> {
-    announce(app, state.set(url).await)
+    announce(app, state.set(shared).await)
 }
 
 #[tauri::command]
@@ -70,7 +72,23 @@ pub async fn provider_config_set(
     state: Providers<'_>,
     url: String,
 ) -> Result<Option<ConfigSummary>, String> {
-    set_config(&app, state.inner().clone(), &url).await
+    set_config(&app, state.inner().clone(), SharedConfig::Url(url)).await
+}
+
+#[tauri::command]
+pub async fn provider_config_choose(
+    app: AppHandle,
+    state: Providers<'_>,
+) -> Result<Option<ConfigSummary>, String> {
+    match file::choose(app.clone()).await? {
+        Some(file) => set_config(&app, state.inner().clone(), SharedConfig::File(file)).await,
+        None => Ok(None),
+    }
+}
+
+#[tauri::command]
+pub async fn provider_config_can_choose(app: AppHandle) -> Result<bool, String> {
+    file::can_choose(app).await
 }
 
 #[tauri::command]

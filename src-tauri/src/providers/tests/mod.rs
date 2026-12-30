@@ -5,12 +5,13 @@ use serde_json::{json, Value};
 use super::{
     config::{Attempt, Operation},
     http::{Page, Reader},
-    store::{Active, ProviderState},
+    store::{Active, ProviderState, Source},
 };
 
 mod archive;
 mod config;
 mod extract;
+mod file;
 mod live;
 mod requests;
 mod search;
@@ -24,7 +25,18 @@ const HASH: &str = "abababababababababababababababababababab";
 
 pub(crate) fn configure(state: &ProviderState, document: impl Into<Vec<u8>>) {
     let ticket = state.next_ticket().unwrap();
-    state.commit(ticket, URL.into(), document.into()).unwrap();
+    let source = Source::Url(URL.into());
+    state.commit(ticket, source, document.into()).unwrap();
+}
+
+pub(crate) fn configure_file(state: &ProviderState, document: impl Into<Vec<u8>>) {
+    let ticket = state.next_ticket().unwrap();
+    let source = Source::File("sources.json".into());
+    state.commit(ticket, source, document.into()).unwrap();
+}
+
+pub(crate) fn document_of_size(size: usize) -> String {
+    FIXTURE.to_owned() + &"\n".repeat(size - FIXTURE.len())
 }
 
 pub(crate) fn configured(directory: &Path) -> Arc<ProviderState> {

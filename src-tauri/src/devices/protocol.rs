@@ -9,18 +9,20 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tokio::time::timeout;
 
 use crate::{
-    providers::ProviderOffer,
+    providers::{ConfigFile, ProviderOffer},
     room::{clean_name, is_playhead, validate_media, RoomMedia},
 };
 
-pub const ALPN: &[u8] = b"streamsplease/devices/5";
-const PREVIOUS_ALPN: &[u8] = b"streamsplease/devices/4";
+pub const ALPN: &[u8] = b"streamsplease/devices/6";
+const PREVIOUS_ALPN: &[u8] = b"streamsplease/devices/5";
+const PROFILE_ALPN: &[u8] = b"streamsplease/devices/4";
 const LEGACY_ALPN: &[u8] = b"streamsplease/devices/3";
 pub const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 pub const TRANSFER_TIMEOUT: Duration = Duration::from_secs(60);
 pub const MAX_HELLO_BYTES: usize = 1024;
 pub const MAX_MESSAGE_BYTES: usize = 20_000_000;
 const MAX_PROVIDER_BYTES: usize = 8 * 1024;
+const MAX_COPY_BYTES: usize = ConfigFile::MAX_ENCODED_BYTES + MAX_PROVIDER_BYTES;
 pub const OUTDATED: &str = "That device needs a newer StreamsPlease version.";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const CODE_PREFIX: &str = "spdevice1:";
@@ -87,18 +89,22 @@ pub enum Request {
     Answer { invite: Option<String> },
     ProviderOffer {},
     ProviderUrl {},
+    ProviderCopy {},
 }
 
 impl Request {
-    fn is_provider(&self) -> bool {
-        matches!(self, Self::ProviderOffer {} | Self::ProviderUrl {})
+    pub(super) fn is_provider(&self) -> bool {
+        matches!(
+            self,
+            Self::ProviderOffer {} | Self::ProviderUrl {} | Self::ProviderCopy {}
+        )
     }
 
     fn reply_bounds(&self) -> (Duration, usize) {
-        if self.is_provider() {
-            (HELLO_TIMEOUT, MAX_PROVIDER_BYTES)
-        } else {
-            (TRANSFER_TIMEOUT, MAX_MESSAGE_BYTES)
+        match self {
+            Self::ProviderOffer {} => (HELLO_TIMEOUT, MAX_PROVIDER_BYTES),
+            Self::ProviderCopy {} => (TRANSFER_TIMEOUT, MAX_COPY_BYTES),
+            _ => (TRANSFER_TIMEOUT, MAX_MESSAGE_BYTES),
         }
     }
 }
@@ -106,14 +112,32 @@ impl Request {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Reply {
-    Paired { name: String, contents: String },
-    Profile { contents: String },
+    Paired {
+        name: String,
+        contents: String,
+    },
+    Profile {
+        contents: String,
+    },
     Unchanged {},
-    Written { saved: bool },
-    Playing { playback: Option<Playback> },
+    Written {
+        saved: bool,
+    },
+    Playing {
+        playback: Option<Playback>,
+    },
     Received {},
-    ProviderOffer { offer: Option<ProviderOffer> },
-    ProviderUrl { url: Option<String> },
+    ProviderOffer {
+        offer: Option<ProviderOffer>,
+        #[serde(skip)]
+        file: bool,
+    },
+    ProviderUrl {
+        url: Option<String>,
+    },
+    ProviderFile {
+        file: ConfigFile,
+    },
     Expired {},
     Unlinked {},
 }
@@ -139,6 +163,12 @@ pub fn parse_code(code: &str) -> Result<(PublicKey, String), String> {
 pub type Peers =
     std::sync::Arc<std::sync::Mutex<std::collections::HashMap<PublicKey, std::net::SocketAddr>>>;
 
+fn older_alpns() -> Vec<Vec<u8>> {
+    [PREVIOUS_ALPN, PROFILE_ALPN, LEGACY_ALPN]
+        .map(Vec::from)
+        .into()
+}
+
 #[derive(Default)]
 pub struct Network {
     pub(super) routes: Mutex<HashMap<PublicKey, SocketAddr>>,
@@ -149,7 +179,7 @@ pub struct Network {
 impl Network {
     pub async fn bind(&self, key: SecretKey) -> Result<Endpoint, String> {
         let builder = Endpoint::builder(presets::Minimal)
-            .alpns([ALPN, PREVIOUS_ALPN, LEGACY_ALPN].map(Vec::from).into())
+            .alpns([vec![ALPN.to_vec()], older_alpns()].concat())
             .secret_key(key);
         #[cfg(test)]
         if let Some(peers) = &self.loopback {
@@ -267,8 +297,7 @@ impl Network {
     async fn connect(&self, endpoint: &Endpoint, addr: EndpointAddr) -> Result<Connection, String> {
         #[cfg(target_os = "android")]
         endpoint.network_change().await;
-        let older = vec![PREVIOUS_ALPN.to_vec(), LEGACY_ALPN.to_vec()];
-        let options = ConnectOptions::new().with_additional_alpns(older);
+        let options = ConnectOptions::new().with_additional_alpns(older_alpns());
         let pending = endpoint.connect_with_opts(addr, ALPN, options);
         let connecting = async {
             let connection = pending.await.map_err(|_| UNREACHABLE)?;
@@ -302,27 +331,36 @@ async fn transfer(connection: &Connection, request: &Request) -> Result<Reply, S
 }
 
 async fn exchange(connection: &Connection, request: &Request) -> Result<Reply, String> {
-    if request.is_provider() && connection.alpn() != ALPN {
+    if request.is_provider() && ![ALPN, PREVIOUS_ALPN].contains(&connection.alpn()) {
         return Err(OUTDATED.into());
     }
     let (mut send, mut recv) = connection.open_bi().await.map_err(|_| INTERRUPTED)?;
     let legacy = legacy_request(connection.alpn(), request);
     write(&mut send, legacy.as_ref().unwrap_or(request)).await?;
-    read(&mut recv, request.reply_bounds().1).await
+    let reply = read(&mut recv, request.reply_bounds().1).await?;
+    check_copy(connection.alpn(), request, reply)
+}
+
+fn check_copy(alpn: &[u8], request: &Request, reply: Reply) -> Result<Reply, String> {
+    match (request, &reply) {
+        (Request::ProviderCopy {}, Reply::ProviderUrl { url: None }) if alpn != ALPN => {
+            Err(OUTDATED.into())
+        }
+        _ => Ok(reply),
+    }
 }
 
 fn legacy_request(alpn: &[u8], request: &Request) -> Option<Request> {
-    if alpn != LEGACY_ALPN {
-        return None;
+    match request {
+        Request::ProviderCopy {} if alpn != ALPN => Some(Request::ProviderUrl {}),
+        Request::Playing { playback } if alpn == LEGACY_ALPN => {
+            let mut data = playback.clone()?;
+            data.room_name = None;
+            let playback = Some(data);
+            Some(Request::Playing { playback })
+        }
+        _ => None,
     }
-    let Request::Playing { playback } = request else {
-        return None;
-    };
-    let mut data = playback.clone()?;
-    data.room_name = None;
-    Some(Request::Playing {
-        playback: Some(data),
-    })
 }
 
 async fn write(send: &mut SendStream, message: &impl Serialize) -> Result<(), String> {
@@ -357,14 +395,12 @@ async fn accept(connection: &Connection, limit: usize) -> Result<(SendStream, Re
 }
 
 fn adapt_reply(alpn: &[u8], reply: &mut Reply) {
-    if alpn != LEGACY_ALPN {
-        return;
-    }
-    if let Reply::Playing {
-        playback: Some(data),
-    } = reply
-    {
-        data.room_name = None;
+    match reply {
+        Reply::ProviderOffer { offer, file: true } if alpn != ALPN => *offer = None,
+        Reply::Playing {
+            playback: Some(data),
+        } if alpn == LEGACY_ALPN => data.room_name = None,
+        _ => {}
     }
 }
 

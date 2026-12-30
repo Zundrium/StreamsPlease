@@ -23,6 +23,7 @@ import app.tauri.plugin.Plugin
 import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanIntentResult
 import com.journeyapps.barcodescanner.ScanOptions
+import java.nio.charset.CharacterCodingException
 import java.util.concurrent.Executors
 
 @InvokeArg
@@ -144,6 +145,8 @@ class StreamsPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject("File permission was lost. Disconnect and open the file again.")
             } catch (e: IllegalArgumentException) {
                 invoke.reject("Choose an accessible file of the correct type and size.")
+            } catch (e: CharacterCodingException) {
+                invoke.reject("The selected file is not valid UTF-8 text.")
             } catch (e: Exception) {
                 invoke.reject("Cannot access the file. Check your connection, storage and write permission.")
             }
@@ -225,6 +228,27 @@ class StreamsPlugin(private val activity: Activity) : Plugin(activity) {
             val source = documents.readLibrary(result.data?.data)
             invoke.resolveObject(source)
         }
+    }
+
+    private fun hasPicker(): Boolean {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        val pickers = activity.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        return pickers.any { !it.activityInfo.packageName.contains("frameworkpackagestubs") }
+    }
+
+    @Command
+    fun canChooseFile(invoke: Invoke) = invoke.resolveObject(hasPicker())
+
+    @Command
+    fun chooseProviders(invoke: Invoke) {
+        if (hasPicker()) return picker(invoke, false, "", "application/json", "providersSelected")
+        invoke.reject("This device cannot open files. Copy the configuration from a linked device instead.")
+    }
+
+    @ActivityCallback
+    fun providersSelected(invoke: Invoke, result: ActivityResult) {
+        if (result.resultCode != Activity.RESULT_OK) return invoke.resolve()
+        fileTask(invoke) { invoke.resolve(documents.readProviders(result.data?.data)) }
     }
 
     @Command

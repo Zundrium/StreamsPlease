@@ -90,7 +90,8 @@ export interface ConfiguredProvider {
 
 export interface ProviderConfig {
   name: string;
-  url: string;
+  url?: string;
+  file?: string;
   updatedAt: number;
   error?: string;
   providers: ConfiguredProvider[];

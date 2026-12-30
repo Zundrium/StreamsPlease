@@ -8,7 +8,7 @@ import type { ProviderConfig } from '$lib/torrent/types';
 type Listen = (receive: () => void) => Promise<() => void>;
 
 function identity(config: ProviderConfig | null): string {
-  return config ? JSON.stringify([config.url, config.providers]) : '';
+  return config ? JSON.stringify([config.url, config.file, config.providers]) : '';
 }
 
 export class ProviderConfigStore {
@@ -61,23 +61,28 @@ export class ProviderConfigStore {
     }
   };
 
-  readonly set = (url: string): Promise<void> => this.change(() => this.call('provider_config_set', { url: url.trim() }));
-  readonly copy = (device: string): Promise<void> => this.change(() => this.call('device_provider_copy', { device }));
-  readonly refresh = (): Promise<void> => this.change(() => this.call('provider_config_refresh'));
-  readonly remove = (): Promise<void> => this.change(() => this.call('provider_config_remove'));
+  readonly set = (url: string): Promise<boolean> => this.change(() => this.call('provider_config_set', { url: url.trim() }));
+  readonly choose = (): Promise<boolean> =>
+    this.change(async () => await this.call('provider_config_choose') ?? undefined);
+  readonly canChoose = (): Promise<boolean> => this.call('provider_config_can_choose');
+  readonly copy = (device: string): Promise<boolean> => this.change(() => this.call('device_provider_copy', { device }));
+  readonly refresh = (): Promise<boolean> => this.change(() => this.call('provider_config_refresh'));
+  readonly remove = (): Promise<boolean> => this.change(() => this.call('provider_config_remove'));
 
   readonly label = (id?: string): string =>
     this.providers.find((provider) => provider.id === id)?.label ?? 'Unknown source';
 
   readonly pageLabel = (page: string): string | undefined => pageOwner(page, this.providers)?.label;
 
-  private async change(run: () => Promise<ProviderConfig | null>): Promise<void> {
+  private async change(run: () => Promise<ProviderConfig | null | undefined>): Promise<boolean> {
     this.busy = true;
     try {
       const config = await run();
+      if (config === undefined) return false;
       this.requests.next();
       this.accept(config);
       this.finish();
+      return true;
     } finally {
       this.busy = false;
     }

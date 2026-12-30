@@ -138,6 +138,14 @@ test('settings replace the current configuration only after a confirmation', asy
   await page.screenshot({ path: `artifacts/provider-list-${test.info().project.name}.png` });
 });
 
+test('a copied file configuration is shown as a file', async ({ page }) => {
+  await openProviders(page, '?devices=demo&providers=none&copy=file');
+  await row(page, 'Living room PC').getByRole('button').click();
+  await expect(row(page, 'Living room PC').getByRole('status')).toHaveText('Configuration copied.');
+  await expect(page.getByText('From a file · my-sources.json')).toBeVisible();
+  await expect(button(page, 'Refresh')).toHaveCount(0);
+});
+
 test('settings explain an offline device and one without a configuration', async ({ page }) => {
   await openProviders(page, '?devices=demo&providers=none');
   await row(page, 'Travel phone').getByRole('button').click();

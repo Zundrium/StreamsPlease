@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     profile_sync::{profile_id, ProfileRead, WRONG_FILE},
-    providers::{config_url, ProviderOffer},
+    providers::{config_url, ProviderOffer, SharedConfig},
 };
 
 impl Devices {
@@ -119,27 +119,35 @@ impl Devices {
         reply.provider_offer()
     }
 
-    pub(super) async fn provider_url(self: &Arc<Self>, device: &str) -> Result<String, String> {
+    pub(super) async fn provider_copy(
+        self: &Arc<Self>,
+        device: &str,
+    ) -> Result<SharedConfig, String> {
         let store = self.linked().await?;
-        let request = Request::ProviderUrl {};
+        let request = Request::ProviderCopy {};
         let reply = self.ask_providers(&store, device, request).await?;
         let missing = || format!("{} has no provider configuration.", store.name(device));
-        reply.provider_url()?.ok_or_else(missing)
+        reply.provider_config()?.ok_or_else(missing)
     }
 }
 
 impl Reply {
     fn provider_offer(self) -> Result<Option<ProviderOffer>, String> {
         match self {
-            Self::ProviderOffer { offer } if offer.iter().all(ProviderOffer::is_valid) => Ok(offer),
+            Self::ProviderOffer { offer, .. } if offer.iter().all(ProviderOffer::is_valid) => {
+                Ok(offer)
+            }
             Self::Unlinked {} => Err(UNLINKED.into()),
             _ => Err(UNEXPECTED.into()),
         }
     }
 
-    fn provider_url(self) -> Result<Option<String>, String> {
+    fn provider_config(self) -> Result<Option<SharedConfig>, String> {
         match self {
-            Self::ProviderUrl { url } if url.iter().all(|url| config_url(url).is_ok()) => Ok(url),
+            Self::ProviderUrl { url } if url.iter().all(|url| config_url(url).is_ok()) => {
+                Ok(url.map(SharedConfig::Url))
+            }
+            Self::ProviderFile { file } if file.is_valid() => Ok(Some(SharedConfig::File(file))),
             Self::Unlinked {} => Err(UNLINKED.into()),
             _ => Err(UNEXPECTED.into()),
         }

@@ -1,10 +1,11 @@
 # Provider configuration
 
-StreamsPlease contains no torrent sources. You give the app an `https` link to a JSON file that describes the sources you want to use. The file says which addresses to request and how to read the answers. The app reads it as data and never runs code from it.
+StreamsPlease contains no torrent sources. You give the app a JSON file that describes the sources you want to use, either as an `https` link or as a file on your device. The file says which addresses to request and how to read the answers. The app reads it as data and never runs code from it.
 
 You are responsible for the sources you add. Only add sources you are allowed to use, for content you are authorized to access.
 
 - [Add a configuration](#add-a-configuration)
+- [Use a file on your device](#use-a-file-on-your-device)
 - [Host the file](#host-the-file)
 - [Start small](#start-small)
 - [Document and providers](#document-and-providers)
@@ -21,10 +22,18 @@ You are responsible for the sources you add. Only add sources you are allowed to
 ## Add a configuration
 
 1. Open **Account settings → Providers → Provider configuration**.
-2. Paste the link under **Configuration URL** and choose **Add configuration**. The app downloads the file, checks it and stores it on this device.
+2. Paste the link under **Configuration URL** and choose **Add configuration**. The app downloads the file, checks it and stores it on this device. To use a file instead, choose [**Choose file**](#use-a-file-on-your-device).
 3. Under **Torrent providers**, turn providers on or off and set their order. The first provider with a valid release wins for each episode.
 
-The app downloads the file again at startup when its copy is older than 24 hours or the last refresh failed. Choose **Refresh** to do it now. If a refresh fails, the last working version stays in use and the settings show the error. **Change URL** replaces the configuration and **Remove** deletes it. Your library, progress, provider order and switches stay.
+With a link, the app downloads the file again at startup when its copy is older than 24 hours or the last refresh failed. Choose **Refresh** to do it now. If a refresh fails, the last working version stays in use and the settings show the error. **Change URL** replaces the configuration and **Remove** deletes it. Your library, progress, provider order and switches stay.
+
+## Use a file on your device
+
+Select **Choose file** beside the URL field or beside **Change URL**, then pick a UTF-8 JSON file of at most 256 KB. The app checks it like a downloaded file and stores a copy. The settings show **From a file** with the name of the file.
+
+The copy is a snapshot. The app does not follow later changes and you can move or delete the original. Choose the file again to use a new version, or choose **Change URL** to switch to a link. A file has no **Refresh**.
+
+Many TVs have no file picker, and then **Choose file** is hidden. [Copy the configuration from a linked device](#linked-devices) instead.
 
 ## Host the file
 
@@ -459,7 +468,7 @@ An HTTP 403, 429 or 5xx answer always pauses the provider for a while. Later att
 
 - Every request uses `https`, goes to a public address and stays on the provider's `hosts`, also after a redirect.
 - The file cannot run code, open files, start programs or put HTML in the app.
-- The link is stored in app data on your device. Windows protects it with your Windows account. It never enters profile files, library exports, room messages or logs.
+- The link, or the name of the file you chose, is stored in app data on your device together with the last valid document. Windows protects them with your Windows account. They never enter profile files, library exports, room messages or logs.
 - Search terms, series titles and your IP address reach the providers that are switched on. Turn a provider off to stop its requests. The person who hosts the file can change what the app requests, so only use a file from someone you trust.
 
 ## Errors
@@ -472,6 +481,11 @@ An invalid file is refused and the current configuration stays. The message name
 | The link points to a private network address. | Host the file on a public server |
 | The provider configuration could not be reached. | Your connection, the host name and whether it has a public address |
 | The provider configuration link returned 404 Not Found. | The address, and whether the file needs a login |
+| The selected provider configuration file is too large. | The file must be at most 256 KB |
+| Choose an accessible file of the correct type and size. | On Android, the file must be readable and at most 256 KB |
+| Choose a JSON file. | On Windows the name must end in `.json` |
+| This device cannot open files. | Copy the configuration from a linked device |
+| Update StreamsPlease on *device* first. | That device runs an older version that cannot share this configuration |
 | The provider configuration is not valid JSON. | Comments, trailing commas, or a web page instead of the raw file |
 | *Provider* returned a page this configuration does not recognise. | `items` found nothing. The page changed, blocks the app or needs `emptyWhen` |
 | *Provider* returned rows this configuration cannot read. | `items` works, but no row has all needed fields |
@@ -483,14 +497,14 @@ If one provider fails, results from the others stay available.
 
 ## Linked devices
 
-You enter the link once. After you [link two devices](usage.md#link-your-devices), the one without a configuration asks whether to use the one from the other device. It shows the name and number of providers. Choose **Use configuration** or **Not now**.
+You add the configuration once. After you [link two devices](usage.md#link-your-devices), the one without a configuration asks whether to use the one from the other device. It shows the name and number of providers. Choose **Use configuration** or **Not now**.
 
 For devices you linked earlier, open **Account settings → Providers → Provider configuration**. Under **Copy from another device**, choose **Copy configuration** beside a device. The app asks before it replaces a configuration.
 
-The receiving device gets the link from the other device and downloads and checks the file itself. If that fails, it keeps its current configuration. Both devices must be online with StreamsPlease open. After copying they are independent, so a new link on one device does not change the other. Order and switches sync with your profile preferences.
+For a link, the receiving device gets the link from the other device and downloads and checks the file itself. For a file, it gets the stored document, checks it again and keeps it as a file. If that fails, it keeps its current configuration. Version 1.0.0 can only copy links, and it sees a device with a file as one without a configuration. Both devices must be online with StreamsPlease open. After copying they are independent, so a new link or file on one device does not change the other. Order and switches sync with your profile preferences.
 
 ## Room guests
 
 Guests can watch without your configuration. The host's app sends a magnet with the info hash and trackers, and each guest downloads the video from peers. Add public `trackers` to a provider to help guests find them.
 
-A magnet can also contain the address of a torrent file. An app only downloads that file when the address matches `torrentFile` of a provider in its own configuration. Your configuration link and its contents never go to the room.
+A magnet can also contain the address of a torrent file. An app only downloads that file when the address matches `torrentFile` of a provider in its own configuration. Your configuration link or file and its contents never go to the room.

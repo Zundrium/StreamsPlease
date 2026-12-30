@@ -102,26 +102,26 @@ pub(crate) fn write_export(path: &Path, contents: &str) -> Result<(), String> {
 }
 
 #[cfg(any(desktop, test))]
-fn check_library_size(path: &Path) -> Result<(), String> {
+fn check_size(path: &Path, limit: usize, kind: &str) -> Result<(), String> {
     let metadata = std::fs::metadata(path)
-        .map_err(|error| format!("The selected library file could not be inspected: {error}"))?;
-    if metadata.len() > MAX_LIBRARY_FILE_BYTES as u64 {
-        return Err("The selected library file is too large.".into());
+        .map_err(|error| format!("The selected {kind} file could not be inspected: {error}"))?;
+    if metadata.len() > limit as u64 {
+        return Err(format!("The selected {kind} file is too large."));
     }
     Ok(())
 }
 
 #[cfg(any(desktop, test))]
-fn read_library_source(path: &Path) -> Result<String, String> {
-    check_library_size(path)?;
+pub(crate) fn read_source(path: &Path, limit: usize, kind: &str) -> Result<String, String> {
+    check_size(path, limit, kind)?;
     let file = std::fs::File::open(path)
-        .map_err(|error| format!("The selected library file could not be opened: {error}"))?;
+        .map_err(|error| format!("The selected {kind} file could not be opened: {error}"))?;
     let mut source = String::new();
-    file.take(MAX_LIBRARY_FILE_BYTES as u64 + 1)
+    file.take(limit as u64 + 1)
         .read_to_string(&mut source)
-        .map_err(|error| format!("The selected library file could not be read: {error}"))?;
-    if source.len() > MAX_LIBRARY_FILE_BYTES {
-        return Err("The selected library file is too large.".into());
+        .map_err(|error| format!("The selected {kind} file could not be read: {error}"))?;
+    if source.len() > limit {
+        return Err(format!("The selected {kind} file is too large."));
     }
     Ok(source)
 }
@@ -165,25 +165,22 @@ fn export_library(app: &tauri::AppHandle, contents: &str) -> Result<bool, String
 }
 
 #[cfg(desktop)]
-fn choose_import(app: &tauri::AppHandle) -> Option<FilePath> {
-    app.dialog()
-        .file()
-        .set_title("Import StreamsPlease library")
-        .add_filter("JSON", &["json"])
-        .blocking_pick_file()
+pub(crate) fn pick_json(app: &tauri::AppHandle, title: &str) -> Result<Option<PathBuf>, String> {
+    let dialog = app.dialog().file().set_title(title);
+    let Some(path) = dialog.add_filter("JSON", &["json"]).blocking_pick_file() else {
+        return Ok(None);
+    };
+    let path = path
+        .into_path()
+        .map_err(|error| format!("The selected file is unavailable: {error}"))?;
+    json_file_path(path, false).map(Some)
 }
 
 #[cfg(desktop)]
 fn import_library(app: &tauri::AppHandle) -> Result<Option<String>, String> {
-    let Some(path) = choose_import(app) else {
-        return Ok(None);
-    };
-    let path = json_file_path(
-        path.into_path()
-            .map_err(|error| format!("The selected file is unavailable: {error}"))?,
-        false,
-    )?;
-    read_library_source(&path).map(Some)
+    let path = pick_json(app, "Import StreamsPlease library")?;
+    path.map(|path| read_source(&path, MAX_LIBRARY_FILE_BYTES, "library"))
+        .transpose()
 }
 
 #[tauri::command]

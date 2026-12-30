@@ -1,6 +1,6 @@
 # Usage
 
-1. Add the link to your [provider configuration](providers.md) under **Account settings → Providers**. StreamsPlease has no sources of its own.
+1. Add your [provider configuration](providers.md) under **Account settings → Providers**. StreamsPlease has no sources of its own.
 2. Open **Search** and enter a series title. Select a result to see its episodes and sources.
 3. Select **Play** on an episode you have permission to watch. For a season pack, StreamsPlease matches the episode against the file list and selects just that video. Adjacent files can share a torrent piece.
 4. Switch embedded audio and subtitles through the player or details panel.
@@ -189,11 +189,12 @@ The app reads the file on this device. It accepts up to 10,000 anime entries and
 
 ## Provider configuration
 
-StreamsPlease has no sources of its own, and you are responsible for the sources you add. A provider configuration is a JSON file at an `https` link that describes them. The [provider guide](providers.md) explains how to write and host one.
+StreamsPlease has no sources of its own, and you are responsible for the sources you add. A provider configuration is a JSON file that describes them, at an `https` link or on your device. The [provider guide](providers.md) explains how to write and host one.
 
 Open **Account settings → Providers → Provider configuration**, paste the link under **Configuration URL** and choose **Add configuration**. The settings then show its name, the number of providers and the time of the last update. The path of the link stays hidden until you choose **Show URL**.
 
-- **Refresh** downloads the file again. The app also does this at startup when its copy is older than 24 hours. If it fails, the last working version stays in use.
+- **Choose file** uses a JSON file from your device instead of a link. StreamsPlease stores a copy and shows **From a file** with its name. Choose the file again after you change it. The button is hidden on a TV without a file picker.
+- **Refresh** downloads the file behind a link again. The app also does this at startup when its copy is older than 24 hours. If it fails, the last working version stays in use.
 - **Change URL** replaces the configuration once the new file has been checked.
 - **Remove** asks for confirmation. Your library and watched progress stay.
 
@@ -205,7 +206,7 @@ After you [link a device](#link-your-devices), the one without a configuration a
 
 To copy it later, open **Account settings → Providers → Provider configuration** and choose **Copy configuration** beside the device under **Copy from another device**. StreamsPlease asks before it replaces a configuration. Both devices need to be online. If a device runs an older version, update it first.
 
-The link goes directly between your devices, and only after you choose to copy it. It never enters a profile file, library export or room. Later changes of the link are not synced.
+The link, or the document if you chose a file, goes directly between your devices, and only after you choose to copy it. It never enters a profile file, library export or room. Later changes are not synced.
 
 ## Torrent providers
 

@@ -340,8 +340,8 @@ pub async fn device_provider_copy(
     devices: State<'_, Arc<Devices>>,
     device: String,
 ) -> Result<Option<ConfigSummary>, String> {
-    let url = devices.provider_url(&device).await?;
-    set_config(&app, devices.providers.clone(), &url).await
+    let shared = devices.provider_copy(&device).await?;
+    set_config(&app, devices.providers.clone(), shared).await
 }
 
 #[cfg(target_os = "android")]

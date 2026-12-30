@@ -23,12 +23,15 @@ internal class DocumentStore(private val resolver: ContentResolver) {
         return uri
     }
 
+    private fun displayName(uri: Uri): String? =
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0)?.take(256) else null
+        }
+
     fun selectProfile(intent: Intent): JSObject {
         val uri = document(intent.data)
         if (intent.flags and access != access) throw SecurityException()
-        val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst()) it.getString(0)?.take(256) else null
-        }
+        val name = displayName(uri)
         resolver.takePersistableUriPermission(uri, access)
         return JSObject().apply {
             put("uri", uri.toString())
@@ -45,6 +48,14 @@ internal class DocumentStore(private val resolver: ContentResolver) {
     }
 
     fun readLibrary(uri: Uri?) = read(document(uri), 5_000_000)
+
+    fun readProviders(value: Uri?): JSObject {
+        val uri = document(value)
+        return JSObject().apply {
+            put("name", displayName(uri) ?: "")
+            put("document", read(uri, 256 * 1024))
+        }
+    }
 
     fun export(uri: Uri?, contents: String) = write(document(uri), contents)
 

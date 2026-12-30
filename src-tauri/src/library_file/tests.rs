@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use super::{json_file_path, read_library_source, validate_library_export, write_export};
+use super::{json_file_path, read_source, validate_library_export, write_export};
 
 #[test]
 fn accepts_library_export_envelopes_with_and_without_entries() {
@@ -55,5 +55,5 @@ fn round_trips_library_files_atomically() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("library.json");
     write_export(&path, "{\"ok\":true}").unwrap();
-    assert_eq!(read_library_source(&path).unwrap(), "{\"ok\":true}");
+    assert_eq!(read_source(&path, 11, "library").unwrap(), "{\"ok\":true}");
 }

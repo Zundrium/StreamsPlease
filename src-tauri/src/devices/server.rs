@@ -16,7 +16,7 @@ use super::{
     store::Store,
     DeviceEvent, Devices, Response, MAX_CONNECTIONS, NOT_LINKED,
 };
-use crate::room::parse_invite;
+use crate::{providers::SharedConfig, room::parse_invite};
 
 impl Devices {
     pub(super) async fn listen(self: Arc<Self>, endpoint: Endpoint) {
@@ -103,16 +103,23 @@ impl Devices {
             Request::Read { known } => read_profile(store, known).await,
             Request::Write { expected, contents } => write_profile(store, expected, contents).await,
             Request::Playing { playback } => self.report(peer.to_z32(), playback),
-            Request::ProviderOffer {} | Request::ProviderUrl {} => self.share_providers(&request),
+            request if request.is_provider() => self.share_providers(&request),
             _ => acknowledge(peer, request),
         }
     }
 
     fn share_providers(&self, request: &Request) -> Result<Response, String> {
-        let (offer, url) = self.providers.shared()?.unzip();
-        let reply = match request {
-            Request::ProviderUrl {} => Reply::ProviderUrl { url },
-            _ => Reply::ProviderOffer { offer },
+        let (offer, shared) = self.providers.shared()?.unzip();
+        let reply = match (request, shared) {
+            (Request::ProviderOffer {}, shared) => Reply::ProviderOffer {
+                offer,
+                file: matches!(shared, Some(SharedConfig::File(_))),
+            },
+            (Request::ProviderCopy {}, Some(SharedConfig::File(file))) => {
+                Reply::ProviderFile { file }
+            }
+            (_, Some(SharedConfig::Url(url))) => Reply::ProviderUrl { url: Some(url) },
+            _ => Reply::ProviderUrl { url: None },
         };
         Ok((reply, None))
     }

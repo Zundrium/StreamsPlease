@@ -13,17 +13,20 @@ export const PREVIEW_INDEX: ConfiguredProvider = {
 
 const UNREACHABLE = 'The provider configuration could not be reached.';
 
-function scenario(): string | null {
-  return typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('providers');
+function scenario(name = 'providers'): string | null {
+  return typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get(name);
 }
 
-function previewConfig(url = 'https://example.com/providers.json'): ProviderConfig {
-  return { name: 'Example sources', url, updatedAt: Date.now(), providers: [PREVIEW_ARCHIVE, PREVIEW_INDEX] };
+type Origin = Pick<ProviderConfig, 'url' | 'file'>;
+
+function previewConfig(origin: Origin = { url: 'https://example.com/providers.json' }): ProviderConfig {
+  return { name: 'Example sources', ...origin, updatedAt: Date.now(), providers: [PREVIEW_ARCHIVE, PREVIEW_INDEX] };
 }
 
 function initialConfig(): ProviderConfig | null {
   const mode = scenario();
   if (mode === 'none') return null;
+  if (mode === 'file') return previewConfig({ file: 'my-sources.json' });
   return mode === 'error' ? { ...previewConfig(), error: UNREACHABLE } : previewConfig();
 }
 
@@ -49,7 +52,14 @@ export function requireArchive(): void {
   requireProvider(PREVIEW_ARCHIVE.id, 'archive');
 }
 
-let copyFails = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('copy') === 'fail';
+function chooseFile(): ProviderConfig | null {
+  const mode = scenario('file');
+  if (mode === 'cancel') return null;
+  if (mode === 'invalid') throw new Error('The provider configuration is not valid JSON.');
+  return announce(previewConfig({ file: 'my-sources.json' }));
+}
+
+let copyFails = scenario('copy') === 'fail';
 
 function deviceOffer(device: string): ProviderOffer | null {
   if (device === 'preview-offline') {
@@ -65,12 +75,13 @@ function copyFrom(device: string): ProviderConfig {
     copyFails = false;
     throw new Error(UNREACHABLE);
   }
-  return announce(previewConfig());
+  return announce(previewConfig(scenario('copy') === 'file' ? { file: 'my-sources.json' } : undefined));
 }
 
 function refreshed(): ProviderConfig {
   const current = requireConfig();
-  return scenario() === 'error' ? { ...current, error: UNREACHABLE } : previewConfig(current.url);
+  if (current.file) return current;
+  return scenario() === 'error' ? { ...current, error: UNREACHABLE } : previewConfig({ url: current.url });
 }
 
 export const providerHandlers = {
@@ -78,8 +89,10 @@ export const providerHandlers = {
   provider_config_set: ({ url }) => {
     if (!URL.canParse(url) || !url.startsWith('https://')) throw new Error('Enter an https link to a provider configuration.');
     if (new URL(url).host === 'offline.example.com') throw new Error(UNREACHABLE);
-    return announce(previewConfig(url));
+    return announce(previewConfig({ url }));
   },
+  provider_config_choose: chooseFile,
+  provider_config_can_choose: () => scenario('file') !== 'unavailable',
   provider_config_refresh: () => announce(refreshed()),
   provider_config_remove: () => announce(null),
   device_provider_offer: ({ device }) => deviceOffer(device),

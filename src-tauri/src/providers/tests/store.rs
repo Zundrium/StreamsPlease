@@ -1,7 +1,7 @@
 use std::{path::Path, time::Duration};
 
 use super::{
-    super::store::{is_old, ProviderState},
+    super::store::{is_old, ProviderState, Source},
     configured, many_providers, FIXTURE, LARGE_PATTERN, URL,
 };
 use crate::protected;
@@ -45,7 +45,8 @@ fn an_older_download_cannot_replace_a_newer_choice() {
     let directory = tempfile::tempdir().unwrap();
     let state = configured(directory.path());
     state.remove().unwrap();
-    assert!(state.commit(1, URL.into(), FIXTURE.into()).is_err());
+    let source = Source::Url(URL.into());
+    assert!(state.commit(1, source, FIXTURE.into()).is_err());
     let late = state.finish_refresh(1, URL.into(), Ok(FIXTURE.into()));
     assert!(late.unwrap().is_none() && state.summary().unwrap().is_none());
 }

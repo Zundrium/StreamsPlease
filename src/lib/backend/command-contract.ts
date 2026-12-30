@@ -79,6 +79,8 @@ export type BackendCommands = {
   episode_segments: Command<{ anilistId: number; episode: number; duration: number }, EpisodeSegment[]>;
   provider_config: Command<NoArgs, ProviderConfig | null>;
   provider_config_set: Command<{ url: string }, ProviderConfig>;
+  provider_config_choose: Command<NoArgs, ProviderConfig | null>;
+  provider_config_can_choose: Command<NoArgs, boolean>;
   provider_config_refresh: Command<NoArgs, ProviderConfig>;
   provider_config_remove: Command<NoArgs, null>;
   provider_search: Command<{ provider: string; query: string }, SearchRelease[]>;
