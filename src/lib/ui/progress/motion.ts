@@ -1,3 +1,5 @@
+import { isTelevision } from '$lib/backend/invoke';
+
 export type ProgressFrame = { value: number; remaining: number; percent: number };
 
 const REVEAL_DELAY_MS = 110;
@@ -20,7 +22,7 @@ type Display = (value: ProgressFrame) => void;
 
 export function animateProgress(from: ProgressFrame, to: ProgressFrame, first: boolean, display: Display) {
   let frame = window.requestAnimationFrame(time => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return display(to);
+    if (isTelevision() || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return display(to);
     const start = time + (first ? REVEAL_DELAY_MS : 0);
     const duration = first ? REVEAL_DURATION_MS : UPDATE_DURATION_MS;
     const animate = (now: number) => {

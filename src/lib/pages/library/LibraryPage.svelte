@@ -5,9 +5,10 @@
   import PersonalScoreButton from '$lib/ratings/components/PersonalScoreButton.svelte';
   import AnimePosterCard from '$lib/catalog/components/AnimePosterCard.svelte';
   import ContextToolbar from '$lib/ui/layout/ContextToolbar.svelte';
+  import KeptPage, { whileShown } from '$lib/ui/layout/KeptPage.svelte';
   import SectionHeader from '$lib/ui/layout/SectionHeader.svelte';
   import ShowDetailsPage from '$lib/pages/details/ShowDetailsPage.svelte';
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { BookOpen, Check, Play, RotateCcw, Search } from '@lucide/svelte';
   import { Button } from '$lib/ui/button';
   import { Slider } from '$lib/ui/slider';
@@ -59,12 +60,14 @@
     continueElsewhere?: boolean;
   } = $props();
 
+  const FIRST_ROW = 6;
   const entries = $derived(actions.libraryEntries);
   const ratings = getRatings();
   const config = getProviderConfig();
   const together = getTogether();
   let progressFocus = $state<string>();
-  let schedule = $state<ScheduleResponse | null>(null);
+  let schedule = $state.raw<ScheduleResponse | null>(null);
+  let listed = $state(false);
   const navigation = new DetailNavigation({
     index: () => loadIndex(),
     saved: id => {
@@ -78,15 +81,18 @@
   let quickPlaySlug = $state('');
   let quickPlayError = $state<{ slug: string; message: string } | null>(null);
   let disposed = false;
-  let libraryShows = $derived(entries.filter((entry) => entry.following));
+  const requestedEntry = $derived(openSlug ? entries.find((item) => item.slug === openSlug) : undefined);
+  const listing = $derived(!selectedShow && !requestedEntry);
+  const listEntries = $derived.by(whileShown(() => listing, () => entries));
+  let libraryShows = $derived(listEntries.filter((entry) => entry.following));
   const needsSchedule = $derived(libraryShows.some((entry) => !isSeriesComplete(entry) &&
     (entry.status === undefined || entry.status === 'RELEASING')));
   const scheduledPages = $derived(new Set(Object.values(schedule?.schedule ?? {})
     .flatMap((shows) => Array.isArray(shows) ? shows.map((show) => show?.page) : [])));
-  const requestedEntry = $derived(openSlug ? entries.find((item) => item.slug === openSlug) : undefined);
-  const now = $derived(airingNow());
+  const now = $derived.by(whileShown(() => listing, airingNow));
+  const refreshShown = $derived.by(whileShown(() => listing, () => refreshing));
   let backlogShows = $derived.by(() =>
-    entries
+    listEntries
       .filter((entry) => librarySection(entry) === 'backlog')
       .toSorted((left, right) =>
         (right.checkedAt ?? right.updatedAt).localeCompare(left.checkedAt ?? left.updatedAt)
@@ -97,7 +103,7 @@
   let filteredWatchingShows = $derived(
     watchingShows(filteredLibraryShows, now, scheduledPages).filter((entry) => !withFriends(entry))
   );
-  let filteredFriendShows = $derived(filterEntries(entries, query).filter((entry) => {
+  let filteredFriendShows = $derived(filterEntries(listEntries, query).filter((entry) => {
     const section = librarySection(entry);
     return (section === 'watching' || section === 'backlog') && withFriends(entry);
   }));
@@ -108,7 +114,11 @@
     filterEntries(backlogShows, query).filter((entry) => !withFriends(entry))
   );
   const unfinished = $derived(continueElsewhere || query ? undefined : lastUnfinishedEntry(libraryShows));
-  const progress = $derived(libraryProgress(entries));
+  const progress = $derived(libraryProgress(listEntries));
+
+  $effect.pre(() => {
+    if (listing) listed = true;
+  });
 
   onDestroy(() => {
     disposed = true;
@@ -237,9 +247,8 @@
   }
 </script>
 
-{#snippet posterCard(entry: LibraryEntry)}
+{#snippet posterCard(entry: LibraryEntry, eager = false)}
   {@const completed = librarySection(entry) === 'completed'}
-  {@const watched = watchedCount(entry)}
   {@const aired = entry.availableEpisodes.length}
   {@const nextEpisode = nextUnwatchedEpisode(entry)}
   {@const resumeAt = nextEpisode ? resumePosition(entry, nextEpisode) : 0}
@@ -252,6 +261,8 @@
     verdict={entry.discoveryVerdict}
     airing={completed ? undefined : libraryAiringBadge(entry, now, scheduledPages)}
     source={config.pageLabel(entry.slug)}
+    {eager}
+    footerSpace={completed || aired ? 'mt-2 h-[clamp(1.75rem,14cqw,2.25rem)] max-sm:h-10 pointer-coarse:h-10' : 'mt-2 h-7'}
     onOpen={() => openEntry(entry)}
   >
     {#snippet footer()}
@@ -260,9 +271,10 @@
           <PersonalScoreButton series={ratingSeries(entry)} />
         </div>
       {:else if aired}
+        {@const watched = watchedCount(entry)}
         {@const caughtUp = isCaughtUp(entry)}
         {@const airingAt = caughtUp ? posterAiringTime(entry) : undefined}
-        {@const countdown = airingCountdown(timeUntilAiring(airingAt))}
+        {@const countdown = airingCountdown(listing ? timeUntilAiring(airingAt) : untrack(() => timeUntilAiring(airingAt)))}
         <div id={progressId(entry)} class="relative z-10 mt-2 flex items-center gap-[4cqw] rounded-full bg-(--text)/8 pr-[clamp(0.5rem,5cqw,0.875rem)] text-[clamp(0.6875rem,5.8cqw,0.875rem)] font-medium whitespace-nowrap tabular-nums @max-[11rem]:gap-1">
           {#if nextEpisode}
             {@const placement = together.queue.placement({ slug: entry.slug, anilistId: entry.anilistId, episode: nextEpisode })}
@@ -323,14 +335,14 @@
   </AnimePosterCard>
 {/snippet}
 
-{#snippet showSection(id: string, title: string, shows: LibraryEntry[])}
+{#snippet showSection(id: string, title: string, shows: LibraryEntry[], first = false)}
   {#if shows.length}
     <section class="not-first:mt-10" aria-labelledby="{id}-shows-title">
       <SectionHeader id="{id}-shows-title" {title} count="{shows.length} {shows.length === 1 ? 'show' : 'shows'}" />
 
       <div class="poster-layout poster-grid mt-5 xl:grid-cols-6">
-        {#each shows as entry (entry.anilistId ?? entry.slug)}
-          {@render posterCard(entry)}
+        {#each shows as entry, index (entry.anilistId ?? entry.slug)}
+          {@render posterCard(entry, first && index < FIRST_ROW)}
         {/each}
       </div>
     </section>
@@ -338,6 +350,89 @@
 {/snippet}
 
 <main class="h-full min-h-0 overflow-hidden bg-(--bg) text-(--text)">
+  {#if listing || listed}
+    <KeptPage hidden={!listing}>
+      <section class="h-full min-h-0 overflow-y-auto" aria-label="My library">
+        <ContextToolbar class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-8">
+          <div class="min-w-0 w-full max-sm:absolute max-sm:inset-x-0 max-sm:bottom-0 max-sm:[&_.progress-track]:h-0.5 sm:max-w-sm">
+            {#if progress.total}
+              <AnimatedProgress
+                value={progress.watched}
+                max={progress.total}
+                remaining={progress.remaining}
+                valueLabel="watched"
+                color="var(--chart-1)"
+                loading={refreshShown}
+                ariaLabel="Library progress"
+                loadingText="Refreshing library progress"
+              />
+            {/if}
+          </div>
+
+          <SearchInput
+            class="min-w-0 w-full justify-self-end sm:max-w-md"
+            bind:value={query}
+            placeholder="Search library and backlog"
+            label="Search library and backlog shows"
+            clearLabel="Clear library search"
+          />
+        </ContextToolbar>
+
+        <div class="pb-24">
+          {#if query && filteredLibraryShows.length === 0 && filteredBacklogShows.length === 0 && filteredFriendShows.length === 0}
+            <div class="poster-layout grid min-h-[45vh] place-items-center text-center">
+              <div class="max-w-sm">
+                <Search class="mx-auto size-8 text-(--text)/25" />
+                <h2 class="mt-4 text-lg font-medium">No shows found</h2>
+                <p class="mt-2 text-sm text-(--text)/42">Try a different title or genre.</p>
+              </div>
+            </div>
+          {:else}
+            {#if !query && !libraryShows.length}
+              <div class="poster-layout grid min-h-[28vh] place-items-center pt-8 text-center">
+                <div class="max-w-md">
+                  <span class="mx-auto grid size-16 place-items-center rounded-full bg-(--text)/6"><BookOpen class="size-7 text-(--text)/45" /></span>
+                  <h2 class="mt-5 text-2xl font-semibold tracking-[-0.04em]">Your library is still empty</h2>
+                  <p class="mt-2 text-sm leading-6 text-(--text)/45">
+                    {#if backlogShows.length}
+                      Open a backlog show below to add it to your library and track its episodes.
+                    {:else}
+                      Find a series in Search or Discovery and add it here to track its episodes.
+                    {/if}
+                  </p>
+                  <Button class="mt-6 gap-2" onclick={onBrowse}><Play class="size-4" fill="currentColor" /> Start discovering</Button>
+                  {#if actions.sourceSetup}<SourceSetupNotice setup={actions.sourceSetup} class="mt-8" />{/if}
+                </div>
+              </div>
+            {/if}
+
+            {#if unfinished?.resumePoint}
+              {@const point = unfinished.resumePoint}
+              {@const placement = together.queue.placement({ slug: unfinished.slug, anilistId: unfinished.anilistId, episode: point.episode })}
+              <div class="poster-layout pt-6">
+                <ContinueBar
+                  eyebrow="Continue watching"
+                  title={unfinished.title}
+                  episode={point.episode}
+                  imageUrl={unfinished.imageUrl}
+                  position={point.position}
+                  duration={point.duration ?? 0}
+                  actionLabel={placement === 'play' ? 'Resume' : placementButtons[placement].label}
+                  busy={quickPlaySlug === unfinished.slug || placement === 'queued'}
+                  error={quickPlayError?.slug === unfinished.slug ? quickPlayError.message : ''}
+                  onContinue={() => playEpisode(unfinished, point.episode)}
+                />
+              </div>
+            {/if}
+            {@render showSection('watching', 'Watching', filteredWatchingShows, true)}
+            {@render showSection('friends', 'Synced with friends', filteredFriendShows)}
+            {@render showSection('backlog', 'Backlog', filteredBacklogShows)}
+            {@render showSection('completed', 'Completed', filteredCompletedShows)}
+          {/if}
+        </div>
+      </section>
+    </KeptPage>
+  {/if}
   {#if selectedShow}
     <ShowDetailsPage
       {...actions}
@@ -347,85 +442,5 @@
       onBack={navigation.back}
       onOpenRelation={navigation.related}
     />
-  {:else if !requestedEntry}
-    <section class="h-full min-h-0 overflow-y-auto" aria-label="My library">
-      <ContextToolbar class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-8">
-        <div class="min-w-0 w-full max-sm:absolute max-sm:inset-x-0 max-sm:bottom-0 max-sm:[&_.progress-track]:h-0.5 sm:max-w-sm">
-          {#if progress.total}
-            <AnimatedProgress
-              value={progress.watched}
-              max={progress.total}
-              remaining={progress.remaining}
-              valueLabel="watched"
-              color="var(--chart-1)"
-              loading={refreshing}
-              ariaLabel="Library progress"
-              loadingText="Refreshing library progress"
-            />
-          {/if}
-        </div>
-
-        <SearchInput
-          class="min-w-0 w-full justify-self-end sm:max-w-md"
-          bind:value={query}
-          placeholder="Search library and backlog"
-          label="Search library and backlog shows"
-          clearLabel="Clear library search"
-        />
-      </ContextToolbar>
-
-      <div class="pb-24">
-        {#if query && filteredLibraryShows.length === 0 && filteredBacklogShows.length === 0 && filteredFriendShows.length === 0}
-          <div class="poster-layout grid min-h-[45vh] place-items-center text-center">
-            <div class="max-w-sm">
-              <Search class="mx-auto size-8 text-(--text)/25" />
-              <h2 class="mt-4 text-lg font-medium">No shows found</h2>
-              <p class="mt-2 text-sm text-(--text)/42">Try a different title or genre.</p>
-            </div>
-          </div>
-        {:else}
-          {#if !query && !libraryShows.length}
-            <div class="poster-layout grid min-h-[28vh] place-items-center pt-8 text-center">
-              <div class="max-w-md">
-                <span class="mx-auto grid size-16 place-items-center rounded-full bg-(--text)/6"><BookOpen class="size-7 text-(--text)/45" /></span>
-                <h2 class="mt-5 text-2xl font-semibold tracking-[-0.04em]">Your library is still empty</h2>
-                <p class="mt-2 text-sm leading-6 text-(--text)/45">
-                  {#if backlogShows.length}
-                    Open a backlog show below to add it to your library and track its episodes.
-                  {:else}
-                    Find a series in Search or Discovery and add it here to track its episodes.
-                  {/if}
-                </p>
-                <Button class="mt-6 gap-2" onclick={onBrowse}><Play class="size-4" fill="currentColor" /> Start discovering</Button>
-                {#if actions.sourceSetup}<SourceSetupNotice setup={actions.sourceSetup} class="mt-8" />{/if}
-              </div>
-            </div>
-          {/if}
-
-          {#if unfinished?.resumePoint}
-            {@const point = unfinished.resumePoint}
-            {@const placement = together.queue.placement({ slug: unfinished.slug, anilistId: unfinished.anilistId, episode: point.episode })}
-            <div class="poster-layout pt-6">
-              <ContinueBar
-                eyebrow="Continue watching"
-                title={unfinished.title}
-                episode={point.episode}
-                imageUrl={unfinished.imageUrl}
-                position={point.position}
-                duration={point.duration ?? 0}
-                actionLabel={placement === 'play' ? 'Resume' : placementButtons[placement].label}
-                busy={quickPlaySlug === unfinished.slug || placement === 'queued'}
-                error={quickPlayError?.slug === unfinished.slug ? quickPlayError.message : ''}
-                onContinue={() => playEpisode(unfinished, point.episode)}
-              />
-            </div>
-          {/if}
-          {@render showSection('watching', 'Watching', filteredWatchingShows)}
-          {@render showSection('friends', 'Synced with friends', filteredFriendShows)}
-          {@render showSection('backlog', 'Backlog', filteredBacklogShows)}
-          {@render showSection('completed', 'Completed', filteredCompletedShows)}
-        {/if}
-      </div>
-    </section>
   {/if}
 </main>

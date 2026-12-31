@@ -18,6 +18,7 @@ export class RemoteControl {
   private readonly focus = new RemoteFocus();
   private readonly editing = new RemoteEditing();
   private restoring = 0;
+  private moving = 0;
 
   constructor(app: AppSession, onBack: () => void) {
     this.app = app;
@@ -96,18 +97,25 @@ export class RemoteControl {
     if (document.querySelector(OPEN_SELECT)) return false;
     if (this.watching) this.focus.current?.blur();
     else if (this.playing) this.app.controls.reveal();
-    return direction ? this.arrow(direction) : this.confirm(event);
+    return direction ? this.arrow(direction, event.repeat) : this.confirm(event);
   }
 
-  private arrow(direction: Direction): boolean {
+  private arrow(direction: Direction, held: boolean): boolean {
     const element = this.focus.current;
     const sideways = direction === 'left' || direction === 'right';
     if (this.watching) this.watch(direction);
     else if (sideways && element?.closest('[data-remote-seek]')) this.seek(direction);
     else if (sideways && element?.closest('[data-remote-row]')) return false;
     else if (element && this.editing.keeps(element, direction)) return false;
-    else this.focus.move(direction);
+    else this.step(direction, held);
     return true;
+  }
+
+  private step(direction: Direction, held: boolean): void {
+    if (held && this.moving) return;
+    cancelAnimationFrame(this.moving);
+    this.moving = requestAnimationFrame(() => (this.moving = 0));
+    this.focus.move(direction);
   }
 
   private watch(direction: Direction): void {

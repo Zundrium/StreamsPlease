@@ -1,5 +1,5 @@
 import { cpus } from 'node:os';
-import { test, type Browser } from '@playwright/test';
+import { expect, test, type Browser } from '@playwright/test';
 import type { Samples } from './report.ts';
 import { cpu, CPU_SLOWDOWN, drawPoster, LIBRARY_SIZE, openSession, VIEWPORT, type Cpu, type Session } from './session.ts';
 import { newReportFile, saveReport } from './store.ts';
@@ -10,6 +10,7 @@ const VISIBLE_WINDOW_MS = CYCLE_MS * 2;
 const LONG_WINDOW_MS = CYCLE_MS * 6;
 const LIBRARY_SETTLE_MS = 8_000;
 const PLAYING = '.video-surface.live [aria-label="Pause playback"]';
+const DETAILS = '[data-content-state="media-enabled"]';
 const SCREENS = ['Search', 'Discovery', 'AniList', 'Player', 'Account settings', 'Library'];
 const WALK = 'DDRRRDDLLDDRRUULLDDDRRUUUULL';
 const ARROWS: Record<string, string> = { D: 'ArrowDown', U: 'ArrowUp', L: 'ArrowLeft', R: 'ArrowRight' };
@@ -21,6 +22,7 @@ const NOTES = [
   'The benchmark covers the web interface in Edge. It does not measure video decoding, GPU compositing, native IPC or the WebView of the TV.',
   'JavaScript totals include the preview fixtures, which a TV does not load.',
   'Settled is the last paint before 500 ms without DOM changes or long tasks. CSS transitions after it are not included.',
+  'Opening details is settled after the episodes and images are shown, not while the loading page is shown.',
   'Focus times include only key presses that moved focus. Presses that scrolled or reached an edge are listed separately.'
 ];
 
@@ -40,9 +42,9 @@ async function repeat(browser: Browser, baseURL: string | undefined, run: (sessi
   }
 }
 
-async function react(session: Session, name: string, key: string) {
+async function react(session: Session, name: string, key: string, target = '') {
   const { page } = session;
-  await page.evaluate(() => window.probe.idle().then(() => window.probe.arm()));
+  await page.evaluate(shown => window.probe.idle().then(() => window.probe.arm(shown)), target);
   const before = await cpu(session);
   await page.keyboard.press(key);
   const { response, settled, longTasks } = await page.evaluate(() => window.probe.settled());
@@ -111,7 +113,7 @@ test('screens', async ({ browser, baseURL }) => {
 test('details', async ({ browser, baseURL }) => {
   await repeat(browser, baseURL, async session => {
     await session.page.getByRole('button', { name: 'Open Grand Blue S3', exact: true }).focus();
-    await react(session, 'open details', 'Enter');
+    await react(session, 'open details', 'Enter', DETAILS);
     await react(session, 'back from details', 'Escape');
   });
 });
@@ -201,7 +203,9 @@ async function openEpisode(session: Session) {
   const { page } = session;
   await page.getByRole('button', { name: 'Open Grand Blue S3', exact: true }).focus();
   await page.keyboard.press('Enter');
-  await page.getByRole('button', { name: /^Play episode 01 of Grand Blue/ }).first().focus();
+  const play = page.locator(DETAILS).getByRole('button', { name: /^Play episode 01 of Grand Blue/ });
+  await play.focus();
+  await expect(play).toBeFocused();
   await page.evaluate(() => window.probe.idle());
   await startPlayer(session, 'open episode');
 }

@@ -1,12 +1,12 @@
-import { nearest, nearestAhead, sideGap, type Box, type Direction } from '$lib/app/remote/geometry';
-import { inView, Places, scrollToCenter, targetsIn, topLayer } from '$lib/app/remote/targets';
+import { nearest, type Box, type Direction } from '$lib/app/remote/geometry';
+import { Search } from '$lib/app/remote/search';
+import { boxOf, inView, Places, scrollToCenter, targetsIn, topLayer } from '$lib/app/remote/targets';
 
 const SELECTED = '[aria-selected="true"], [aria-checked="true"]';
 const FAR = 0.35;
 const PAGE = 0.6;
 const REMEMBERED = 10;
 
-const boxOf = (element: Element) => (element.closest('[data-remote-seek]') ?? element).getBoundingClientRect();
 const labelOf = (element: Element) => element.getAttribute('aria-label') || element.textContent?.trim() || '';
 
 export class RemoteFocus {
@@ -20,8 +20,8 @@ export class RemoteFocus {
       !activeElement.matches('[data-remote-skip]') ? activeElement : null;
   }
 
-  focus(element: HTMLElement): void {
-    const sticky = new Places(topLayer()).of(element).sticky;
+  focus(element: HTMLElement, places = new Places(topLayer())): void {
+    const { sticky } = places.of(element);
     element.focus({ preventScroll: true });
     if (this.current !== element) return;
     this.scrolledAway = false;
@@ -45,44 +45,11 @@ export class RemoteFocus {
     const layer = topLayer();
     const from = this.current;
     if (!from || !layer.contains(from)) return this.restore();
-    const targets = targetsIn(layer).filter(target => target !== from);
-    const places = new Places(layer);
-    const { scroller } = places.of(from);
-    const target = this.beside(from, targets, places, direction);
-    if (this.scrollFirst(scroller, target, direction)) return;
-    const next = target ?? this.outside(from, targets, places, direction);
-    if (next) this.focus(this.selectedIn(next, from));
-  }
-
-  private pick(from: Element, targets: HTMLElement[], direction: Direction): HTMLElement | undefined {
-    const vertical = direction === 'up' || direction === 'down';
-    const lines = targets.map(target => (vertical && target.closest('[data-remote-line]')) || target);
-    const line = lines[nearestAhead(boxOf(from), lines.map(boxOf), direction)];
-    const choices = targets.filter((_, index) => lines[index] === line);
-    return choices[nearest(boxOf(from), choices.map(boxOf))];
-  }
-
-  private beside(from: Element, targets: HTMLElement[], places: Places, direction: Direction) {
-    const { scroller, sticky } = places.of(from);
-    const pinnedTop = sticky && boxOf(from).top < boxOf(scroller).top + boxOf(scroller).height / 2;
-    if (pinnedTop && direction === 'up') return;
-    const near = targets.filter(target => {
-      const place = places.of(target);
-      return target.closest('[data-remote-float]') || (place.scroller === scroller && place.sticky === (sticky && place.sticky));
-    });
-    return this.pick(from, this.aligned(from, near, direction), direction);
-  }
-
-  private aligned(from: Element, targets: HTMLElement[], direction: Direction): HTMLElement[] {
-    if (direction === 'up' || direction === 'down') return targets;
-    return targets.filter(target => sideGap(boxOf(from), boxOf(target), direction) === 0);
-  }
-
-  private outside(from: Element, targets: HTMLElement[], places: Places, direction: Direction) {
-    const { scroller } = places.of(from);
-    const sticky = targets.filter(target => places.of(target).sticky && places.of(target).scroller === scroller);
-    const others = targets.filter(target => places.of(target).scroller !== scroller || scroller === topLayer());
-    return this.pick(from, sticky, direction) ?? this.pick(from, this.aligned(scroller, others, direction), direction);
+    const search = new Search(from, layer, direction);
+    const target = search.beside();
+    if (this.scrollFirst(search.scroller, target, direction)) return;
+    const next = target ?? search.outside();
+    if (next) this.focus(this.selectedIn(next, from), search.places);
   }
 
   private scrollFirst(scroller: Element, target: HTMLElement | undefined, direction: Direction): boolean {

@@ -7,6 +7,7 @@
   import ScheduleWarning from '$lib/catalog/components/ScheduleWarning.svelte';
   import SeasonNavigator from '$lib/catalog/components/SeasonNavigator.svelte';
   import ContextToolbar from '$lib/ui/layout/ContextToolbar.svelte';
+  import KeptPage, { whileShown } from '$lib/ui/layout/KeptPage.svelte';
   import SectionHeader from '$lib/ui/layout/SectionHeader.svelte';
   import ShowDetailsPage from '$lib/pages/details/ShowDetailsPage.svelte';
   import CatalogStatusBadge from '$lib/catalog/components/CatalogStatusBadge.svelte';
@@ -30,6 +31,7 @@
   import { localTimezone } from '$lib/shared/time';
   import { DetailNavigation } from '$lib/catalog/detail-navigation.svelte';
 
+  const FIRST_ROW = 5;
   type CatalogMode = 'season' | 'archive';
 
   let {
@@ -62,10 +64,12 @@
   let selectedIsCurrentSeason = $derived(
     seasonCatalog.season === initialSeason.season && seasonCatalog.year === initialSeason.year
   );
-  const now = $derived(airingNow());
-  let availableShows = $derived(byRating(seasonCatalog.seasonTitles));
+  const listEntries = $derived.by(whileShown(() => !selectedShow, () => libraryEntries));
+  const listTitles = $derived.by(whileShown(() => !selectedShow, () => seasonCatalog.seasonTitles));
+  const now = $derived.by(whileShown(() => !selectedShow, airingNow));
+  let availableShows = $derived(byRating(listTitles));
   let topShows = $derived(
-    topRanked(seasonCatalog.seasonTitles.filter(({ anime }) => !hasSeriesPrequel(anime)))
+    topRanked(listTitles.filter(({ anime }) => !hasSeriesPrequel(anime)))
   );
   let filteredShows = $derived.by(() => {
     const term = normalizeCatalogTitle(query);
@@ -188,7 +192,7 @@
 </script>
 
 {#snippet seasonCard(item: SeasonTitle, rank?: number)}
-  {@const entry = matchLibrarySeries(libraryEntries, item.anime.id, item.page).entry}
+  {@const entry = matchLibrarySeries(listEntries, item.anime.id, item.page).entry}
   <AnimePosterCard
     title={preferredTitle(item.anime)}
     slug={item.page}
@@ -199,22 +203,13 @@
     airing={airingBadge(item.anime.status, airingDateTimestamp(item.anime.endDate), now)}
     source={item.match && config.label(item.match.provider.provider)}
     {rank}
+    eager={rank !== undefined && rank <= FIRST_ROW}
     score={item.anime.averageScore}
     onOpen={() => openSeasonShow(item)}
   />
 {/snippet}
 
-{#if selectedShow}
-  <ShowDetailsPage
-    {...actions}
-    show={selectedShow}
-    fallbackImageUrl={archivePoster(selectedShow, selectedEntry?.imageUrl).fallbackImageUrl}
-    day={navigation.current?.day}
-    loadShow={loadSeasonShow}
-    onBack={navigation.back}
-    onOpenRelation={navigation.related}
-  />
-{:else}
+<KeptPage hidden={Boolean(selectedShow)}>
   <main class="section-page h-full min-h-0 w-full overflow-y-auto bg-(--bg) text-(--text)">
     <ContextToolbar class="grid h-auto min-h-16 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-2 px-3 py-2 sm:gap-x-4 sm:px-5 lg:px-10">
       <div class="col-start-1 row-start-1 flex items-center justify-self-start">
@@ -432,4 +427,16 @@
       {/if}
     </div>
   </main>
+</KeptPage>
+
+{#if selectedShow}
+  <ShowDetailsPage
+    {...actions}
+    show={selectedShow}
+    fallbackImageUrl={archivePoster(selectedShow, selectedEntry?.imageUrl).fallbackImageUrl}
+    day={navigation.current?.day}
+    loadShow={loadSeasonShow}
+    onBack={navigation.back}
+    onOpenRelation={navigation.related}
+  />
 {/if}

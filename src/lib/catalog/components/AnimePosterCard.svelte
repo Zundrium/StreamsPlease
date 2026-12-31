@@ -1,6 +1,8 @@
 <script lang="ts">
   import { Button } from '$lib/ui/button';
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
+  import { isTelevision } from '$lib/backend/invoke';
+  import { whenNear } from '$lib/catalog/components/near-view';
   import { Film, Star } from '@lucide/svelte';
   import { Badge } from '$lib/ui/badge';
   import type { AiringBadge } from '$lib/catalog/airing';
@@ -22,6 +24,7 @@
     hoverDetails,
     detail = false,
     reveal = true,
+    eager = detail,
     verdict,
     airing,
     source = '',
@@ -29,7 +32,8 @@
     rank,
     score,
     onOpen,
-    footer
+    footer,
+    footerSpace = ''
   }: {
     title: string;
     slug: string;
@@ -39,6 +43,7 @@
     hoverDetails?: Pick<AniListSeasonShow, 'description' | 'genres'>;
     detail?: boolean;
     reveal?: boolean;
+    eager?: boolean;
     verdict?: DiscoveryVerdict;
     airing?: AiringBadge;
     source?: string;
@@ -47,16 +52,23 @@
     score?: number;
     onOpen?: () => void;
     footer?: Snippet;
+    footerSpace?: string;
   } = $props();
 
   const podium = ['gold', 'silver', 'bronze'] as const;
   const preview = $derived(hoverDetails && posterPreview(hoverDetails));
+  let near = $state(untrack(() => eager) || !isTelevision());
   let mouseOver = $state(false);
   let back = $state<HTMLSpanElement>();
   const series = $derived({ title, slug, anilistId, imageUrl });
   const titleRow = $derived(rank ? 'row-start-2' : 'row-start-1');
   const posterRow = $derived(rank ? 'row-start-1 row-end-2' : 'row-start-2 row-end-3');
   const badgeStyle = 'max-w-full bg-black/80 px-2 py-1 text-[clamp(0.6875rem,5.2cqw,0.8125rem)] font-semibold leading-tight text-white shadow-md backdrop-blur-md @min-[12rem]:px-2.5';
+
+  function awaitView(article: Element) {
+    if (untrack(() => near)) return;
+    return whenNear(article.parentElement!, () => (near = true));
+  }
 </script>
 
 {#snippet rating(value: number)}
@@ -67,10 +79,12 @@
 
 <SeriesMenu
   {series}
-  class="poster-card @container grid grid-cols-1 {rank ? 'grid-rows-[auto_1fr_auto]' : 'grid-rows-[1fr_auto_auto]'}"
+  ready={near}
+  class="poster-card @container grid grid-cols-1 {rank ? 'grid-rows-[auto_1fr_auto]' : 'grid-rows-[1fr_auto_auto]'} {near ? '' : 'card-waiting'}"
   actionPosition="right-2 bottom-2 @min-[12rem]:right-3 @min-[12rem]:bottom-3 {posterRow}"
 >
   <article
+    {@attach awaitView}
     class="relative row-span-3 grid min-w-0 grid-cols-1 grid-rows-subgrid text-center"
     class:can-flip={!!preview}
     class:flipped={!!preview && mouseOver}
@@ -120,7 +134,7 @@
 
     <div class="poster-front relative col-start-1 grid w-full grid-cols-1 self-start {posterRow}">
       <div class="poster-frame poster-art media-placeholder col-start-1 row-start-1 w-full self-start" class:arch={!!rank}>
-        {#if imageUrl}
+        {#if near && imageUrl}
           <RevealImage
             src={imageUrl}
             fallbackSrc={fallbackImageUrl}
@@ -131,25 +145,29 @@
             class="peer"
           />
         {/if}
-        <span class="absolute inset-0 grid place-items-center peer-data-[image-state=ready]:hidden">
-          <Film class="size-8 text-(--text)/22" />
-        </span>
-      </div>
-      <div class="pointer-events-none absolute bottom-2 left-2 right-12 flex flex-col items-start gap-1 @min-[12rem]:bottom-3 @min-[12rem]:left-3 @min-[12rem]:right-14 @min-[12rem]:gap-1.5">
-        <TasteIndicator {verdict} class="@max-[12rem]:size-7" />
-        {#if airing}
-          <Badge class="{badgeStyle} justify-center text-balance">
-            <span class="size-1.5 shrink-0 rounded-full {airing === 'Airing' ? 'bg-emerald-400' : 'bg-amber-300'}" aria-hidden="true"></span>
-            {airing}
-          </Badge>
+        {#if near}
+          <span class="absolute inset-0 grid place-items-center peer-data-[image-state=ready]:hidden">
+            <Film class="size-8 text-(--text)/22" />
+          </span>
         {/if}
-        {#if source}
-          <Badge class={badgeStyle}>{source}</Badge>
-        {/if}
-        <WatchingBadge {series} class="{badgeStyle} pointer-events-auto rounded-2xl hover:bg-black" />
       </div>
-      {#if rank}
-        <PosterRankBadge {rank} finish={podium[rank - 1] ?? 'platinum'} />
+      {#if near}
+        <div class="pointer-events-none absolute bottom-2 left-2 right-12 flex flex-col items-start gap-1 @min-[12rem]:bottom-3 @min-[12rem]:left-3 @min-[12rem]:right-14 @min-[12rem]:gap-1.5">
+          <TasteIndicator {verdict} class="@max-[12rem]:size-7" />
+          {#if airing}
+            <Badge class="{badgeStyle} justify-center text-balance">
+              <span class="size-1.5 shrink-0 rounded-full {airing === 'Airing' ? 'bg-emerald-400' : 'bg-amber-300'}" aria-hidden="true"></span>
+              {airing}
+            </Badge>
+          {/if}
+          {#if source}
+            <Badge class={badgeStyle}>{source}</Badge>
+          {/if}
+          <WatchingBadge {series} class="{badgeStyle} pointer-events-auto rounded-2xl hover:bg-black" />
+        </div>
+        {#if rank}
+          <PosterRankBadge {rank} finish={podium[rank - 1] ?? 'platinum'} />
+        {/if}
       {/if}
     </div>
 
@@ -165,8 +183,10 @@
             {/if}
           </div>
         {/if}
-        {#if footer}
+        {#if footer && near}
           {@render footer()}
+        {:else if footer}
+          <div class={footerSpace}></div>
         {/if}
       </footer>
     {/if}
@@ -174,6 +194,17 @@
 </SeriesMenu>
 
 <style>
+  :global(.card-waiting) {
+    content-visibility: auto;
+    contain-intrinsic-height: auto 24rem;
+  }
+
+  @media (width >= 80rem) {
+    :global(.card-waiting) {
+      contain-intrinsic-height: auto 16rem;
+    }
+  }
+
   article {
     --rank-size: clamp(2.75rem, 28cqw, 6rem);
   }

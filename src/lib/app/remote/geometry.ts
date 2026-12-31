@@ -30,10 +30,13 @@ function cost(from: Box, to: Box, direction: Direction): number {
   return main + shift * SHIFT_WEIGHT + sideGap(from, to, direction);
 }
 
-export function nearestAhead(from: Box, boxes: Box[], direction: Direction): number {
+export function rankAhead(from: Box, boxes: Box[], direction: Direction): number[] {
   const costs = boxes.map(box => cost(from, box, direction));
-  const best = Math.min(...costs);
-  return Number.isFinite(best) ? costs.indexOf(best) : -1;
+  return [...costs.keys()].filter(index => Number.isFinite(costs[index])).sort((a, b) => costs[a] - costs[b]);
+}
+
+export function nearestAhead(from: Box, boxes: Box[], direction: Direction): number {
+  return rankAhead(from, boxes, direction)[0] ?? -1;
 }
 
 export function nearest(from: Box, boxes: Box[]): number {

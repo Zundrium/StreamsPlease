@@ -11,6 +11,7 @@ class Probe {
   private target = '.card-open-button';
   private gone = true;
   private painting = false;
+  private armed = 0;
   private inputAt = 0;
   private responseAt = 0;
   private changedAt = 0;
@@ -35,6 +36,7 @@ class Probe {
   }
 
   arm(target = '') {
+    this.armed++;
     this.target = target;
     this.gone = !target || !document.querySelector(target);
     this.inputAt = this.responseAt = this.targetAt = this.changedAt = this.paintedAt = 0;
@@ -66,8 +68,9 @@ class Probe {
     this.painting = true;
     requestAnimationFrame(() => {
       this.painting = false;
+      const { armed } = this;
       const ready = this.gone && this.target && document.querySelector(this.target);
-      this.afterFrame(() => this.painted(Boolean(ready)));
+      this.afterFrame(() => this.painted(Boolean(ready) && armed === this.armed));
     });
   }
 
@@ -100,6 +103,7 @@ class Probe {
 
   async settled(): Promise<Settled> {
     await this.until(() => this.responseAt > 0 || !this.before, 'answer the key press');
+    if (this.target) await this.appeared();
     await this.idle();
     return {
       response: this.responseAt - this.inputAt,

@@ -33,7 +33,7 @@ export type LibraryPersistence = {
 export type LibraryImportDeps = Omit<LibraryHydrationDeps, 'existing'>;
 
 export class LibraryStore {
-  entries = $state<LibraryEntry[]>([]);
+  entries = $state.raw<LibraryEntry[]>([]);
   valid = true;
   stored = true;
   private readonly save: LibraryPersistence['save'];

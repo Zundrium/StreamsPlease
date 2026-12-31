@@ -4,6 +4,11 @@ const LAYERS = ['dialog[open]', '[data-remote-layer]', '[role="dialog"][aria-mod
 
 type Place = { scroller: Element; sticky: boolean };
 
+export const boxOf = (element: Element): DOMRect =>
+  (element.closest('[data-remote-seek], .card-waiting') ?? element).getBoundingClientRect();
+
+const waitingCard = (element: Element) => element.closest('.card-waiting') ?? element;
+
 export function topLayer(): Element {
   for (const selector of LAYERS) {
     const layer = [...document.querySelectorAll(selector)].at(-1);
@@ -12,13 +17,18 @@ export function topLayer(): Element {
   return document.body;
 }
 
-function reachable(element: HTMLElement): boolean {
-  return !element.matches(UNAVAILABLE) && !element.closest('[inert]') &&
-    element.checkVisibility({ visibilityProperty: true }) && element.getBoundingClientRect().width > 0;
+export function reachable(element: HTMLElement): boolean {
+  if (element.matches(UNAVAILABLE) || element.closest('[inert]')) return false;
+  const shown = waitingCard(element);
+  return shown.checkVisibility({ visibilityProperty: true }) && shown.getBoundingClientRect().width > 0;
+}
+
+export function controlsIn(layer: Element): HTMLElement[] {
+  return [...layer.querySelectorAll<HTMLElement>(TARGETS)].filter(control => !control.closest('[data-kept-page="hidden"]'));
 }
 
 export function targetsIn(layer: Element): HTMLElement[] {
-  return [...layer.querySelectorAll<HTMLElement>(TARGETS)].filter(reachable);
+  return controlsIn(layer).filter(reachable);
 }
 
 export function scrolls(element: Element): boolean {
@@ -26,8 +36,20 @@ export function scrolls(element: Element): boolean {
   return [overflowX, overflowY].some(value => value === 'auto' || value === 'scroll');
 }
 
+export class Boxes {
+  private readonly known = new Map<Element, DOMRect>();
+
+  readonly of = (element: Element): DOMRect => {
+    const known = this.known.get(element);
+    if (known) return known;
+    const box = boxOf(element);
+    this.known.set(element, box);
+    return box;
+  };
+}
+
 export class Places {
-  private readonly layer: Element;
+  readonly layer: Element;
   private readonly known = new Map<Element, Place>();
 
   constructor(layer: Element) {
@@ -35,7 +57,7 @@ export class Places {
   }
 
   of(element: Element): Place {
-    return this.find(element.parentElement);
+    return this.find(waitingCard(element).parentElement);
   }
 
   private find(element: Element | null): Place {

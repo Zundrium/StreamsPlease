@@ -200,6 +200,21 @@ body {
 [data-television] [data-remote-editing]:focus,
 [data-television] [data-slot='input-group']:has([data-remote-editing]) { outline-color: var(--chart-3); }
 
+[data-television] .app-shell:not(.over-video) *,
+[data-television] .app-shell:not(.over-video) *::before,
+[data-television] .app-shell:not(.over-video) *::after {
+  transition: none !important;
+  backdrop-filter: none !important;
+}
+
+[data-television] .app-shell:not(.over-video) .reveal-image { animation: none; }
+
+[data-television] .app-shell:not(.over-video) :is(.reveal-image, .drop-shadow-sm, .progress-label) { filter: none; }
+
+[data-television] .app-shell:not(.over-video) .progress-fill::after { animation: none; }
+
+[data-television] [data-slot='context-toolbar'] { background: color-mix(in srgb, var(--bg) 92%, transparent); }
+
 /* lily design system — written into your stylesheet by the lily CLI; yours to edit. */
 
 @custom-variant dark (&:is(.dark *));
