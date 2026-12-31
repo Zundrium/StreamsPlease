@@ -94,6 +94,7 @@ sh scripts/locate.sh tests/room 'host.*pause'
 | --- | --- |
 | [UI](../.agents/skills/streamsplease-ui/SKILL.md) | Build a screen or extend an existing Lily control |
 | [Backend](../.agents/skills/streamsplease-backend/SKILL.md) | Change a Rust command, typed contract and browser fixture |
+| [Add provider](../.agents/skills/add-provider/SKILL.md) | Write and test a provider in a `providers.json` file |
 | [Playback](../.agents/skills/streamsplease-playback/SKILL.md) | Verify mpv formats, cancellation and ownership |
 | [Verification](../.agents/skills/streamsplease-verify/SKILL.md) | Choose a focused test and the right native checks |
 | [Dependencies](../.agents/skills/streamsplease-dependencies/SKILL.md) | Review compatible Tauri, npm and Cargo updates |
