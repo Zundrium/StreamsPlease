@@ -5,14 +5,15 @@ import {
   normalizeMyAnimeListClientId
 } from '$lib/settings/preferences';
 import { createCatalogCache, type CatalogCacheScope, type CatalogStorage } from '$lib/catalog/cache';
-import { normalizeProviderIndex, normalizeSearchResponse } from '$lib/catalog/normalize';
+import { normalizeProviderIndex, normalizeSearchResponse, titlePage } from '$lib/catalog/normalize';
 import type {
   AnimeSeason,
   AniListSeasonResponse,
   CatalogMedia,
   ArchiveIndex,
   ScheduleResponse,
-  ShowDetails
+  ShowDetails,
+  TitleCategory
 } from '$lib/catalog/types';
 import type { SearchRelease } from '$lib/torrent/types';
 
@@ -24,7 +25,15 @@ import { normalizeSearchReleases, validTorrentId } from '$lib/torrent/releases/v
 import { errorMessage } from '$lib/shared/errors';
 
 const FIVE_MINUTES = 5 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
 const MAX_STALE_INDEX_AGE = 30 * 24 * 60 * 60 * 1000;
+
+export const POPULAR_PAGE = 50;
+
+export interface PopularFilter {
+  series: boolean;
+  genre?: string;
+}
 
 export interface CatalogClientOptions extends RequestLimits {
   cacheScope?: CatalogCacheScope;
@@ -54,6 +63,12 @@ function fallback(value: ArchiveIndex | undefined, reason: unknown): ArchiveInde
   if (!value) throw reason;
   const message = errorMessage(reason);
   return { ...value, cacheWarning: `Catalog refresh failed: ${message}. Showing saved catalog data.` };
+}
+
+function normalizeTitles(value: unknown): CatalogMedia[] {
+  const titles = Array.isArray(value) ? value.flatMap((item) => normalizeSearchResponse([item]) ?? []) : [];
+  if (!titles.length || titles.some(({ page }) => !page)) throw new Error('The catalog returned invalid titles.');
+  return titles;
 }
 
 function packEpisodes(episodes: unknown): number[] {
@@ -127,8 +142,32 @@ class Client {
     });
   };
 
-  readonly loadSearch = (query: string): Promise<CatalogSearchResponse> =>
-    this.lookup({ kind: 'search', query }, searchResponse);
+  readonly loadPopular = (filter: PopularFilter, skip = 0): Promise<CatalogMedia[]> => {
+    const request = { ...filter, skip };
+    return this.pool.request(`popular:${filter.series}:${filter.genre ?? ''}:${skip}`, HOUR, async () => {
+      const page = await this.call('catalog_popular', { request });
+      return Array.isArray(page) && !page.length ? [] : normalizeTitles(page);
+    });
+  };
+
+  readonly loadSeasons = (page: string): Promise<CatalogMedia[]> => this.titles(page, true);
+
+  readonly loadTitle = async (page: string): Promise<CatalogMedia> => {
+    const titles = await this.titles(page, titlePage(page)?.season !== undefined);
+    const title = titles.find((item) => item.page === page);
+    if (!title) throw new Error('This title is no longer in the catalog.');
+    return title;
+  };
+
+  private titles(page: string, series: boolean): Promise<CatalogMedia[]> {
+    const id = titlePage(page)?.id;
+    if (!id) return Promise.reject(new Error('Invalid title.'));
+    return this.pool.request(`titles:${id}:${series}`, FIVE_MINUTES, async () =>
+      normalizeTitles(await this.call('catalog_titles', { id, series })));
+  }
+
+  readonly loadSearch = (query: string, category?: TitleCategory): Promise<CatalogSearchResponse> =>
+    this.lookup({ kind: 'search', query, ...(category === 'general' ? { category } : {}) }, searchResponse);
 
   readonly loadSeason = (season: AnimeSeason, year: number): Promise<AniListSeasonResponse> =>
     this.lookup({ kind: 'season', season, year }, (response) => ({
@@ -181,12 +220,17 @@ class Client {
   };
 }
 
+function titleLoaders(client: Client) {
+  const { loadMedia, loadPopular, loadSeasons, loadTitle } = client;
+  return { loadMedia, loadPopular, loadSeasons, loadTitle };
+}
+
 function loaders(client: Client) {
   return {
+    ...titleLoaders(client),
     loadSeriesLinks: client.loadSeriesLinks,
     searchReleases: client.searchReleases,
     loadPack: client.loadPack,
-    loadMedia: client.loadMedia,
     loadSearch: client.loadSearch,
     loadSeason: client.loadSeason,
     loadRecommendations: client.loadRecommendations,

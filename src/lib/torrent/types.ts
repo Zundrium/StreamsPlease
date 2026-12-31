@@ -1,3 +1,5 @@
+import type { TitleCategory } from '$lib/catalog/types';
+
 export interface TorrentFile {
   name: string;
   components: string[];
@@ -81,6 +83,7 @@ export interface ConfiguredProvider {
   id: TorrentProviderId;
   label: string;
   description: string;
+  category: TitleCategory;
   enabled: boolean;
   capabilities: ProviderCapability[];
   pagePrefix?: string;

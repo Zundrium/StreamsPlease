@@ -4,7 +4,7 @@
   import { airingBadge, airingDateTimestamp } from '$lib/catalog/airing';
   import { CONFIRMED_MATCH_CONFIDENCE, type ProviderMatch } from '$lib/catalog/matching';
   import { preferredTitle, posterSources } from '$lib/catalog/presentation';
-  import { catalogPage } from '$lib/torrent/providers';
+  import { mediaAnilistId, mediaPage } from '$lib/torrent/providers';
   import { supports } from '$lib/torrent/page-owner';
   import type { AniListSearchResult } from '$lib/catalog/types';
   import type { LibraryEntry } from '$lib/library/types';
@@ -35,8 +35,8 @@
 <AnimePosterCard
   {title}
   verdict={entry?.discoveryVerdict}
-  slug={confirmed && match ? match.provider.page : catalogPage(anime.id)}
-  anilistId={anime.id}
+  slug={confirmed && match ? match.provider.page : mediaPage(anime)}
+  anilistId={mediaAnilistId(anime)}
   {...posterSources(anime.coverImage?.extraLarge, anime.coverImage?.large)}
   score={anime.averageScore}
   airing={airingBadge(anime.status, airingDateTimestamp(anime.endDate), airingNow())}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BookOpen, CalendarDays, CircleUserRound, DoorOpen, MonitorPlay, MonitorSmartphone, Search, ShieldCheck, Sparkles, Users } from '@lucide/svelte';
+  import { BookOpen, CalendarDays, CircleUserRound, Clapperboard, DoorOpen, MonitorPlay, MonitorSmartphone, Search, ShieldCheck, Sparkles, Users } from '@lucide/svelte';
   import { Button } from '$lib/ui/button';
   import { Tabs, TabsList, TabsTrigger } from '$lib/ui/tabs';
   import TransferSpeeds from '$lib/app/TransferSpeeds.svelte';
@@ -38,7 +38,8 @@
     { id: 'library', label: 'Library', icon: BookOpen },
     { id: 'search', label: 'Search', icon: Search },
     { id: 'discovery', label: 'Discovery', icon: Sparkles },
-    { id: 'schedule', label: 'AniList', icon: CalendarDays }
+    { id: 'schedule', label: 'AniList', icon: CalendarDays },
+    { id: 'titles', label: 'Cinemeta', icon: Clapperboard }
   ] as const;
 </script>
 
@@ -56,8 +57,8 @@
     <TabsList class="h-full gap-1 rounded-none bg-transparent p-0" aria-label="Main navigation">
       {#each views as view (view.id)}
         <TabsTrigger value={view.id} aria-label={view.label}
-          class="h-10 gap-2 rounded-full px-1.5 py-0 shadow-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-chart-1 data-[state=active]:bg-(--text)/10 data-[state=active]:shadow-none @min-[14rem]:px-2.5 @min-[35rem]:px-4">
-          <view.icon class="size-4" /><span class="hidden @min-[31rem]:inline">{view.label}</span>
+          class="h-10 gap-2 rounded-full px-1.5 py-0 shadow-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-chart-1 data-[state=active]:bg-(--text)/10 data-[state=active]:shadow-none @min-[14rem]:px-2.5 @min-[43rem]:px-4">
+          <view.icon class="size-4" /><span class="hidden @min-[38rem]:inline">{view.label}</span>
         </TabsTrigger>
       {/each}
     </TabsList>

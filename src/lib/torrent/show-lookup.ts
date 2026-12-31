@@ -1,4 +1,5 @@
 import { animeTitles, CONFIRMED_MATCH_CONFIDENCE, matchArchiveShow } from '$lib/catalog/matching';
+import { titlePage } from '$lib/catalog/normalize';
 import { mergeRecommendationDetails } from '$lib/discovery/recommendations';
 import { errorMessage } from '$lib/shared/errors';
 import { complete, mergeEpisodes, type Episodes, type EpisodeSources } from '$lib/torrent/episode-merge';
@@ -52,10 +53,11 @@ export class ShowLookup {
   private readonly order: readonly ConfiguredProvider[];
   private readonly owner?: ConfiguredProvider;
   private readonly pageId?: number;
+  private readonly title: boolean;
   private readonly id?: number;
   private readonly entry?: LibraryEntry;
   private readonly previous: string[];
-  private readonly searchQuery?: string;
+  private searchQuery?: string;
   private readonly warnings: string[] = [];
   private readonly sources: EpisodeSources = {};
   private readonly adapters = {
@@ -71,16 +73,34 @@ export class ShowLookup {
   constructor(catalog: ProviderCatalog, request: ShowRequest) {
     this.catalog = catalog;
     this.request = request;
-    this.order = [...catalog.enabled()];
-    this.owner = catalog.owner(request.slug);
     const { slug, anilistId, listing } = request;
+    const category = catalog.category(slug);
+    this.order = catalog.enabled().filter((provider) => provider.category === category);
+    this.owner = catalog.owner(slug);
+    this.title = titlePage(slug) !== undefined;
     this.pageId = catalogPageId(slug);
-    this.id = showId(this.pageId, anilistId);
+    this.id = this.title ? undefined : showId(this.pageId, anilistId);
     this.entry = catalog.library().find((item) => this.id ? item.anilistId === this.id : item.slug === slug);
     this.previous = previousLabels(this.entry);
-    const search = this.id ? catalog.recent.get(this.id) : undefined;
+    this.useRecent(listing);
+  }
+
+  private useRecent(listing?: Listing): void {
+    const page = this.id ? `anilist-${this.id}` : this.request.slug;
+    const search = this.catalog.recent.get(page);
     this.searchQuery = search?.query;
-    this.useListing(listing && listing.media.id === this.id ? listing : search);
+    const listed = listing && (this.title ? listing.media.page === page : listing.media.id === this.id);
+    this.useListing(listed ? listing : search);
+  }
+
+  private loadMedia(): Promise<CatalogMedia> {
+    const { client } = this.catalog;
+    return this.id ? client.loadMedia(this.id) : client.loadTitle(this.request.slug);
+  }
+
+  private merge(details: ShowDetails, media: CatalogMedia): ShowDetails {
+    const merged = mergeRecommendationDetails(details, media, this.source);
+    return this.title ? { ...merged, slug: this.request.slug, metadata_id: undefined } : merged;
   }
 
   private useListing(listing?: Listing): void {
@@ -90,16 +110,16 @@ export class ShowLookup {
 
   private async catalogDetails(): Promise<ShowDetails> {
     if (this.details) return this.details;
-    if (this.id && (this.request.includeMetadata || (!this.entry && !this.media))) {
+    if ((this.id || this.title) && (this.request.includeMetadata || (!this.entry && !this.media))) {
       try {
-        this.mediaRequest ??= this.catalog.client.loadMedia(this.id);
-        this.useListing({ media: await this.mediaRequest, source: 'AniList' });
+        this.mediaRequest ??= this.loadMedia();
+        this.useListing({ media: await this.mediaRequest, source: this.title ? 'Cinemeta' : 'AniList' });
       } catch (reason) {
         if (!this.media && !this.entry) throw reason;
       }
     }
     const fallback = savedDetails(this.request.slug, this.entry);
-    this.details = this.media ? mergeRecommendationDetails(fallback, this.media, this.source) : fallback;
+    this.details = this.media ? this.merge(fallback, this.media) : fallback;
     return this.details;
   }
 
@@ -115,22 +135,25 @@ export class ShowLookup {
     if (this.owner?.id === provider.id) return this.request.slug;
     const identity = await this.identity();
     const { shows } = await this.catalog.client.loadIndex(provider.id);
-    const match = matchArchiveShow(identity, shows.map((show) => ({ ...show, provider: provider.id })));
+    const listed = shows.map((show) => ({ ...show, provider: provider.id }));
+    const match = matchArchiveShow(identity, listed, this.title ? {} : undefined);
     if (match && match.confidence >= CONFIRMED_MATCH_CONFIDENCE) return match.provider.page;
   }
 
   private useArchive(archive: ShowDetails, provider: ConfiguredProvider): void {
     if (this.details?.provider && this.owner?.id !== provider.id) return;
-    const details = { ...archive, provider: provider.id };
+    const slug = this.title ? this.request.slug : archive.slug;
+    const details = { ...archive, slug, provider: provider.id };
     this.details = this.request.includeMetadata && !archive.metadata_id && this.media
-      ? mergeRecommendationDetails(details, this.media, this.source)
+      ? this.merge(details, this.media)
       : details;
   }
 
   private async archiveReleases(provider: ConfiguredProvider) {
     const page = await this.archivePage(provider);
     if (page === undefined || !this.catalog.allows(provider.id, 'archive')) return [];
-    const { timezone, includeMetadata } = this.request;
+    const { timezone } = this.request;
+    const includeMetadata = this.request.includeMetadata && provider.category === 'anime';
     const archive = await this.catalog.client.loadShow(page, timezone, this.id, includeMetadata);
     const known = this.id ?? (this.details?.provider && this.details.metadata_id);
     if (known && archive.metadata_id && archive.metadata_id !== known) {

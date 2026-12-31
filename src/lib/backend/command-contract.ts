@@ -84,6 +84,8 @@ export type BackendCommands = {
   export_mal_ratings: Command<{ ratings: MalRating[] }, boolean>;
   catalog_providers: Command<NoArgs, unknown>;
   catalog_media: Command<{ anilistId: number }, CatalogMedia>;
+  catalog_popular: Command<{ request: { series: boolean; genre?: string; skip: number } }, unknown>;
+  catalog_titles: Command<{ id: string; series: boolean }, unknown>;
   catalog_series_links: Command<{ ids: number[] }, SeriesLinks[]>;
   episode_segments: Command<{ anilistId: number; episode: number; duration: number }, EpisodeSegment[]>;
   provider_config: Command<NoArgs, ProviderConfig | null>;

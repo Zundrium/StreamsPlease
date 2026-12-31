@@ -1,6 +1,7 @@
 # Torrent discovery and playback
 
 - `providers.ts` creates the callbacks used by the catalog, library, and player. Keep them usable when passed individually. `show-lookup.ts` owns the details, provider order, and warnings for one lookup. Recheck enabled providers before each request.
+- A lookup only asks providers with the category of its page. `ProviderCatalog.category` decides it.
 - `episode-merge.ts` validates magnets, applies provider priority, and preserves existing episode labels. `archives.ts` merges indexes and schedules and `archive.ts` expands archive batches. `release-search.ts` coordinates search and fallback queries.
 - `provider-config.svelte.ts` holds the native configuration and `page-owner.ts` maps a page to its archive.
 - Follow a search result through `releases/validation.ts` for validation, `titles.ts` for parsing, `candidates.ts` for matching and ranking, `packs.ts` for bounded file checks, and `episodes.ts` for downloads and alternatives.

@@ -3,11 +3,11 @@ import type { PreviewHandlers } from '$lib/backend/preview/types';
 import type { ConfiguredProvider, ProviderConfig, ProviderOffer } from '$lib/torrent/types';
 
 export const PREVIEW_ARCHIVE: ConfiguredProvider = {
-  id: 'example-archive', label: 'Example Archive', description: 'Fictional series archive with a weekly schedule',
+  id: 'example-archive', label: 'Example Archive', description: 'Fictional series archive with a weekly schedule', category: 'anime',
   enabled: true, capabilities: ['archive', 'schedule'], pagePrefix: ''
 };
 export const PREVIEW_INDEX: ConfiguredProvider = {
-  id: 'example-index', label: 'Example Index', description: 'Fictional release index with season packs',
+  id: 'example-index', label: 'Example Index', description: 'Fictional release index with season packs', category: 'anime',
   enabled: true, capabilities: ['search', 'torrentFile', 'releasePage']
 };
 

@@ -5,11 +5,14 @@ use super::{
     nonempty, valid_catalog_id, valid_catalog_year, valid_description, valid_https_url, valid_text,
     CatalogSeason,
 };
+use crate::providers::is_slug;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CatalogMedia {
     pub(crate) id: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) page: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) id_mal: Option<i64>,
     pub(crate) title: CatalogTitle,
@@ -64,6 +67,7 @@ impl CatalogMedia {
     pub(crate) fn validate(&self, provider: &str) -> Result<(), String> {
         if !valid_catalog_id(self.id)
             || !self.id_mal.is_none_or(valid_catalog_id)
+            || !self.page.as_deref().is_none_or(|page| is_slug(page, 160))
             || !self.valid_metadata()
             || !self.valid_numbers()
             || !self.valid_images_and_links()

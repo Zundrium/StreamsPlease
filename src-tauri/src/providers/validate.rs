@@ -219,7 +219,8 @@ fn check_search(provider: &ProviderConfig, search: &Operation, path: &str) -> Ch
 }
 
 fn check_prefix(prefix: &str, path: &str) -> Check {
-    let reserved = prefix.starts_with("anilist-") || prefix.starts_with("torrent-");
+    let reserved = ["anilist-", "imdb-", "torrent-"];
+    let reserved = reserved.iter().any(|start| prefix.starts_with(start));
     let valid = prefix.is_empty() || is_slug(prefix, 40) && !reserved;
     ensure(
         valid,

@@ -7,6 +7,7 @@ import {
 } from '$lib/backend/preview/catalog-fixtures';
 import { previewJoJo } from '$lib/backend/preview/series';
 import { previewIndexSeries } from '$lib/backend/preview/releases';
+import { previewTitles } from '$lib/backend/preview/titles';
 import { previewSynopsis } from '$lib/backend/preview/synopses';
 import type { PreviewHandlers } from '$lib/backend/preview/types';
 import type {
@@ -17,7 +18,8 @@ const catalogProviders: CatalogProvider[] = [
   { id: 'anilist', label: 'AniList', capabilities: ['search', 'season', 'recommendations'] },
   { id: 'myanimelist', label: 'MyAnimeList', capabilities: ['search', 'season', 'recommendations'] },
   { id: 'jikan', label: 'MyAnimeList (Jikan)', capabilities: ['search', 'season', 'recommendations'] },
-  { id: 'kitsu', label: 'Kitsu', capabilities: ['search', 'season'] }
+  { id: 'kitsu', label: 'Kitsu', capabilities: ['search', 'season'] },
+  { id: 'cinemeta', label: 'Cinemeta', category: 'general', capabilities: ['search'] }
 ];
 
 function seasonIndex(season: AnimeSeason, year: number): number {
@@ -106,12 +108,15 @@ function validateRequest(provider: string, request: CatalogRequest, myAnimeListC
   }
 }
 
-function previewCatalog(provider: string, request: CatalogRequest, myAnimeListClientId?: string): unknown {
+async function previewCatalog(provider: string, request: CatalogRequest, myAnimeListClientId?: string): Promise<unknown> {
   validateRequest(provider, request, myAnimeListClientId);
   const warnings = provider === 'jikan' || provider === 'kitsu'
     ? ['Preview alternative-provider fixture; identities remain unchanged.']
     : [];
-  if (request.kind === 'search') return { provider, items: previewSearch(request.query), warnings };
+  if (request.kind === 'search') {
+    const items = provider === 'cinemeta' ? await previewTitles(request.query) : previewSearch(request.query);
+    return { provider, items, warnings };
+  }
   if (request.kind === 'recommendations') {
     return { provider, items: previewRecommendations(request.ids), warnings };
   }

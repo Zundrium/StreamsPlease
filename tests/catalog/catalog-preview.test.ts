@@ -13,7 +13,8 @@ test('preview adapters expose the native catalog capabilities', async () => {
     { id: 'anilist', label: 'AniList', capabilities: ['search', 'season', 'recommendations'] },
     { id: 'myanimelist', label: 'MyAnimeList', capabilities: ['search', 'season', 'recommendations'] },
     { id: 'jikan', label: 'MyAnimeList (Jikan)', capabilities: ['search', 'season', 'recommendations'] },
-    { id: 'kitsu', label: 'Kitsu', capabilities: ['search', 'season'] }
+    { id: 'kitsu', label: 'Kitsu', capabilities: ['search', 'season'] },
+    { id: 'cinemeta', label: 'Cinemeta', category: 'general', capabilities: ['search'] }
   ];
   assert.deepEqual(await callPreviewBackend('catalog_providers'), previewProviders);
 });

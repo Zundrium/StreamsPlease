@@ -2,7 +2,7 @@
 
 ```text
 SvelteKit UI + Lily components (Tauri WebView)
-  ├─ catalog coordinator ──> native provider registry ──> AniList / MyAnimeList / Jikan / Kitsu
+  ├─ catalog coordinator ──> native provider registry ──> AniList / MyAnimeList / Jikan / Kitsu / Cinemeta
   │                              └─ persistent cross-provider identity resolver
   ├─ torrent providers ──> native provider engine ──> hosts in the user's configuration
   ├─ Tauri commands ──> librqbit session ──> trackers / DHT / peers
@@ -235,6 +235,14 @@ app cache's `catalog` directory, refreshed after seven days when needed, and usa
 Fribb is unavailable. Conflicting mappings in either direction are excluded. Unknown mappings
 are omitted with a coverage warning, never inferred from title similarity or equal numeric IDs.
 A first-ever fallback needs Fribb or previously learned mappings; no ID database is bundled.
+
+Each catalog and torrent provider has a category, `anime` or `general`. The coordinator only asks
+catalogs of the requested category, and `ProviderCatalog` only asks torrent providers of the title's
+category. Cinemeta is the general catalog and needs no key. It lists movies and series by IMDb ID.
+`catalog_popular` returns a page of 50 popular movies or series, optionally of one genre, and `catalog_titles` returns a movie or the seasons of a series.
+A title has no AniList ID. Its page key is its identity in the library, ratings, rooms and sync:
+`imdb-<id>` for a movie and `imdb-<id>-s<season>` for a season. Never store the number of an IMDb ID
+as an AniList ID, because the same number can belong to an anime.
 
 To add another provider, implement and register a native `CatalogAdapter`, declare
 its supported capabilities, normalize its data, extend the resolver's explicit source-ID import

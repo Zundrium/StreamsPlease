@@ -58,6 +58,15 @@ function catalogId(value: unknown): number | undefined {
   return validCatalogId(value) ? value : undefined;
 }
 
+export function titlePage(page: string): { id: string; season?: number } | undefined {
+  const match = /^imdb-(tt\d{7,10})(?:-s([1-9]\d{0,3}))?$/.exec(page);
+  return match ? { id: match[1], ...(match[2] ? { season: Number(match[2]) } : {}) } : undefined;
+}
+
+function titleKey(value: unknown): string | undefined {
+  return typeof value === 'string' && titlePage(value) ? value : undefined;
+}
+
 const nonnegativeInteger = integer();
 const positiveInteger = integer(1);
 const seasonYear = integer(1940, 2200);
@@ -143,6 +152,7 @@ function normalizeRelations(value: unknown): CatalogMedia['relations'] {
 }
 
 const mediaFields = {
+  page: titleKey,
   description: text(100_000),
   trailer: normalizeTrailer,
   bannerImage: text(2_000),
@@ -175,12 +185,12 @@ function normalizeSeasonShow(value: unknown): AniListSeasonShow | undefined {
 
 export function normalizeSearchResponse(value: unknown): CatalogMedia[] | undefined {
   if (!Array.isArray(value) || value.length > 50) return;
-  const results = new Map<number, CatalogMedia>();
+  const results = new Map<number | string, CatalogMedia>();
   for (const raw of value) {
     const node = normalizeRelationNode(raw);
     const fields = optionalFields(raw, mediaFields);
     if (!node || !fields) return;
-    results.set(node.id, { ...node, ...fields });
+    results.set(fields.page ?? node.id, { ...node, ...fields });
   }
   return [...results.values()];
 }

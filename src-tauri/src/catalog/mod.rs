@@ -12,6 +12,7 @@ use tauri::{Manager, State};
 
 pub mod anilist;
 pub mod aniskip;
+mod cinemeta;
 pub(crate) mod http;
 mod identity;
 mod jikan;
@@ -24,6 +25,7 @@ mod recommendations;
 pub mod series;
 pub(crate) mod show_metadata;
 
+use cinemeta::{CinemetaAdapter, PopularRequest};
 use identity::IdentityResolver;
 use media::{CatalogCoverImage, CatalogMedia, CatalogTitle};
 use myanimelist::MyAnimeListAdapter;
@@ -126,10 +128,19 @@ pub enum CatalogCapability {
     Recommendations,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum CatalogCategory {
+    #[default]
+    Anime,
+    General,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct CatalogProvider {
     id: &'static str,
     label: &'static str,
+    category: CatalogCategory,
     capabilities: &'static [CatalogCapability],
 }
 
@@ -142,6 +153,7 @@ impl CatalogProvider {
         Self {
             id,
             label,
+            category: CatalogCategory::Anime,
             capabilities,
         }
     }
@@ -241,6 +253,7 @@ pub struct CatalogState {
     anilist: Arc<anilist::AniListClient>,
     identity: Arc<IdentityResolver>,
     myanimelist: Mutex<Option<MyAnimeListSession>>,
+    cinemeta: Arc<CinemetaAdapter>,
     adapters: Vec<Arc<dyn CatalogAdapter>>,
     providers: Vec<CatalogProvider>,
 }
@@ -261,15 +274,16 @@ fn catalog_adapters(
     http: &reqwest::Client,
     anilist: &Arc<anilist::AniListClient>,
     identity: &Arc<IdentityResolver>,
-) -> Vec<Arc<dyn CatalogAdapter>> {
-    vec![
-        Arc::new(anilist::AniListAdapter::new(
-            anilist.clone(),
-            identity.clone(),
-        )),
+) -> (Arc<CinemetaAdapter>, Vec<Arc<dyn CatalogAdapter>>) {
+    let anilist = anilist::AniListAdapter::new(anilist.clone(), identity.clone());
+    let cinemeta = Arc::new(CinemetaAdapter::new(http.clone()));
+    let adapters: Vec<Arc<dyn CatalogAdapter>> = vec![
+        Arc::new(anilist),
         Arc::new(jikan::JikanAdapter::new(http.clone(), identity.clone())),
         Arc::new(kitsu::KitsuAdapter::new(http.clone(), identity.clone())),
-    ]
+        cinemeta.clone(),
+    ];
+    (cinemeta, adapters)
 }
 
 fn descriptors(adapters: &[Arc<dyn CatalogAdapter>]) -> Result<Vec<CatalogProvider>, String> {
@@ -295,13 +309,14 @@ impl CatalogState {
     fn with_http(http: reqwest::Client) -> Result<Self, String> {
         let anilist = Arc::new(anilist::AniListClient::new(http.clone()));
         let identity = Arc::new(IdentityResolver::new(http.clone()));
-        let adapters = catalog_adapters(&http, &anilist, &identity);
+        let (cinemeta, adapters) = catalog_adapters(&http, &anilist, &identity);
         Ok(Self {
             aniskip: aniskip::client()?,
             http,
             anilist,
             identity,
-            myanimelist: Mutex::new(None),
+            cinemeta,
+            myanimelist: Mutex::default(),
             providers: descriptors(&adapters)?,
             adapters,
         })
@@ -406,6 +421,23 @@ pub async fn catalog_media(
         return Err("AniList returned a different series.".into());
     }
     serde_json::to_value(media).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn catalog_popular(
+    state: State<'_, CatalogState>,
+    request: PopularRequest,
+) -> Result<Vec<CatalogMedia>, String> {
+    state.cinemeta.popular(&request).await
+}
+
+#[tauri::command]
+pub async fn catalog_titles(
+    state: State<'_, CatalogState>,
+    id: String,
+    series: bool,
+) -> Result<Vec<CatalogMedia>, String> {
+    state.cinemeta.titles(&id, series).await
 }
 
 #[tauri::command]

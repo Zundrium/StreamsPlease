@@ -3,6 +3,8 @@ use std::collections::BTreeMap;
 use regex::Regex;
 use serde::Deserialize;
 
+use crate::catalog::CatalogCategory;
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Document {
@@ -21,6 +23,8 @@ pub(super) struct ProviderConfig {
     pub label: String,
     #[serde(default)]
     pub description: String,
+    #[serde(default)]
+    pub category: CatalogCategory,
     #[serde(default = "enabled")]
     pub enabled: bool,
     pub hosts: Vec<String>,

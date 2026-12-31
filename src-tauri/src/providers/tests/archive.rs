@@ -133,6 +133,13 @@ fn pages_resolve_to_the_longest_prefix_then_the_empty_one() {
 }
 
 #[test]
+fn title_pages_never_belong_to_an_archive() {
+    let active = two_archives();
+    assert!(active.resolve("imdb-tt0063350-s1").is_err());
+    assert!(active.resolve("imdb-top").is_ok());
+}
+
+#[test]
 fn listed_pages_carry_the_prefix_of_the_provider_that_owns_them() {
     let active = two_archives();
     let mut shows = json!([{ "page": "sky" }, { "page": "second--sky" }, { "page": "" }]);

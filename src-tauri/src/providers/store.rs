@@ -13,7 +13,7 @@ use super::{
     http::{config_url, fetch_config, Provider},
     validate::{check_text, is_slug, parse_document},
 };
-use crate::protected;
+use crate::{catalog::CatalogCategory, protected};
 
 const REFRESH_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 const NOT_CONFIGURED: &str = "Add a provider configuration in Settings first.";
@@ -77,6 +77,7 @@ pub(super) struct ProviderSummary {
     pub id: String,
     label: String,
     description: String,
+    pub category: CatalogCategory,
     enabled: bool,
     pub capabilities: Vec<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -118,12 +119,13 @@ fn capabilities(config: &ProviderConfig) -> Vec<&'static str> {
 }
 
 impl ProviderSummary {
-    fn new(provider: &Provider) -> Self {
+    pub(super) fn new(provider: &Provider) -> Self {
         let config = &provider.config;
         Self {
             id: config.id.clone(),
             label: config.label.clone(),
             description: config.description.clone(),
+            category: config.category,
             enabled: config.enabled,
             capabilities: capabilities(config),
             page_prefix: provider.prefix.clone(),
@@ -133,8 +135,10 @@ impl ProviderSummary {
 
 pub(super) fn is_reserved(page: &str) -> bool {
     let anilist = page.strip_prefix("anilist-");
+    let imdb = page.strip_prefix("imdb-tt");
     let torrent = page.strip_prefix("torrent-");
     anilist.is_some_and(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
+        || imdb.is_some_and(|id| id.starts_with(|first: char| first.is_ascii_digit()))
         || torrent.is_some_and(|hash| {
             hash.len() == 40 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
         })

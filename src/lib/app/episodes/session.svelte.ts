@@ -2,6 +2,7 @@ import { untrack } from 'svelte';
 import type { AppSession } from '$lib/app/session.svelte';
 import type { AppView } from '$lib/app/navigation';
 import { Generation } from '$lib/async/generation';
+import { titlePage } from '$lib/catalog/normalize';
 import { episodePlaybackKey, planNextEpisode } from '$lib/player/episodes/next-episode';
 import { nextEpisodeAvailable } from '$lib/player/episodes/segments';
 import type { EpisodePlaybackRequest as Episode } from '$lib/player/types';
@@ -190,6 +191,7 @@ export class EpisodeSession {
 
   private detailsView(): AppView {
     if (this.app.progress.entry) return 'library';
+    if (this.playing && titlePage(this.playing.slug)) return this.origin === 'titles' ? 'titles' : 'search';
     if (this.origin === 'schedule' && this.playing?.anilistId) return 'schedule';
     if (!this.app.preferences.archive || (this.playing && catalogPageId(this.playing.slug))) return 'search';
     return this.origin === 'search' ? 'search' : 'schedule';

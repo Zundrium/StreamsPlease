@@ -12,6 +12,7 @@ import { seedingHandlers } from '$lib/backend/preview/seeding';
 import { showHandlers } from '$lib/backend/preview/shows';
 import { PREVIEW_PEOPLE, PreviewSocial, previewInvite } from '$lib/backend/preview/social';
 import { SINTEL_MAGNET, torrentHandlers } from '$lib/backend/preview/torrent';
+import { titleHandlers } from '$lib/backend/preview/titles';
 import { vpnHandlers } from '$lib/backend/preview/vpn';
 import type { PreviewHandlers } from '$lib/backend/preview/types';
 import type {
@@ -42,6 +43,7 @@ const previewHandlers: PreviewHandlers = {
   ...ratingHandlers,
   ...seedingHandlers,
   ...showHandlers,
+  ...titleHandlers,
   ...torrentHandlers,
   ...vpnHandlers,
   nearby_confirm: previewConfirm,

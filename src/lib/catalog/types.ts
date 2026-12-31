@@ -15,6 +15,8 @@ export type DayName = (typeof DAY_ORDER)[number];
 export const SEASON_ORDER = ['WINTER', 'SPRING', 'SUMMER', 'FALL'] as const;
 export type AnimeSeason = (typeof SEASON_ORDER)[number];
 
+export type TitleCategory = 'anime' | 'general';
+
 export interface ScheduleShow {
   title: string;
   page: string;
@@ -76,6 +78,7 @@ export interface AniListMatchableMedia {
 }
 
 export interface CatalogMedia extends AniListMatchableMedia {
+  page?: string;
   idMal?: number;
   description?: string;
   trailer?: {

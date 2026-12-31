@@ -1,17 +1,18 @@
-import type { AnimeSeason, CatalogMedia, CatalogSeasonMedia } from '$lib/catalog/types';
+import type { AnimeSeason, CatalogMedia, CatalogSeasonMedia, TitleCategory } from '$lib/catalog/types';
 import { normalizeSearchResponse, normalizeSeasonResponse } from '$lib/catalog/normalize';
 import { isRecord } from '$lib/shared/guards';
 import { validCatalogId, validProviderId, validSeason } from '$lib/catalog/guards';
 
 export type CatalogCapability = 'search' | 'season' | 'recommendations';
 export type CatalogRequest =
-  | { kind: 'search'; query: string }
+  | { kind: 'search'; query: string; category?: TitleCategory }
   | { kind: 'season'; season: AnimeSeason; year: number }
   | { kind: 'recommendations'; ids: number[] };
 
 export interface CatalogProvider {
   id: string;
   label: string;
+  category?: TitleCategory;
   capabilities: CatalogCapability[];
 }
 
@@ -37,8 +38,15 @@ export interface CatalogSearchResponse {
   cacheWarning?: string;
 }
 
+export function requestCategory(request: CatalogRequest): TitleCategory {
+  return request.kind === 'search' && request.category === 'general' ? 'general' : 'anime';
+}
+
 export function catalogRequestKey(request: CatalogRequest): string {
-  if (request.kind === 'search') return `search:${request.query.trim().toLocaleLowerCase()}`;
+  if (request.kind === 'search') {
+    const scope = requestCategory(request) === 'general' ? 'search-general' : 'search';
+    return `${scope}:${request.query.trim().toLocaleLowerCase()}`;
+  }
   if (request.kind === 'season') return `season:${request.season}:${request.year}`;
   return `recommendations:${[...new Set(request.ids)].sort((left, right) => left - right).join(',')}`;
 }
@@ -70,6 +78,7 @@ function normalizeProvider(item: unknown): CatalogProvider | undefined {
   return {
     id: item.id,
     label: item.label,
+    ...(item.category === 'general' ? { category: item.category } : {}),
     capabilities: item.capabilities.filter((capability): capability is CatalogCapability =>
       capability === 'search' || capability === 'season' || capability === 'recommendations')
   };

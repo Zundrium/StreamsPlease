@@ -10,6 +10,7 @@
   import PlayerPage from '$lib/pages/player/PlayerPage.svelte';
   import TrailerOverlay from '$lib/pages/player/TrailerOverlay.svelte';
   import SeasonPage from '$lib/pages/schedule/SeasonPage.svelte';
+  import TitlesPage from '$lib/pages/titles/TitlesPage.svelte';
   import SearchPage from '$lib/pages/search/SearchPage.svelte';
   import AccountSettingsPage from '$lib/pages/settings/AccountSettingsPage.svelte';
   import RatingDialog from '$lib/ratings/components/RatingDialog.svelte';
@@ -103,6 +104,7 @@
           <SearchPage
             {...details}
             loadSearch={releases.loadSearch}
+            loadSeasons={catalog.loadSeasons}
             loadIndex={releases.loadIndex}
             releaseSources={releases.releaseSources}
             providers={preferences.enabled}
@@ -125,6 +127,10 @@
       {:else if app.view === 'schedule'}
         {#key app.providers.revision}
           <SeasonPage {...details} {...season} archiveEnabled={preferences.archive} />
+        {/key}
+      {:else if app.view === 'titles'}
+        {#key app.providers.revision}
+          <TitlesPage {...details} loadPopular={catalog.loadPopular} loadSeasons={catalog.loadSeasons} />
         {/key}
       {:else if app.view === 'account'}
         <AccountSettingsPage

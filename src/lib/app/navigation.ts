@@ -1,1 +1,1 @@
-export type AppView = 'player' | 'library' | 'search' | 'discovery' | 'schedule' | 'account';
+export type AppView = 'player' | 'library' | 'search' | 'discovery' | 'schedule' | 'titles' | 'account';

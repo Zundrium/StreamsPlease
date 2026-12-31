@@ -15,7 +15,8 @@ export class PlaybackPreferences {
   language = $state<SubtitleLanguage>('en');
   readonly providers = $derived.by(() => orderedProviders(this.saved, this.configured()));
   readonly enabled = $derived(this.providers.filter(({ enabled }) => enabled));
-  readonly archive = $derived(this.enabled.some((provider) => supports(provider, 'archive')));
+  readonly archive = $derived(this.enabled.some((provider) =>
+    provider.category === 'anime' && supports(provider, 'archive')));
 
   constructor(
     engine: EpisodeEngine, configured: () => readonly ConfiguredProvider[], onProvidersChanged: () => void

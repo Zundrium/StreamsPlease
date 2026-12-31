@@ -1,7 +1,7 @@
 import type { ConfiguredProvider, ProviderConfig } from '$lib/torrent/types';
 
 export function provider(id: string, fields: Partial<ConfiguredProvider> = {}): ConfiguredProvider {
-  return { id, label: `Example ${id}`, description: '', enabled: true, capabilities: ['search', 'torrentFile'], ...fields };
+  return { id, label: `Example ${id}`, description: '', category: 'anime', enabled: true, capabilities: ['search', 'torrentFile'], ...fields };
 }
 
 export const archiveProvider = provider('archive', { capabilities: ['archive', 'schedule'], pagePrefix: '' });

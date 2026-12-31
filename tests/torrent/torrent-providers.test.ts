@@ -40,6 +40,7 @@ function fixture(order: ConfiguredProvider[] = [archiveProvider, indexProvider],
   const sources: MockSources = {
     async loadSearch() { calls.push('search'); return { results: [media] }; },
     async loadMedia() { calls.push('media'); return media; },
+    async loadTitle() { throw new Error('unexpected title'); },
     async loadIndex() { calls.push('index'); return { shows: [schedule] }; },
     async loadSchedule() { calls.push('schedule'); return { schedule: {}, tz: 'UTC' }; },
     async loadShow(slug) { calls.push('archive/' + slug); return archive; },

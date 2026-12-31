@@ -16,7 +16,7 @@ async function startEpisode(page: Page) {
 }
 
 test('open every page and return from a dialog to the room', async ({ page }) => {
-  for (const name of ['Player', 'Library', 'Search', 'Discovery', 'AniList']) await view(page, name);
+  for (const name of ['Player', 'Library', 'Search', 'Discovery', 'AniList', 'Cinemeta']) await view(page, name);
   await button(page, 'Account settings').click();
   await page.getByRole('button', { name: /Friends/ }).first().click();
   await expect(page.getByRole('dialog')).toBeVisible();

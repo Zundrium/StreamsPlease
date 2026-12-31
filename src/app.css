@@ -99,7 +99,7 @@ body {
   .main-navigation [role='tablist'] {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     padding: 4px;
     gap: 2px;
   }

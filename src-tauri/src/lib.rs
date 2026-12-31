@@ -94,6 +94,8 @@ const COMMANDS: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_han
     catalog::catalog_providers,
     catalog::catalog_request,
     catalog::catalog_media,
+    catalog::catalog_popular,
+    catalog::catalog_titles,
     catalog::series::catalog_series_links,
     catalog::aniskip::episode_segments,
     torrent::provider_pack_episodes,

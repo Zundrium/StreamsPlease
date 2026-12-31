@@ -108,6 +108,7 @@ The document needs `format`, `version`, `name` and `providers`. `format` is alwa
 | `id` | Required and unique. 1 to 32 lowercase letters, digits or hyphens. The app remembers order and switches by this ID, so keep it stable |
 | `label` | Required name in the app, at most 64 bytes |
 | `description` | Optional text in the settings, at most 300 bytes |
+| `category` | Optional. `anime` or `general` for other series and movies. `anime` when left out. The app only asks a provider for titles of its own category |
 | `enabled` | Default position of the switch. `true` when left out |
 | `hosts` | Required. 1 to 16 exact lowercase host names, without `https://`, port or wildcard. Every request must use one of them |
 | `limits` | Optional pacing, cache and size [limits](#limits) |
@@ -121,7 +122,9 @@ A provider needs `search`, `archive` or both.
 
 **`torrentFile`** lets the app download the torrent file over `https`. Starting is faster, and the app can read which episodes a season pack contains. An ID has 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `_` and `-`. Without a usable torrent file, the app looks for peers by info hash through the trackers and DHT.
 
-**`archive`** holds the operations `index`, `show` and `releases`, and optionally `schedule`. `pagePrefix` keeps the pages of different archives apart in your library. It defaults to the provider ID followed by `--` and has at most 40 characters. One archive may use an empty prefix. Two archives cannot share a prefix, and a prefix cannot start with `anilist-` or `torrent-`. Changing it later breaks the link with shows already in your library.
+**`category`** needs an app version that knows the field. Older versions refuse a file that contains it and keep their last working copy. A source with both kinds of titles needs two providers, each with its own ID.
+
+**`archive`** holds the operations `index`, `show` and `releases`, and optionally `schedule`. `pagePrefix` keeps the pages of different archives apart in your library. It defaults to the provider ID followed by `--` and has at most 40 characters. One archive may use an empty prefix. Two archives cannot share a prefix, and a prefix cannot start with `anilist-`, `imdb-` or `torrent-`. Changing it later breaks the link with shows already in your library.
 
 ## Requests
 

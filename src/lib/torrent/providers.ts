@@ -1,4 +1,5 @@
 import type { CatalogClient } from '$lib/catalog/client';
+import { titlePage } from '$lib/catalog/normalize';
 import { animeTitles } from '$lib/catalog/matching';
 import { preferredTitle } from '$lib/catalog/presentation';
 import { archiveReleases } from '$lib/torrent/archive';
@@ -7,13 +8,13 @@ import { episodeKey, mergeEpisodes } from '$lib/torrent/episode-merge';
 import { pageOwner, supports } from '$lib/torrent/page-owner';
 import type { ReleaseSeries } from '$lib/torrent/release-search';
 import { catalogPageId, ShowLookup, type Listing } from '$lib/torrent/show-lookup';
-import type { CatalogMedia, ShowDetails } from '$lib/catalog/types';
+import type { CatalogMedia, ShowDetails, TitleCategory } from '$lib/catalog/types';
 import type { LibraryEntry } from '$lib/library/types';
 import type { ConfiguredProvider, ProviderCapability, ReleaseSource, SearchRelease, TorrentProviderId } from '$lib/torrent/types';
 
 export { catalogPageId, mergeEpisodes };
 
-type Sources = Pick<CatalogClient, 'loadSearch' | 'loadMedia' | 'loadIndex' | 'loadShow' | 'searchReleases' | 'loadSchedule'>
+type Sources = Pick<CatalogClient, 'loadSearch' | 'loadMedia' | 'loadTitle' | 'loadIndex' | 'loadShow' | 'searchReleases' | 'loadSchedule'>
   & Partial<Pick<CatalogClient, 'loadPack'>>;
 
 type Providers = () => readonly ConfiguredProvider[];
@@ -26,6 +27,14 @@ interface ProviderOptions {
 
 export function catalogPage(id: number): string {
   return `anilist-${id}`;
+}
+
+export function mediaPage(media: CatalogMedia): string {
+  return media.page ?? catalogPage(media.id);
+}
+
+export function mediaAnilistId(media: CatalogMedia): number | undefined {
+  return media.page ? undefined : media.id;
 }
 
 export function releaseSeries(media: CatalogMedia): ReleaseSeries {
@@ -41,7 +50,7 @@ export class ProviderCatalog {
   readonly library: () => readonly LibraryEntry[];
   private readonly configured: Providers;
   private readonly ready: () => Promise<void>;
-  readonly recent = new Map<number, Listing & { query: string }>();
+  readonly recent = new Map<string, Listing & { query: string }>();
 
   constructor(client: Sources, enabled: Providers, options: ProviderOptions) {
     this.client = client;
@@ -59,28 +68,33 @@ export class ProviderCatalog {
     return pageOwner(page, this.configured());
   }
 
-  private capable(capability: ProviderCapability): ConfiguredProvider[] {
-    return this.enabled().filter((provider) => supports(provider, capability));
+  category(page: string): TitleCategory {
+    return titlePage(page) ? 'general' : this.owner(page)?.category ?? 'anime';
+  }
+
+  private capable(capability: ProviderCapability, category: TitleCategory = 'anime'): ConfiguredProvider[] {
+    return this.enabled().filter((provider) => provider.category === category && supports(provider, capability));
   }
 
   readonly rememberMedia = (media: CatalogMedia, source?: string, query = preferredTitle(media)): void => {
-    this.recent.delete(media.id);
-    this.recent.set(media.id, { media, query, source });
+    const page = mediaPage(media);
+    this.recent.delete(page);
+    this.recent.set(page, { media, query, source });
     if (this.recent.size > 100) {
       const oldest = this.recent.keys().next().value;
       if (oldest !== undefined) this.recent.delete(oldest);
     }
   };
 
-  readonly loadSearch = async (query: string) => {
-    const response = await this.client.loadSearch(query);
+  readonly loadSearch = async (query: string, category?: TitleCategory) => {
+    const response = await this.client.loadSearch(query, category);
     for (const media of response.results) this.rememberMedia(media, response.provenance?.label, query);
     return response;
   };
 
-  readonly loadIndex = async () => {
+  readonly loadIndex = async (category?: TitleCategory) => {
     await this.ready();
-    return loadArchiveIndex(this.capable('archive'), this.client.loadIndex);
+    return loadArchiveIndex(this.capable('archive', category), this.client.loadIndex);
   };
 
   readonly loadSchedule = async (timezone: string) => {
@@ -88,7 +102,7 @@ export class ProviderCatalog {
     return loadArchiveSchedule(this.capable('schedule'), timezone, this.client.loadSchedule);
   };
 
-  readonly releaseSources = (): ReleaseSource[] => this.capable('search').map(({ id, label }) => ({
+  readonly releaseSources = (category?: TitleCategory): ReleaseSource[] => this.capable('search', category).map(({ id, label }) => ({
     id, label, load: (query: string) => this.searchReleases(id, query)
   }));
 

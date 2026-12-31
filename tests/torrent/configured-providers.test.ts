@@ -55,7 +55,8 @@ function client(calls: string[], failing: string[]) {
 
 function fixture(enabled: ConfiguredProvider[], { configured = enabled, failing = [] as string[] } = {}) {
   const calls: string[] = [];
-  return { calls, providers: createTorrentProviders(client(calls, failing), () => enabled, { configured: () => configured }) };
+  const loadTitle = async () => { throw new Error('unexpected title'); };
+  return { calls, providers: createTorrentProviders({ ...client(calls, failing), loadTitle }, () => enabled, { configured: () => configured }) };
 }
 
 function sources(details: ShowDetails) {

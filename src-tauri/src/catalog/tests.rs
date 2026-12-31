@@ -158,7 +158,10 @@ fn registry_is_provider_driven_and_stably_ordered() {
         .iter()
         .map(|provider| provider.id)
         .collect::<Vec<_>>();
-    assert_eq!(providers, ["anilist", "myanimelist", "jikan", "kitsu"]);
+    assert_eq!(
+        providers,
+        ["anilist", "myanimelist", "jikan", "kitsu", "cinemeta"]
+    );
 }
 
 #[test]

@@ -3,7 +3,7 @@ import type { CatalogCacheOptions } from '$lib/catalog/cache';
 import { createCatalogResultCache, type SavedCatalogResult } from '$lib/catalog/result-cache';
 import { normalizeMyAnimeListClientId } from '$lib/settings/preferences';
 import {
-  catalogRequestKey, normalizeCatalogProviders, normalizeCatalogResponse, validCatalogRequest,
+  catalogRequestKey, normalizeCatalogProviders, normalizeCatalogResponse, requestCategory, validCatalogRequest,
   type CatalogProvider, type CatalogProvenance, type CatalogRequest
 } from '$lib/catalog/providers';
 import { currentSeason, seasonOrdinal } from '$lib/catalog/presentation';
@@ -87,6 +87,10 @@ function result(attempt: Attempt, saved: SavedCatalogResult, mode: CatalogProven
   };
 }
 
+function nativeRequest(request: CatalogRequest): CatalogRequest {
+  return request.kind === 'search' ? { kind: 'search', query: request.query } : request;
+}
+
 class CatalogCoordinator {
   private readonly call: BackendCall;
   private readonly now: () => number;
@@ -116,8 +120,9 @@ class CatalogCoordinator {
   }
 
   private async available({ request, clientId, order }: Lookup): Promise<CatalogProvider[]> {
+    const category = requestCategory(request);
     const providers = (await this.providers()).filter((provider) =>
-      provider.capabilities.includes(request.kind) && (provider.id !== 'myanimelist' || Boolean(clientId)));
+      (provider.category ?? 'anime') === category && provider.capabilities.includes(request.kind) && (provider.id !== 'myanimelist' || Boolean(clientId)));
     if (!providers.length) throw new Error(`No catalog provider supports ${request.kind}.`);
     return orderProviders(providers, order);
   }
@@ -168,7 +173,7 @@ class CatalogCoordinator {
   private async fetch({ provider, request, clientId }: Attempt) {
     const raw = await this.call('catalog_request', {
       provider: provider.id,
-      request,
+      request: nativeRequest(request),
       ...(provider.id === 'myanimelist' ? { myAnimeListClientId: clientId } : {})
     });
     const data = normalizeCatalogResponse(raw, provider.id, request);

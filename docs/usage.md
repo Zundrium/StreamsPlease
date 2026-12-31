@@ -259,6 +259,8 @@ source, cache age, and coverage details are available on the badge. Search resul
 poster cards, including archive-only results with saved artwork or a placeholder. Possible archive matches are labeled for review and never saved as confirmed
 identities. Series found only on a release index support the same library, resume, watched and next-episode controls. Archive titles remain accessible when catalog providers cannot be reached.
 
+In **Search**, choose **Anime** or **Series & Movies**. The **Cinemeta** tab shows popular series and movies. Choose movies or series, pick a genre and load more titles at the bottom. **Filter this list** only looks at the loaded titles, so use **Search** to find any other title. A series opens its seasons, and each season is a separate entry in your library. Only torrent providers of the chosen category are searched. Open a saved season again to refresh its status and episodes.
+
 The **AniList** tab shows the full season catalog in your preferred catalog provider order.
 Use the previous and next controls to browse other seasons. The grid works without a provider
 configuration and when an archive is unreachable. You can add a series before the first episode is available. If the seasonal

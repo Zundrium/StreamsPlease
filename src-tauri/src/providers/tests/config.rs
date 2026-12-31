@@ -3,6 +3,7 @@ use serde_json::json;
 use super::{
     active, changed, fixture, many_providers, with_patterns, Active, FIXTURE, LARGE_PATTERN,
 };
+use crate::{catalog::CatalogCategory, providers::store::ProviderSummary};
 
 const SEARCH: &str = "/providers/1/search/attempts/0";
 const SEARCH_PATH: &str = "providers[1].search.attempts[0]";
@@ -21,6 +22,18 @@ fn reads_a_document_and_its_defaults() {
     assert_eq!(active.providers[1].prefix, None);
     let limits = active.providers[1].config.limits.clamped();
     assert_eq!((limits.interval_ms, limits.max_results), (750, 75));
+}
+
+#[test]
+fn a_category_is_optional_and_reaches_the_summary() {
+    let category = |document: &str| {
+        let active = Active::parse(document).unwrap();
+        ProviderSummary::new(&active.providers[1]).category
+    };
+    assert_eq!(category(FIXTURE), CatalogCategory::Anime);
+    let general = changed("/providers/1/category", json!("general"));
+    assert_eq!(category(&general), CatalogCategory::General);
+    rejects("/providers/1/category", json!("music"), "category: unknown");
 }
 
 #[test]
@@ -105,8 +118,10 @@ fn page_prefixes_are_unique_and_not_reserved() {
     second["id"] = "second".into();
     let expected = "providers[1].archive.pagePrefix: is already used";
     rejects("/providers/1", second.clone(), expected);
-    second["archive"]["pagePrefix"] = "torrent-".into();
-    rejects("/providers/1", second.clone(), "pagePrefix: is reserved");
+    for prefix in ["torrent-", "imdb-"] {
+        second["archive"]["pagePrefix"] = prefix.into();
+        rejects("/providers/1", second.clone(), "pagePrefix: is reserved");
+    }
     second["archive"]["pagePrefix"] = json!(null);
     let active = Active::parse(&changed("/providers/1", second)).unwrap();
     assert_eq!(active.providers[1].prefix.as_deref(), Some("second--"));

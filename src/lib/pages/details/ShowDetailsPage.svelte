@@ -178,7 +178,7 @@
   const premiere = $derived(timeline?.status === 'NOT_YET_RELEASED' ? seriesDate(timeline) : undefined);
   const taste = $derived(tastes.find((option) => option.value === discoveryVerdict) ?? tastes[0]);
   const canSave = $derived(!match?.conflict && Boolean(
-    sources.length || libraryEntry || details?.provider || details?.metadata_id
+    sources.length || libraryEntry || details?.provider || details?.metadata_id || details?.metadata_source
   ));
   const completed = $derived(Boolean(libraryEntry && librarySection(libraryEntry) === 'completed'));
   const facts = $derived(!details ? [] : [

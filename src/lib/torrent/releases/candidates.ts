@@ -21,10 +21,17 @@ export interface Candidate {
 
 function matchesSeries(series: ReleaseSeries, keys: Set<string>, requested: number | undefined, title: ReleaseTitle): boolean {
   const { seriesKey: key, season, year } = title;
+  if (series.format === 'MOVIE' && season !== undefined && title.range) return false;
   if (!key || (year && series.year && year !== series.year)) return false;
   if (season === undefined) return keys.has(key);
   if (requested !== undefined && requested !== season) return false;
   return season > 0 && (keys.has(key + season) || (season === 1 && keys.has(key)));
+}
+
+function namesFilm(series: ReleaseSeries, keys: Set<string>, release: SearchRelease, title: ReleaseTitle): boolean {
+  if (series.format !== 'MOVIE' || !series.year || title.season !== undefined) return false;
+  const name = release.title.match(new RegExp(`^(.+)[ ._([-]+${series.year}(?=$|[ ._)\\]-])`))?.[1];
+  return name !== undefined && keys.has(seriesKey(name));
 }
 
 function numberedCandidate(release: SearchRelease, series: ReleaseSeries, title: ReleaseTitle): Candidate | undefined {
@@ -49,15 +56,22 @@ function unnumberedCandidate(release: SearchRelease, series: ReleaseSeries, titl
   return { release, resolution, numbers, batch: true, inferred: true };
 }
 
-export function candidates(series: ReleaseSeries, releases: readonly SearchRelease[]): Candidate[] {
+function seriesKeys(series: ReleaseSeries): { keys: Set<string>; season?: number } {
   const { base, season } = seasonTitle(series.title);
   const keys = new Set([series.title, ...(series.aliases ?? [])].map(seriesKey).filter(Boolean));
   if (season && season > 1) keys.delete(seriesKey(base));
+  return { keys, season };
+}
+
+export function candidates(series: ReleaseSeries, releases: readonly SearchRelease[]): Candidate[] {
+  const { keys, season } = seriesKeys(series);
   return releases.flatMap((release): Candidate[] => {
     const title = releaseTitle(release);
-    if (!title || !matchesSeries(series, keys, season, title)) return [];
+    if (!title) return [];
+    const film = namesFilm(series, keys, release, title);
+    if (!film && !matchesSeries(series, keys, season, title)) return [];
     if (!title.resolution && !validTorrentId(release.torrentId)) return [];
-    const candidate = title.range
+    const candidate = title.range && !film
       ? numberedCandidate(release, series, title)
       : unnumberedCandidate(release, series, title);
     return candidate ? [candidate] : [];

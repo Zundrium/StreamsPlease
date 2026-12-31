@@ -3,18 +3,19 @@ import { errorMessage } from '$lib/shared/errors';
 import { loadProviderMappings, matchArchiveSeason, searchArchive } from '$lib/catalog/matching';
 import { additionalPackSearch, hasReleaseEpisodes } from '$lib/torrent/release-search';
 import { releaseSeries } from '$lib/torrent/providers';
-import type { CatalogMedia, ArchiveIndex } from '$lib/catalog/types';
+import type { CatalogMedia, ArchiveIndex, TitleCategory } from '$lib/catalog/types';
 import type { ReleaseSource, SearchRelease, TorrentProviderId } from '$lib/torrent/types';
 import { validSearchQuery, type CatalogProvenance, type CatalogSearchResponse } from '$lib/catalog/providers';
 
-type SearchLoader = (query: string) => Promise<CatalogSearchResponse>;
-type ArchiveLoader = () => Promise<ArchiveIndex>;
-type ReleaseSources = () => readonly ReleaseSource[];
+type SearchLoader = (query: string, category: TitleCategory) => Promise<CatalogSearchResponse>;
+type ArchiveLoader = (category: TitleCategory) => Promise<ArchiveIndex>;
+type ReleaseSources = (category: TitleCategory) => readonly ReleaseSource[];
 type ReleaseFailure = Pick<ReleaseSource, 'id' | 'label'> & { message: string };
 type PackSearch = NonNullable<ReturnType<typeof additionalPackSearch>>;
 
 class CatalogSearch {
   query = $state('');
+  category = $state<TitleCategory>('anime');
   results = $state<CatalogMedia[]>([]);
   provenance = $state<CatalogProvenance | undefined>();
   cacheWarning = $state('');
@@ -39,7 +40,8 @@ class CatalogSearch {
   }
 
   readonly verifiedResults = $derived.by(() => {
-    const matches = matchArchiveSeason(this.results, this.providerIndex?.shows ?? [], loadProviderMappings());
+    const mappings = this.category === 'anime' ? loadProviderMappings() : {};
+    const matches = matchArchiveSeason(this.results, this.providerIndex?.shows ?? [], mappings);
     return this.results.map((anime) => ({ anime, match: matches.get(anime.id), sources: this.sourcesFor(anime) }));
   });
 
@@ -60,7 +62,7 @@ class CatalogSearch {
       return;
     }
     const token = this.generation.current;
-    const sources = this.releaseSources();
+    const sources = this.releaseSources(this.category);
     await this.loadSources(term, token, sources);
     if (this.generation.isCurrent(token)) await this.searchPacks(term, token, sources);
   };
@@ -77,7 +79,7 @@ class CatalogSearch {
   }
 
   private loadAnime(term: string, token: number): Promise<void> {
-    return Promise.resolve().then(() => this.loadSearch(term)).then(
+    return Promise.resolve().then(() => this.loadSearch(term, this.category)).then(
       (value) => {
         if (!this.generation.isCurrent(token)) return;
         this.results = value.results;
@@ -89,7 +91,7 @@ class CatalogSearch {
   }
 
   private loadArchive(token: number): Promise<void> {
-    return Promise.resolve().then(this.loadIndex).then(
+    return Promise.resolve().then(() => this.loadIndex(this.category)).then(
       (value) => { if (this.generation.isCurrent(token)) this.providerIndex = value; },
       (reason: unknown) => { if (this.generation.isCurrent(token)) this.providerError = errorMessage(reason); }
     ).finally(() => { if (this.generation.isCurrent(token)) this.providerLoading = false; });
@@ -140,6 +142,14 @@ class CatalogSearch {
       if (hasReleaseEpisodes(extra.series, packs)) return this.addReleases(source, packs);
     }
   }
+
+  readonly choose = async (category: TitleCategory): Promise<void> => {
+    if (category === this.category) return;
+    const { query } = this;
+    this.clear();
+    this.category = category;
+    if (query) await this.search(query);
+  };
 
   readonly clear = (): void => {
     this.generation.next();

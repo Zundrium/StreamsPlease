@@ -9,7 +9,7 @@ function prefix({ id, pagePrefix }: ConfiguredProvider): string {
 }
 
 export function pageOwner(page: string, providers: readonly ConfiguredProvider[]): ConfiguredProvider | undefined {
-  if (!page || /^(?:anilist|torrent)-/.test(page)) return;
+  if (!page || /^(?:anilist|imdb|torrent)-/.test(page)) return;
   return providers
     .filter((provider) => supports(provider, 'archive') && page.startsWith(prefix(provider)))
     .sort((left, right) => prefix(right).length - prefix(left).length)[0];
