@@ -32,6 +32,7 @@ internal class VideoPlayer(
     private var pending: Invoke? = null
     private var viewport: JSObject? = null
     private var playing = false
+    private val counters = PlaybackCounters(main) { engine }
     // Margins are ratios, so a rotation can change the size without a new viewport message.
     private val resized = View.OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
         if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) main.post { layout() }
@@ -212,6 +213,7 @@ internal class VideoPlayer(
 
     private fun setPlaying(value: Boolean) {
         playing = value
+        if (value) counters.start() else counters.stop()
         texture?.keepScreenOn = value && texture?.alpha == 1f
         if (!value) audio.abandonAudioFocusRequest(focus)
     }

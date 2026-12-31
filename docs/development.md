@@ -59,6 +59,20 @@ Run `--nearby` separately with an active private IPv4 interface and multicast DN
 
 Repeat the exact affected action in `npm run tauri dev`. For manual local room checks, start a second PowerShell session with a distinct `CARGO_TARGET_DIR` and `npm run tauri dev -- --config src-tauri/tauri.second-instance.conf.json`. Two machines on different networks are needed to verify routing, firewall behavior and drift. Browser preview cannot verify native IPC, media decoding, torrent transport, audio capture or FFI safety.
 
+### Performance measurements
+
+`npm run measure` builds the app and times the TV interface in Edge at 1920×1080 with the processor slowed down six times. It takes about ten minutes. Close other heavy programs first. Each label writes a new file to `artifacts/performance/`.
+
+```powershell
+npm run measure -- before
+npm run measure -- after
+npm run measure -- --compare before after
+```
+
+Measure the unchanged code twice to see the noise before judging a change. The preview clock ticks every 250 ms while Android reports the position every 150 ms, and preview commands add fixed waits. The benchmark says nothing about video decoding.
+
+For the TV itself, connect it with adb and run `npm run android:measure -- -Label tv-before -Seconds 60`. The script restarts the app three times, waits until you start an episode and then records mpv counters, processor use, memory and frame times. It leaves the installed app and its data alone. The counters need an app version that contains `PlaybackCounters.kt`. To read them by hand, run `adb shell setprop log.tag.StreamsPlease DEBUG`, start or resume an episode and use `adb logcat -s StreamsPlease`. Compare TV labels with the same `--compare` command.
+
 ## Maintaining the structure
 
 [The project map](../AGENTS.md) points to the ownership guides. Use the nearest test fixture and shared component before adding a new one. The local Lily library lives in `src/lib/ui/` and `components.json` holds its CLI configuration.
