@@ -207,3 +207,61 @@ test('the D-pad reaches the controls of the empty player', async ({ page }) => {
   await press(page, 'ArrowDown');
   await expect(focused(page)).toHaveCount(1);
 });
+
+async function playWithControls(page: Page) {
+  await playEpisode(page);
+  await press(page, 'ArrowDown');
+  await expect(button(page, 'Pause playback')).toBeFocused();
+}
+
+function seconds(clock: string) {
+  return clock.split(':').reduce((total, part) => total * 60 + Number(part), 0);
+}
+
+function watchPage(duration: number) {
+  return new Promise<{ changes: number; clocks: string[] }>(resolve => {
+    const clocks: string[] = [];
+    let changes = 0;
+    const clock = document.querySelector('[data-remote-seek]')!.previousElementSibling!;
+    const observer = new MutationObserver(records => {
+      changes += records.length;
+      if (records.some(({ target }) => clock.contains(target))) clocks.push(clock.textContent!);
+    });
+    observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    setTimeout(() => resolve({ changes, clocks }), duration);
+  });
+}
+
+test('the playback clock changes once per displayed second', async ({ page }) => {
+  await playWithControls(page);
+  const { clocks } = await page.evaluate(watchPage, 3_500);
+  expect(clocks.length).toBeGreaterThanOrEqual(3);
+  expect(clocks.length).toBeLessThanOrEqual(4);
+  expect(new Set(clocks).size).toBe(clocks.length);
+});
+
+function revealedValues() {
+  const transport = document.querySelector('.player-transport')!;
+  const slider = transport.querySelector('[aria-label="Playback position"][role="slider"]')!;
+  return new Promise<{ clock: string; percent: number }>(resolve => {
+    new MutationObserver(() => {
+      if (!transport.classList.contains('opacity-100')) return;
+      const clock = transport.querySelector('[data-remote-seek]')!.previousElementSibling!.textContent!;
+      resolve({ clock, percent: Number(slider.getAttribute('aria-valuenow')) });
+    }).observe(transport, { attributes: true });
+  });
+}
+
+test('hidden controls leave the page alone and return with the current position', async ({ page }) => {
+  await playWithControls(page);
+  const clock = page.locator('.player-transport span').first();
+  await press(page, 'Escape');
+  await expect(page.locator('.player-transport')).toHaveCSS('opacity', '0');
+  const before = seconds((await clock.textContent())!);
+  expect((await page.evaluate(watchPage, 4_000)).changes).toBe(0);
+  const revealed = page.evaluate(revealedValues);
+  await press(page, 'ArrowDown');
+  const { clock: shown, percent } = await revealed;
+  expect(seconds(shown)).toBeGreaterThanOrEqual(before + 4);
+  expect(Math.abs(percent / 100 * 888 - seconds(shown))).toBeLessThan(1.5);
+});

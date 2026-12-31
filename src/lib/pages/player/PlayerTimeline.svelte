@@ -1,5 +1,7 @@
 <script lang="ts">
   import { Slider } from '$lib/ui/slider';
+  import { isTelevision } from '$lib/backend/invoke';
+  import { Held } from '$lib/player/controls/held.svelte';
   import { formatPlaybackTime } from '$lib/player/playback-state';
   import type { EpisodeSegment } from '$lib/player/types';
 
@@ -16,6 +18,14 @@
   } = $props();
 
   const TIMELINE_STEP = 0.05;
+  const FADE_MS = 300;
+
+  let focused = $state(false);
+  let bufferMoves = $state(false);
+  const held = () => !visible && !focused;
+  const shownTime = new Held(held, () => currentTime);
+  const shownProgress = new Held(held, () => progress);
+  const shownRanges = new Held(held, () => bufferedRanges);
 
   function normalizeTimelineValue(value: number): number {
     const clamped = Math.max(0, Math.min(100, value));
@@ -26,11 +36,20 @@
   let timelineValue = $state(0);
   let scrubbing = $state(false);
   let displayedTime = $derived(
-    scrubbing && duration > 0 ? (timelineValue / 100) * duration : currentTime
+    scrubbing && duration > 0 ? (timelineValue / 100) * duration : shownTime.current
   );
 
   $effect(() => {
-    if (!scrubbing) timelineValue = normalizeTimelineValue(progress);
+    if (!scrubbing) timelineValue = normalizeTimelineValue(shownProgress.current);
+  });
+
+  $effect(() => {
+    if (!visible || isTelevision()) return;
+    const timer = setTimeout(() => (bufferMoves = true), FADE_MS);
+    return () => {
+      clearTimeout(timer);
+      bufferMoves = false;
+    };
   });
 
   function previewSeek(value: number) {
@@ -72,6 +91,8 @@
     class="relative"
     role="presentation"
     data-remote-seek
+    onfocusin={() => (focused = !isTelevision())}
+    onfocusout={() => (focused = false)}
     onpointermove={inspectTimeline}
     onpointerleave={() => hover = null}
     onpointercancel={() => hover = null}
@@ -79,13 +100,13 @@
     <Slider
       type="single"
       value={timelineValue}
-      {bufferedRanges}
+      bufferedRanges={shownRanges.current}
       thumbPositioning="exact"
       max={100}
       step={TIMELINE_STEP}
       disabled={transportLocked}
       aria-label={`${playbackLabel} position`}
-      class="h-5 pointer-coarse:h-8 [&_[data-slot=slider-track]]:bg-white/20 [&_[data-slot=slider-buffer]]:bg-white/38 [&_[data-slot=slider-range]]:bg-white [&_[data-slot=slider-thumb]]:z-10 [&_[data-slot=slider-thumb]]:bg-white"
+      class="{bufferMoves ? '' : '[&_[data-slot=slider-buffer]]:transition-none'} h-5 pointer-coarse:h-8 [&_[data-slot=slider-track]]:bg-white/20 [&_[data-slot=slider-buffer]]:bg-white/38 [&_[data-slot=slider-range]]:bg-white [&_[data-slot=slider-thumb]]:z-10 [&_[data-slot=slider-thumb]]:bg-white"
       onValueChange={(value) => previewSeek(Number(value))}
       onValueCommit={(value) => commitSeek(Number(value))}
     >

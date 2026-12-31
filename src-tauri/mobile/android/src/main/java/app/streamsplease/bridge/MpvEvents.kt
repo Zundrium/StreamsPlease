@@ -11,6 +11,7 @@ import org.json.JSONObject
 internal class MpvEvents(
     private val mpv: MPVLib,
     private val main: Handler,
+    private val positionInterval: Long,
     private val emit: (JSObject) -> Unit,
     private val setPlaying: (Boolean) -> Unit,
     private val isCurrent: () -> Boolean
@@ -69,7 +70,7 @@ internal class MpvEvents(
         if (property == "time-pos") {
             val queued = position != null
             position = value
-            if (!queued) main.postAtTime(publishPosition, lastTime + 150L)
+            if (!queued) main.postAtTime(publishPosition, lastTime + positionInterval)
         } else send(property, value)
     }
 

@@ -25,6 +25,15 @@ export class PlaybackProgress {
     chapters: () => this.app.engine.chapters,
     duration: () => this.app.engine.playback.duration
   });
+  private readonly second = $derived.by(() => Math.ceil(this.app.engine.time));
+  private readonly nearEnd = $derived.by(() => {
+    const { time, duration } = this.app.engine.playback;
+    return duration > 0 && time / duration >= WATCHED_PROGRESS_RATIO;
+  });
+  private readonly ended = $derived.by(() => {
+    const { time, duration, paused } = this.app.engine.playback;
+    return atPlaybackEnd(time, duration, this.markers.ending, paused);
+  });
   readonly entry = $derived.by(() => {
     const { playing } = this.app.episodes;
     if (!playing) return;
@@ -41,10 +50,10 @@ export class PlaybackProgress {
     $effect(() => this.checkRating());
     $effect(() => {
       const { playing } = app.episodes;
-      const { time, phase, playback } = app.engine;
+      const { phase, playback } = app.engine;
       const { duration, paused } = playback;
-      if (!playing || phase !== 'ready' || time <= 0) return;
-      untrack(() => this.record(playing, time, duration, paused));
+      if (!playing || phase !== 'ready' || this.second <= 0) return;
+      untrack(() => this.record(playing, app.engine.time, duration, paused));
     });
   }
 
@@ -57,8 +66,7 @@ export class PlaybackProgress {
   private autoMark() {
     const { episodes, engine, trailers, sharing, library } = this.app;
     const episode = episodes.playing;
-    const { time, duration } = engine.playback;
-    if (!episode || engine.phase !== 'ready' || trailers.state || duration <= 0 || time / duration < WATCHED_PROGRESS_RATIO) return;
+    if (!episode || engine.phase !== 'ready' || trailers.state || !this.nearEnd) return;
     const key = episodePlaybackKey(episode);
     if (this.autoMarked === key) return;
     this.autoMarked = key;
@@ -71,9 +79,7 @@ export class PlaybackProgress {
 
   private checkRating() {
     if (!this.completion || this.app.trailers.state || !this.app.ratings.ready) return;
-    const { time, duration, paused } = this.app.engine.playback;
-    if ((this.app.playerVisible || this.markers.ending || this.markers.pending) &&
-      !atPlaybackEnd(time, duration, this.markers.ending, paused)) return;
+    if ((this.app.playerVisible || this.markers.ending || this.markers.pending) && !this.ended) return;
     this.offerRating();
   }
 

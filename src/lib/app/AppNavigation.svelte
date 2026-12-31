@@ -40,7 +40,7 @@
   <div class="flex shrink-0 items-center px-1 sm:px-2 {windowButtons ? 'max-[29rem]:hidden [@media(width<40rem)_and_(height<=30rem)]:hidden' : ''}" data-tauri-drag-region={dragRegion}>
     <span class="pointer-events-none flex select-none items-center gap-2.5">
       <img src={logoUrl} alt="StreamsPlease" width="192" height="125" class="h-8 w-auto" draggable="false" />
-      <span class={isDesktop() ? 'hidden xl:block' : 'hidden min-[24rem]:block'}><TransferSpeeds /></span>
+      <span class={isDesktop() ? 'hidden xl:block' : 'hidden min-[24rem]:block'}><TransferSpeeds {visible} /></span>
     </span>
   </div>
   <Tabs value={activeView} onValueChange={(value) => onNavigate(value as AppView)} class="main-navigation @container min-w-0 flex-1" data-tauri-drag-region={dragRegion}>

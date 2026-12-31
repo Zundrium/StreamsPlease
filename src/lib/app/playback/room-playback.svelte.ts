@@ -40,8 +40,9 @@ export class RoomPlayback {
       ? this.room.waitingLabel : ''
   );
   readonly ended = $derived.by(() => {
-    const { paused, time, duration } = this.engine.playback;
-    return this.engine.phase === 'ready' && paused && duration > 0 && time >= duration - END_OF_FILE_SECONDS;
+    const { phase, playback } = this.engine;
+    return phase === 'ready' && playback.paused && playback.duration > 0 &&
+      playback.time >= playback.duration - END_OF_FILE_SECONDS;
   });
   readonly downloaded = $derived.by(() => {
     const { current, stats } = this.engine;

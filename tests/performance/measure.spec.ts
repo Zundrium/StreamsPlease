@@ -1,17 +1,22 @@
 import { cpus } from 'node:os';
 import { test, type Browser } from '@playwright/test';
 import type { Samples } from './report.ts';
-import { cpu, CPU_SLOWDOWN, drawPoster, LIBRARY_SIZE, openSession, VIEWPORT, type Session } from './session.ts';
+import { cpu, CPU_SLOWDOWN, drawPoster, LIBRARY_SIZE, openSession, VIEWPORT, type Cpu, type Session } from './session.ts';
 import { newReportFile, saveReport } from './store.ts';
 
 const RUNS = 5;
-const SAMPLE_MS = 3_000;
+const CYCLE_MS = 2_160;
+const VISIBLE_WINDOW_MS = CYCLE_MS * 2;
+const LONG_WINDOW_MS = CYCLE_MS * 6;
+const LIBRARY_SETTLE_MS = 8_000;
 const PLAYING = '.video-surface.live [aria-label="Pause playback"]';
 const SCREENS = ['Search', 'Discovery', 'AniList', 'Player', 'Account settings', 'Library'];
 const WALK = 'DDRRRDDLLDDRRUULLDDDRRUUUULL';
 const ARROWS: Record<string, string> = { D: 'ArrowDown', U: 'ArrowUp', L: 'ArrowLeft', R: 'ArrowRight' };
 const NOTES = [
-  'The preview clock ticks every 250 ms. Native Android position events arrive every 150 ms, so expect up to 1.7 times as many updates per second on a TV.',
+  'The preview clock ticks every 250 ms, like the native Android position events on a TV.',
+  'Playback samples span whole 2.16 second preview status cycles, because the buffer bar moves once per cycle. A sample with visible controls joins three windows, since the controls hide after five seconds.',
+  'The idle floor is the settled library without playback.',
   'Preview commands wait 80 ms and opening a torrent waits 650 ms. Elapsed times include these fixed waits. Main-thread times do not.',
   'The benchmark covers the web interface in Edge. It does not measure video decoding, GPU compositing, native IPC or the WebView of the TV.',
   'JavaScript totals include the preview fixtures, which a TV does not load.',
@@ -130,34 +135,55 @@ test('remote', async ({ browser, baseURL }) => {
   });
 });
 
-async function sampleCpu(session: Session, state: string) {
-  await session.page.evaluate(() => window.probe.observe(false));
+type Usage = Cpu & { mutations: number };
+
+function takeMutations() {
+  const { mutations } = window.probe;
+  window.probe.observe(true);
+  return mutations;
+}
+
+async function useWindow(session: Session, duration: number, observe: boolean): Promise<Usage> {
+  const { page } = session;
+  await page.evaluate(active => window.probe.observe(active), observe);
   const before = await cpu(session);
-  await session.page.waitForTimeout(SAMPLE_MS);
+  await page.waitForTimeout(duration);
   const after = await cpu(session);
-  for (const key of ['task', 'script', 'layout', 'style'] as const) {
-    record(`playing, controls ${state}: ${key}`, 'ms/s', (after[key] - before[key]) / (after.at - before.at));
+  const mutations = await page.evaluate(takeMutations);
+  const { task, script, layout, style, at } = before;
+  return {
+    task: after.task - task, script: after.script - script, layout: after.layout - layout,
+    style: after.style - style, at: after.at - at, mutations
+  };
+}
+
+function recordWindows(state: string, windows: Usage[], keys: readonly (keyof Usage)[]) {
+  const total = (key: keyof Usage) => windows.reduce((sum, usage) => sum + usage[key], 0);
+  for (const key of keys) {
+    const [name, unit] = key === 'mutations' ? ['DOM mutations', '/s'] : [key, 'ms/s'];
+    record(`${state}: ${name}`, unit, total(key) / total('at'));
   }
 }
 
-async function sampleMutations({ page }: Session, state: string) {
-  await page.evaluate(() => window.probe.observe(true));
-  const count = await page.evaluate(async duration => {
-    const start = performance.now();
-    await new Promise(resolve => setTimeout(resolve, duration));
-    return window.probe.mutations / (performance.now() - start) * 1000;
-  }, SAMPLE_MS);
-  record(`playing, controls ${state}: DOM mutations`, '/s', count);
+const CPU_KEYS = ['task', 'script', 'layout', 'style'] as const;
+
+async function revealedWindow(session: Session, observe: boolean) {
+  await session.page.keyboard.press('ArrowDown');
+  await session.page.waitForTimeout(400);
+  await expectControls(session, true);
+  return useWindow(session, VISIBLE_WINDOW_MS, observe);
 }
 
-async function samplePlayback(session: Session, state: string, key: string) {
-  for (const sample of [sampleCpu, sampleCpu, sampleMutations]) {
-    await session.page.keyboard.press(key);
-    await session.page.waitForTimeout(700);
-    const visible = await session.page.locator('.player-transport.opacity-100').count() === 1;
-    if (visible !== (state === 'visible')) throw new Error(`The player controls are not ${state}.`);
-    await sample(session, state);
-  }
+async function expectControls({ page }: Session, visible: boolean) {
+  const shown = await page.locator('.player-transport.opacity-100').count() === 1;
+  if (shown !== visible) throw new Error(`The player controls are not ${visible ? 'visible' : 'hidden'}.`);
+}
+
+async function visiblePlayback(session: Session) {
+  const windows: Usage[] = [];
+  for (let count = 0; count < 3; count++) windows.push(await revealedWindow(session, false));
+  recordWindows('playing, controls visible', windows, CPU_KEYS);
+  recordWindows('playing, controls visible', [await revealedWindow(session, true)], ['mutations']);
 }
 
 async function startPlayer(session: Session, name: string) {
@@ -182,9 +208,11 @@ async function openEpisode(session: Session) {
 
 test('playback', async ({ browser, baseURL }) => {
   await repeat(browser, baseURL, async session => {
+    await session.page.waitForTimeout(LIBRARY_SETTLE_MS);
+    recordWindows('idle floor', [await useWindow(session, VISIBLE_WINDOW_MS, false)], CPU_KEYS);
     await openEpisode(session);
     await session.page.waitForTimeout(1_000);
-    await samplePlayback(session, 'visible', 'ArrowDown');
+    await visiblePlayback(session);
     await session.page.keyboard.press('Escape');
     await hiddenPlayback(session);
     await controlPlayer(session);
@@ -193,9 +221,10 @@ test('playback', async ({ browser, baseURL }) => {
 
 async function hiddenPlayback(session: Session) {
   await session.page.waitForTimeout(700);
-  await sampleCpu(session, 'hidden');
-  await sampleCpu(session, 'hidden');
-  await sampleMutations(session, 'hidden');
+  await expectControls(session, false);
+  recordWindows('playing, controls hidden', [await useWindow(session, LONG_WINDOW_MS, false)], CPU_KEYS);
+  recordWindows('playing, controls hidden', [await useWindow(session, LONG_WINDOW_MS / 2, true)], ['mutations']);
+  await expectControls(session, false);
 }
 
 async function controlPlayer(session: Session) {

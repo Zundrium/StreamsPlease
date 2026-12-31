@@ -21,6 +21,10 @@ export class Presence {
     const shares = sharing.solo || (room.active && episodes.playing?.magnet === room.roomState?.media?.magnet);
     return shares && episodes.playing ? roomMediaFrom(episodes.playing) : null;
   });
+  private readonly sharedMoment = $derived.by(() => {
+    const { paused, time } = this.app.engine.playback;
+    return paused ? time : Math.ceil(time);
+  });
   readonly busy = $derived.by(() => {
     const { engine, trailers, episodes } = this.app;
     return trailers.openPlayer || (engine.phase !== 'error' && (episodes.opening !== null ||
@@ -87,12 +91,13 @@ export class Presence {
   private sharePlayback() {
     const { room, engine, profile } = this.app;
     const media = this.media;
-    const { paused, time, duration } = engine.playback;
+    const { paused, duration } = engine.playback;
+    this.sharedMoment;
     const shared = room.active ? room.roomState : null;
     const playing = shared ? shared.playing : !paused;
     const speed = shared ? shared.speed : engine.playback.speed;
     const loaded = media && duration > 0 && (engine.phase === 'ready' || engine.phase === 'buffering');
-    const position = shared ? Math.min(untrack(() => room.position), duration) : time;
+    const position = shared ? Math.min(untrack(() => room.position), duration) : untrack(() => engine.playback.time);
     const roomName = room.inRoom ? room.hostName : undefined;
     const playback = loaded ? { media, playing, position, duration, speed, room: shared !== null, roomName } : null;
     untrack(() => profile.handoff.update(playback));

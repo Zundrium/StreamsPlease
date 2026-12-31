@@ -4,6 +4,7 @@
   import { isTauri } from '$lib/backend/invoke';
   import { posterUrl } from '$lib/catalog/presentation';
   import { libraryEntryMatches } from '$lib/library/identity';
+  import { Held } from '$lib/player/controls/held.svelte';
   import { torrentPieceRanges } from '$lib/torrent/media';
   import { Button } from '$lib/ui/button';
   import { Spinner } from '$lib/ui/spinner';
@@ -34,6 +35,7 @@
     engine.stats?.live?.download_speed.human_readable ??
     (downloadSpeed > 0 ? `${downloadSpeed.toFixed(2)} MiB/s` : '0 B/s')
   );
+  const badge = new Held(() => !controls.visible, () => ({ peers: livePeers, speed: downloadSpeedLabel }));
   const bitrateLabel = $derived(
     engine.tracks.find(track => track.type === 'video')?.codec?.toUpperCase() ??
     (current?.video.name.toLowerCase().endsWith('.mkv') ? 'MKV' : 'AUTO')
@@ -46,8 +48,8 @@
     {#if engine.phase === 'ready' && sharing.downloaded}
       <span class="flex items-center gap-1.5"><Check class="size-3.5 stroke-[2.5]" /> Downloaded</span>
     {:else if engine.phase === 'ready' || engine.phase === 'buffering'}
-      <span class="tabular-nums">{livePeers} {livePeers === 1 ? 'seeder' : 'seeders'}</span>
-      <span class="tabular-nums">↓ {downloadSpeedLabel}</span>
+      <span class="tabular-nums">{badge.current.peers} {badge.current.peers === 1 ? 'seeder' : 'seeders'}</span>
+      <span class="tabular-nums">↓ {badge.current.speed}</span>
     {/if}
     <span>{[quality || 'Auto', bitrateLabel].join(' · ')}</span>
   </div>

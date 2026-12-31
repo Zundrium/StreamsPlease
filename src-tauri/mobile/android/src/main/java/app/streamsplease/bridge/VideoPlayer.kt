@@ -116,7 +116,7 @@ internal class VideoPlayer(
         val mpv = MPVLib.create(activity) ?: return invoke.reject("Cannot initialize Android libmpv.")
         engine = mpv
         mpv.configurePlayer(language, television)
-        val listener = MpvEvents(mpv, main, emit, ::setPlaying) { engine === mpv }
+        val listener = MpvEvents(mpv, main, if (television) 250L else 150L, emit, ::setPlaying) { engine === mpv }
         observer = listener
         mpv.observePlayback(listener)
         attachOutput(root, invoke)

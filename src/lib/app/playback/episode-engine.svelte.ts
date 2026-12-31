@@ -55,7 +55,7 @@ export class EpisodeEngine {
   chapters = $state.raw<EpisodeChapter[]>([]);
   seekTarget = $state<number | null>(null);
   sampledAt = $state(0);
-  playback = $state<PlaybackState>({
+  private readonly properties = $state<PlaybackState>({
     paused: true, time: 0, duration: 0, volume: 80, muted: false, speed: 1
   });
   readonly time = $derived(this.seekTarget ?? this.playback.time);
@@ -120,6 +120,14 @@ export class EpisodeEngine {
     $effect(() => this.poll(this.current));
     $effect(() => this.maybeOpen(this.current, this.stats));
     $effect(() => this.previewClock());
+  }
+
+  get playback(): PlaybackState {
+    return this.properties;
+  }
+
+  set playback(playback: PlaybackState) {
+    Object.assign(this.properties, playback);
   }
 
   get ownsPlayer() {

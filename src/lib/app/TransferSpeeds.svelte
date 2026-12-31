@@ -6,15 +6,17 @@
 
   const POLL_INTERVAL_MS = 1_000;
 
+  let { visible }: { visible: boolean } = $props();
   let speeds = $state({ downloadMbps: 0, uploadMbps: 0 });
 
-  $effect(() =>
-    startPolling(async (isActive) => {
+  $effect(() => {
+    if (!visible) return;
+    return startPolling(async (isActive) => {
       const next = normalizeTransferSpeeds(await callBackend('transfer_speeds'));
       if (!isActive()) return false;
       speeds = next;
-    }, POLL_INTERVAL_MS)
-  );
+    }, POLL_INTERVAL_MS);
+  });
 </script>
 
 <span
