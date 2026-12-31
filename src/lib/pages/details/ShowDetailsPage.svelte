@@ -35,7 +35,7 @@
   import { Separator } from '$lib/ui/separator';
   import { Spinner } from '$lib/ui/spinner';
   import { isDesktop, openTrailerPage } from '$lib/backend/invoke';
-  import { decodeEntities, metadataLabel, posterSources, posterUrl } from '$lib/catalog/presentation';
+  import { decodeEntities, metadataLabel, posterSources, posterUrl, releaseLabels } from '$lib/catalog/presentation';
   import { errorMessage } from '$lib/shared/errors';
   import { seriesDate, seriesListing, seriesStart } from '$lib/catalog/series';
   import { createSeriesNavigation } from '$lib/catalog/series.svelte';
@@ -156,9 +156,10 @@
   let nextEpisodeResumeAt = $derived(
     nextEpisodeRelease ? resumePosition(libraryEntry, nextEpisodeRelease.episode) : 0
   );
+  const movie = $derived(details?.format === 'MOVIE');
   let continuingSeries = $derived(
     Boolean(
-      nextEpisodeRelease &&
+      !movie && nextEpisodeRelease &&
         libraryEntry?.watchedEpisodes.some((episode) =>
           Object.values(details?.episode ?? {}).some((release) => release.episode === episode)
         )
@@ -185,7 +186,7 @@
     details.year,
     details.format && metadataLabel(details.format),
     details.status && metadataLabel(details.status),
-    details.episode_count && `${details.episode_count} episodes`,
+    !movie && details.episode_count && `${details.episode_count} episodes`,
     details.duration && `${details.duration} min`,
     details.average_score && `★ ${details.average_score}%`,
     ...sources
@@ -378,26 +379,29 @@
             {#if nextEpisodeRelease && nextEpisodeDownload}
               {@const placement = together.queue.placement(episodeRequest(nextEpisodeRelease, nextEpisodeDownload))}
               {@const action = placementButtons[placement]}
+              {@const { heading, subject } = releaseLabels(details.format, nextEpisodeRelease.episode)}
+              {@const title = decodeEntities(details.title || show.title)}
+              {@const target = movie ? `movie: ${title}` : `${subject} of ${title}`}
               <Button
                 size="lg"
                 class="gap-2"
                 disabled={Boolean(playingKey) || placement === 'queued'}
-                aria-label={placement !== 'play' ? `${action.label}: episode ${nextEpisodeRelease.episode} of ${decodeEntities(details?.title || show.title)}` : nextEpisodeResumeAt
-                  ? `Resume episode ${nextEpisodeRelease.episode} of ${decodeEntities(details?.title || show.title)} at ${formatPlaybackTime(nextEpisodeResumeAt)}`
-                  : `${continuingSeries ? 'Continue with' : 'Play'} episode ${nextEpisodeRelease.episode} of ${decodeEntities(details?.title || show.title)}`}
+                aria-label={placement !== 'play' ? `${action.label}: ${target}` : nextEpisodeResumeAt
+                  ? `Resume ${target} at ${formatPlaybackTime(nextEpisodeResumeAt)}`
+                  : `${continuingSeries ? 'Continue with' : 'Play'} ${target}`}
                 onclick={() => nextEpisodeRelease && void playRelease(nextEpisodeKey, nextEpisodeRelease, nextEpisodeDownload)}
               >
                 {#if playingKey === nextEpisodeKey}<Spinner class="size-4 border-(--bg)/20 border-t-(--bg)" />{:else}<action.icon class="size-4" fill={placement === 'play' ? 'currentColor' : 'none'} />{/if}
                 {#if placement !== 'play'}
-                  {action.label} · Episode {nextEpisodeRelease.episode}
+                  {action.label} · {heading}
                 {:else if nextEpisodeResumeAt}
-                  Resume episode {nextEpisodeRelease.episode} · {formatPlaybackTime(nextEpisodeResumeAt)}
+                  Resume {subject} · {formatPlaybackTime(nextEpisodeResumeAt)}
                 {:else}
-                  {continuingSeries ? 'Continue' : 'Play'} episode {nextEpisodeRelease.episode}
+                  {continuingSeries ? 'Continue' : 'Play'} {subject}
                 {/if}
               </Button>
             {:else}
-              <Button size="lg" class="gap-2" disabled><Play class="size-4" fill="currentColor" /> No episodes to play</Button>
+              <Button size="lg" class="gap-2" disabled><Play class="size-4" fill="currentColor" /> {movie ? 'Movie unavailable' : 'No episodes to play'}</Button>
             {/if}
             <Button variant="ghost" size="lg" class="gap-2 bg-(--bg-elevated)/72 backdrop-blur" onclick={() => void openTrailer()}>
               <Film class="size-4" /> Watch trailer

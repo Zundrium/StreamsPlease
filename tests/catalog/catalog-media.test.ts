@@ -6,6 +6,7 @@ import {
   metadataLabel,
   posterSources,
   posterUrl,
+  releaseLabels,
   scoreHue,
   seasonLabel,
   seasonOrdinal
@@ -49,6 +50,15 @@ test('scoreHue runs from red at 20 to green at 90 and clamps outside', () => {
   assert.equal(scoreHue(55), 85);
   assert.equal(scoreHue(0), 25);
   assert.equal(scoreHue(100), 145);
+});
+
+test('only the movie format replaces the episode number in playback labels', () => {
+  for (const episode of ['1', '01']) {
+    assert.deepEqual(releaseLabels('MOVIE', episode), { heading: 'Movie', subject: 'movie' });
+  }
+  for (const format of ['TV', 'OVA', 'SPECIAL', undefined]) {
+    assert.deepEqual(releaseLabels(format, '01'), { heading: 'Episode 01', subject: 'episode 01' });
+  }
 });
 
 test('presentation helpers share one label and entity behavior', () => {

@@ -53,6 +53,11 @@ export function decodeEntities(value: string): string {
   });
 }
 
+export function releaseLabels(format: string | undefined, episode: string) {
+  if (format === 'MOVIE') return { heading: 'Movie', subject: 'movie' };
+  return { heading: `Episode ${episode}`, subject: `episode ${episode}` };
+}
+
 export function metadataLabel(value: string): string {
   if (['TV', 'ONA', 'OVA'].includes(value)) return value;
   return value.toLowerCase().replaceAll('_', ' ').replace(/(^|\s)\S/g, (letter) => letter.toUpperCase());

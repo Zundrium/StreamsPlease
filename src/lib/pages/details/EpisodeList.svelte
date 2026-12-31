@@ -12,6 +12,7 @@
   import { Spinner } from '$lib/ui/spinner';
   import { Switch } from '$lib/ui/switch';
   import { preferredDownload } from '$lib/catalog/media';
+  import { releaseLabels } from '$lib/catalog/presentation';
   import { getProviderConfig } from '$lib/torrent/provider-config.svelte';
   import { buildEpisodeSupplements, episodeNumberKey } from '$lib/catalog/episode-metadata';
   import { resumePosition } from '$lib/library/resume';
@@ -53,10 +54,11 @@
   const firstPageSize = 18;
   let episodeQuery = $state('');
   let episodeLimit = $state(firstPageSize);
+  const movie = $derived(details.format === 'MOVIE');
   const releases = $derived(Object.values(details.episode ?? {}));
   const episodeSupplements = $derived(buildEpisodeSupplements(details));
   const episodes = $derived.by(() => {
-    const term = episodeQuery.trim().toLowerCase();
+    const term = movie ? '' : episodeQuery.trim().toLowerCase();
     const matches = term ? releases.filter(release => matchesEpisode(release, term)) : [...releases];
     return matches.sort(newestFirst);
   });
@@ -101,7 +103,7 @@
 </script>
 
 <section class="mt-10" aria-labelledby="episodes-title">
-  <SectionHeader id="episodes-title" title="Episodes" />
+  <SectionHeader id="episodes-title" title={movie ? 'Movie' : 'Episodes'} />
   {#if !releases.length && premiere}
     <CatalogNotice centered title={premiere === 'TBA' ? 'Premiere date to be announced' : `Premieres ${premiere}`}
       description="This title has not aired yet." />
@@ -110,27 +112,30 @@
   {:else if !releases.length}
     <CatalogNotice
       centered
-      title="No playable episodes found"
-      description={airingLabel || 'Your sources have no episodes for this title. Try again later.'}
+      title={movie ? 'No playable movie found' : 'No playable episodes found'}
+      description={movie ? 'Your sources have no release for this movie. Try again later.'
+        : airingLabel || 'Your sources have no episodes for this title. Try again later.'}
     />
   {:else}
-    <div class="mt-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-      <p class="text-sm text-(--text)/60">
-        {releases.length} available{details.episode_count ? ` of ${details.episode_count}` : ''}{airingLabel ? ` · ${airingLabel}` : ''}
-      </p>
-      <SearchInput
-        class="w-full md:w-64"
-        bind:value={episodeQuery}
-        oninput={() => (episodeLimit = firstPageSize)}
-        placeholder="Search episodes…"
-        label="Search episodes"
-      />
-    </div>
+    {#if !movie}
+      <div class="mt-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        <p class="text-sm text-(--text)/60">
+          {releases.length} available{details.episode_count ? ` of ${details.episode_count}` : ''}{airingLabel ? ` · ${airingLabel}` : ''}
+        </p>
+        <SearchInput
+          class="w-full md:w-64"
+          bind:value={episodeQuery}
+          oninput={() => (episodeLimit = firstPageSize)}
+          placeholder="Search episodes…"
+          label="Search episodes"
+        />
+      </div>
+    {/if}
     <div class="mt-8 overflow-hidden rounded-3xl bg-(--bg-elevated)">
       <table class="w-full border-collapse text-left">
         <thead class="bg-(--text)/[0.035] text-[10px] font-semibold uppercase tracking-[0.14em] text-(--text)/36">
           <tr>
-            <th class="px-5 py-3.5">Episode</th>
+            <th class="px-5 py-3.5">{movie ? 'Title' : 'Episode'}</th>
             <th class="hidden px-5 py-3.5 sm:table-cell">Release</th>
             <th class="px-5 py-3.5">Watched</th>
             <th class="px-5 py-3.5 text-right"><span class="sr-only">Action</span></th>
@@ -138,12 +143,13 @@
         </thead>
         <tbody>
           {#each episodes.slice(0, episodeLimit) as release (`${release.show}-${release.episode}`)}
+            {@const { heading, subject } = releaseLabels(details.format, release.episode)}
             {@const preferred = preferredDownload(release, preferredQuality)}
             {@const releaseKey = `${release.show}-${release.episode}`}
             {@const watched = isWatched(release.episode)}
             {@const resumeAt = resumePosition(libraryEntry, release.episode)}
             {@const releasedToday = wasReleasedToday(release.release_date)}
-            {@const supplement = episodeSupplements.get(episodeNumberKey(release.episode))}
+            {@const supplement = movie ? undefined : episodeSupplements.get(episodeNumberKey(release.episode))}
             {@const image = supplement?.thumbnail ?? ''}
             {@const placement = preferred ? together.queue.placement(episodeRequest(release, preferred)) : 'play'}
             {@const action = placementButtons[placement]}
@@ -159,7 +165,7 @@
                   </div>
                   <div class="min-w-0">
                     <span class="flex flex-wrap items-center gap-2">
-                      <strong class="block text-sm">Episode {release.episode}</strong>
+                      <strong class="block text-sm">{heading}</strong>
                       {#if releasedToday}<CheckCircle2 class="size-4 text-chart-1" aria-label="Released today" />{/if}
                     </span>
                     {#if supplement?.title}
@@ -183,7 +189,7 @@
                   <label class="inline-flex items-center gap-2.5 text-xs font-medium text-(--text)/55">
                     <Switch
                       checked={watched}
-                      aria-label={watched ? `Mark episode ${release.episode} as unwatched` : `Mark episode ${release.episode} as watched`}
+                      aria-label={`Mark ${subject} as ${watched ? 'unwatched' : 'watched'}`}
                       onCheckedChange={(checked) => {
                         if (checked !== watched && libraryEntry) onToggleWatched(libraryEntry.slug, release.episode);
                       }}
@@ -201,7 +207,7 @@
                   class="gap-2"
                   disabled={!preferred || playingKey === releaseKey || placement === 'queued'}
                   title={label}
-                  aria-label={`${label}: episode ${release.episode}${placement === 'play' && resumeAt ? ` at ${formatPlaybackTime(resumeAt)}` : ''}`}
+                  aria-label={`${label}: ${subject}${placement === 'play' && resumeAt ? ` at ${formatPlaybackTime(resumeAt)}` : ''}`}
                   onclick={() => void playRelease(releaseKey, release, preferred)}
                 >
                   {#if playingKey === releaseKey}<Spinner class="size-3.5" />{:else}<action.icon class="size-3.5" fill={placement === 'play' ? 'currentColor' : 'none'} />{/if}
