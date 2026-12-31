@@ -247,7 +247,19 @@ class StreamsPlugin(private val activity: Activity) : Plugin(activity) {
     @ActivityCallback
     fun providersSelected(invoke: Invoke, result: ActivityResult) {
         if (result.resultCode != Activity.RESULT_OK) return invoke.resolve()
-        fileTask(invoke) { invoke.resolve(documents.readProviders(result.data?.data)) }
+        fileTask(invoke) { invoke.resolve(documents.readNamed(result.data?.data, 256 * 1024)) }
+    }
+
+    @Command
+    fun chooseVpn(invoke: Invoke) {
+        if (hasPicker()) return picker(invoke, false, "", "*/*", "vpnSelected")
+        invoke.reject("This device cannot open files. Copy the VPN from a linked device instead.")
+    }
+
+    @ActivityCallback
+    fun vpnSelected(invoke: Invoke, result: ActivityResult) {
+        if (result.resultCode != Activity.RESULT_OK) return invoke.resolve()
+        fileTask(invoke) { invoke.resolve(documents.readNamed(result.data?.data, 16 * 1024)) }
     }
 
     @Command

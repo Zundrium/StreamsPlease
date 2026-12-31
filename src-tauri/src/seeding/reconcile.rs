@@ -91,8 +91,8 @@ impl SeedingManager {
     async fn update_activity(&self, snapshot: &TorrentSnapshot, action: SeedAction) {
         let id = TorrentIdOrHash::Id(snapshot.id);
         let result = match action {
-            SeedAction::Resume => self.api.api_torrent_action_start(id).await,
-            SeedAction::Pause => self.api.api_torrent_action_pause(id).await,
+            SeedAction::Resume => self.engine.api().api_torrent_action_start(id).await,
+            SeedAction::Pause => self.engine.api().api_torrent_action_pause(id).await,
             SeedAction::Keep | SeedAction::Remove => return,
         };
         if let Err(error) = result {
@@ -119,8 +119,9 @@ impl SeedingManager {
     async fn delete_torrent(&self, info_hash: &str) -> Result<(), String> {
         let id20 = TorrentIdOrHash::parse(info_hash)
             .map_err(|error| format!("The episode identifier is invalid: {error}"))?;
-        if self.api.mgr_handle(id20).is_ok() {
-            self.api
+        if self.engine.api().mgr_handle(id20).is_ok() {
+            self.engine
+                .api()
                 .api_torrent_action_delete(id20)
                 .await
                 .map_err(|error| format!("The cached episode could not be removed: {error}"))?;

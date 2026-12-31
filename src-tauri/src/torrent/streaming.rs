@@ -11,33 +11,45 @@ use super::{
     episode,
     source::{fallback_magnet, SourceTorrents, VerifiedTorrent},
 };
-use crate::providers::TorrentSource;
+use crate::{
+    providers::TorrentSource,
+    vpn::{route_magnet, route_torrent},
+};
 
 type StreamResult = Result<ApiAddTorrentResponse, String>;
 
 const MAGNET_TIMEOUT: Duration = Duration::from_secs(45);
 const FALLBACK_TIMEOUT: Duration = Duration::from_secs(20);
 
+pub(super) struct Engine<'a> {
+    pub api: &'a Api,
+    pub sources: &'a SourceTorrents,
+    pub tunnelled: bool,
+}
+
 struct Selection<'a> {
     api: &'a Api,
+    tunnelled: bool,
     info_hash: &'a str,
     episode: Option<&'a str>,
 }
 
-pub(super) async fn start_streaming_torrent(
-    api: &Api,
-    sources: &SourceTorrents,
-    magnet: &str,
-    info_hash: &str,
-    episode: Option<&str>,
-) -> StreamResult {
-    let selection = Selection {
-        api,
-        info_hash,
-        episode,
-    };
-    let response = selection.open(sources, magnet).await?;
-    resume_cached(api, response).await
+impl Engine<'_> {
+    pub(super) async fn start(
+        &self,
+        magnet: &str,
+        info_hash: &str,
+        episode: Option<&str>,
+    ) -> StreamResult {
+        let selection = Selection {
+            api: self.api,
+            tunnelled: self.tunnelled,
+            info_hash,
+            episode,
+        };
+        let response = selection.open(self.sources, magnet).await?;
+        resume_cached(self.api, response).await
+    }
 }
 
 async fn resume_cached(api: &Api, response: ApiAddTorrentResponse) -> StreamResult {
@@ -116,8 +128,7 @@ impl Selection<'_> {
 
     async fn open_verified(&self, torrent: &VerifiedTorrent) -> StreamResult {
         let selected = self.choose(&torrent.files)?;
-        let source = AddTorrent::from_bytes(torrent.bytes.clone());
-        self.start(source, selected, None).await
+        self.start(&torrent.bytes, selected, None).await
     }
 
     async fn open_magnet(&self, magnet: &str, hash: Id20, timeout: Duration) -> StreamResult {
@@ -125,17 +136,27 @@ impl Selection<'_> {
         verify_metadata(&metadata, hash)?;
         let files = super::files::checked_files(&metadata.info)?;
         let selected = self.choose(&files)?;
-        let torrent = AddTorrent::from_bytes(metadata.torrent_bytes);
-        self.start(torrent, selected, Some(metadata.seen_peers))
-            .await
+        let peers = Some(metadata.seen_peers);
+        self.start(&metadata.torrent_bytes, selected, peers).await
+    }
+
+    fn routed_torrent(&self, torrent: &[u8]) -> Result<Vec<u8>, String> {
+        if self.tunnelled {
+            return route_torrent(torrent);
+        }
+        Ok(torrent.to_vec())
+    }
+
+    fn routed(&self, magnet: &str) -> Result<String, String> {
+        if self.tunnelled {
+            return route_magnet(magnet);
+        }
+        Ok(magnet.into())
     }
 
     async fn metadata(&self, magnet: &str, timeout: Duration) -> Result<ListOnlyResponse, String> {
-        let options = AddTorrentOptions {
-            list_only: true,
-            sub_folder: Some(self.info_hash.into()),
-            ..Default::default()
-        };
+        let options = listing_options(self.info_hash);
+        let magnet = self.routed(magnet)?;
         let session = self.api.session();
         let request = session.add_torrent(AddTorrent::from_url(magnet), Some(options));
         let result = tokio::time::timeout(timeout, request).await.map_err(|_| {
@@ -154,13 +175,14 @@ impl Selection<'_> {
 
     async fn start(
         &self,
-        torrent: AddTorrent<'_>,
+        torrent: &[u8],
         selected: usize,
         initial_peers: Option<Vec<SocketAddr>>,
     ) -> StreamResult {
+        let torrent = self.routed_torrent(torrent)?;
         let options = selected_options(self.info_hash, selected, initial_peers);
         self.api
-            .api_add_torrent(torrent, Some(options))
+            .api_add_torrent(AddTorrent::from_bytes(torrent), Some(options))
             .await
             .map_err(|error| format!("The video could not be started: {error}"))
     }
@@ -200,6 +222,14 @@ fn verify_metadata(metadata: &ListOnlyResponse, hash: Id20) -> Result<(), String
         return Err("The received metadata does not match the selected torrent.".into());
     }
     Ok(())
+}
+
+fn listing_options(hash: &str) -> AddTorrentOptions {
+    AddTorrentOptions {
+        list_only: true,
+        sub_folder: Some(hash.into()),
+        ..Default::default()
+    }
 }
 
 fn selected_options(

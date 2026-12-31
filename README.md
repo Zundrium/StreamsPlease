@@ -53,6 +53,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 
 ### In-app playback
 
+- **VPN for torrents.** Click the shield next to **My devices** and add the WireGuard details of your VPN provider. Downloads and uploads then use their own VPN connection, while the rest of your PC does not. Torrents wait when the VPN drops. Linked devices can copy the VPN.
 - **Instant streaming.** Playback starts while the torrent downloads, and seeking jumps the download to the part you want.
 - **mpv inside.** Both platforms use in-process libmpv for episodes, including embedded subtitles and multiple audio tracks. Hardware decoding depends on the device.
 - **Responsive controls.** Phones get bottom navigation in portrait, touch-sized player controls and a compact landscape layout. The same interface adapts to tablets and resizable desktop windows.
@@ -165,7 +166,7 @@ For Android, follow the [toolchain setup](docs/development.md#android-apks), the
 StreamsPlease is a player. It hosts, bundles and recommends no sources, ships with no media, and runs no servers that distribute any.
 
 - You are responsible for the sources you add and for what you watch with them. Use the app only for content you are authorized to access, and follow the laws that apply where you live.
-- BitTorrent uploads the pieces you receive to other peers. Your IP address is visible to those peers and, in a room, to the other participants.
+- BitTorrent uploads the pieces you receive to other peers. Your IP address is visible to those peers and, in a room, to the other participants. With the built-in VPN on, peers see the address of the VPN server instead. Search, rooms and device sync keep using your normal connection.
 - StreamsPlease is an independent project. It is not affiliated with or endorsed by AniList, AniSkip, MyAnimeList, Jikan, Kitsu, YouTube, or any rights holder. Their names, data, and artwork belong to their owners.
 - The software comes without warranty, as stated in the license.
 

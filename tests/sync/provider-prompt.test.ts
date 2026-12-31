@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { BackendCall } from '$lib/backend/command-contract';
 import { DEFAULT_SETTINGS } from '$lib/settings/preferences';
 import { profilePreferences } from '$lib/sync/profile';
 import { ProviderPrompt } from '$lib/sync/provider-prompt.svelte';
 import { ProviderConfigStore } from '$lib/torrent/provider-config.svelte';
+import { VpnStore } from '$lib/vpn/store.svelte';
+import type { VpnOffer, VpnStatus } from '$lib/vpn/types';
 import type { ProviderConfig, ProviderOffer } from '$lib/torrent/types';
 import { indexProvider, providerConfig } from '../support/torrent-providers.ts';
 import { fakeBackend } from './fake-backend.ts';
@@ -19,16 +22,71 @@ function reply<T>(answers: (T | Error)[]): T {
   return answer;
 }
 
+const noVpn: VpnStatus = { name: null, server: null, enabled: false, connection: 'off', error: null };
+const vpnOffer: VpnOffer = { name: 'nl.conf', server: 'nl.example.com' };
+
+async function loadedStore(call: BackendCall) {
+  const store = new ProviderConfigStore(() => undefined, call, async () => () => undefined);
+  await store.load();
+  return store;
+}
+
+async function setupVpn(own: ProviderConfig | null, offers: (VpnOffer | null | Error)[], current = noVpn) {
+  const calls: string[] = [];
+  const log = <T>(name: string, value: T): T => { calls.push(name); return value; };
+  const call = fakeBackend({
+    provider_config: () => own,
+    vpn_status: () => current,
+    device_provider_offer: () => log('providers', example),
+    device_provider_copy: () => log('copy providers', providerConfig([indexProvider])),
+    device_vpn_offer: () => { calls.push('vpn'); return reply(offers); },
+    device_vpn_copy: () => log('copy vpn', { ...noVpn, ...vpnOffer, enabled: true })
+  });
+  const vpn = new VpnStore(undefined, call);
+  const store = await loadedStore(call);
+  return { calls, vpn, prompt: new ProviderPrompt(store, vpn, call, async () => undefined) };
+}
+
+test('a new link offers the VPN with the providers and copies only the selection', async () => {
+  const { calls, prompt, vpn } = await setupVpn(null, [vpnOffer]);
+  await prompt.ask(device);
+  assert.deepEqual([prompt.offer, prompt.vpnOffer], [example, vpnOffer]);
+  prompt.useProviders = false;
+  await prompt.copy();
+  assert.deepEqual(calls, ['providers', 'vpn', 'copy vpn']);
+  assert.equal(vpn.configured, true);
+  prompt.dismiss();
+  assert.equal(prompt.waiting, false);
+});
+
+test('a device with providers is still offered a VPN once it lacks one', async () => {
+  const own = providerConfig([indexProvider]);
+  const missing = await setupVpn(own, [new Error('Not reachable'), vpnOffer]);
+  await missing.prompt.ask(device);
+  assert.deepEqual(missing.calls, ['vpn', 'vpn']);
+  assert.equal(missing.prompt.waiting, true);
+  const present = await setupVpn(own, [vpnOffer], { ...noVpn, ...vpnOffer });
+  await present.prompt.ask(device);
+  assert.deepEqual(present.calls, []);
+});
+
+test('an older device without VPN support still shares its providers at once', async () => {
+  const { calls, prompt } = await setupVpn(null, [new Error('Update StreamsPlease on Desktop first.')]);
+  await prompt.ask(device);
+  assert.deepEqual(calls, ['providers', 'vpn']);
+  assert.deepEqual([prompt.offer, prompt.vpnOffer, prompt.waiting], [example, null, true]);
+});
+
 async function setup(offers: Answer[], own: ProviderConfig | null = null, copies: (ProviderConfig | Error)[] = [providerConfig([indexProvider])]) {
   const calls: string[] = [];
   const call = fakeBackend({
     provider_config: () => own,
+    vpn_status: () => ({ ...noVpn, ...vpnOffer }),
     device_provider_offer: args => { calls.push('offer ' + args.device); return reply(offers); },
     device_provider_copy: args => { calls.push('copy ' + args.device); return reply(copies); }
   });
-  const store = new ProviderConfigStore(() => undefined, call, async () => () => undefined);
-  await store.load();
-  return { calls, store, prompt: new ProviderPrompt(store, call, async () => undefined) };
+  const store = await loadedStore(call);
+  return { calls, store, prompt: new ProviderPrompt(store, new VpnStore(undefined, call), call, async () => undefined) };
 }
 
 test('a new link asks for the offer and copies only after a choice', async () => {

@@ -32,6 +32,10 @@ import { TrailerSession } from '$lib/app/playback/trailer-session.svelte';
 import { VideoLayout } from '$lib/app/playback/video-layout.svelte';
 import { PlaybackPreferences } from '$lib/app/preferences.svelte';
 import { Presence } from '$lib/app/presence.svelte';
+import { startPolling } from '$lib/async/polling';
+import { VpnStore, setVpn } from '$lib/vpn/store.svelte';
+
+const VPN_POLL_MS = 2_000;
 
 export class AppSession {
   view = $state<AppView>('library');
@@ -119,7 +123,8 @@ export class AppSession {
       if (playing && this.engine.current) this.room.adopt(playing, this.sharing.local, this.engine.playback.speed);
     }
   });
-  readonly providerPrompt = new ProviderPrompt(this.providers, callBackend);
+  readonly vpn = new VpnStore(() => void this.reopenEpisode());
+  readonly providerPrompt = new ProviderPrompt(this.providers, this.vpn, callBackend);
   readonly profile: ReturnType<typeof connectProfileSync> = connectProfileSync(
     this.library, this.ratings, this.social, this.preferences.apply, friends => this.together.applyFriends(friends), {
       room: () => this.room.inRoom ? this.room.generation : null,
@@ -148,10 +153,9 @@ export class AppSession {
   readonly providerPromptOpen = $derived(this.providersOffered && !this.panelOpen && !this.ratingDialog);
 
   constructor() {
-    setRatings(this.ratings);
-    setTogether(this.together);
-    setProviderConfig(this.providers);
+    this.shareStores();
     $effect(this.providers.connect);
+    $effect(this.watchVpn);
     $effect(() => {
       const id = this.social.id;
       untrack(() => this.ratings.connect(id));
@@ -161,6 +165,23 @@ export class AppSession {
       if (this.providersOffered && this.together.panel === 'devices') untrack(() => this.together.close());
     });
   }
+
+  private shareStores() {
+    setRatings(this.ratings);
+    setTogether(this.together);
+    setProviderConfig(this.providers);
+    setVpn(this.vpn);
+  }
+
+  private async reopenEpisode() {
+    if (!this.engine.ownsPlayer) return;
+    this.episodes.startPaused = this.engine.playback.paused;
+    await this.engine.reopen();
+  }
+
+  private readonly watchVpn = () => {
+    if (!this.hidden) return startPolling(this.vpn.load, VPN_POLL_MS);
+  };
 
   private handleRoomClosure() {
     if (this.room.closeReason) untrack(() => void this.together.closed());

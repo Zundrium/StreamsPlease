@@ -14,6 +14,7 @@ use crate::{
     profile_sync::{has_file, ProfileLink, WRONG_FILE},
     providers::{set_config, ConfigSummary, ProviderOffer, ProviderState},
     room::parse_invite,
+    vpn::{set_file, VpnOffer, VpnState, VpnStatus},
 };
 
 mod client;
@@ -101,6 +102,7 @@ impl Links {
 pub struct Devices {
     directory: PathBuf,
     providers: Arc<ProviderState>,
+    vpn: Arc<VpnState>,
     network: Network,
     links: Mutex<Links>,
     events: SyncMutex<Option<EventSink>>,
@@ -126,10 +128,11 @@ fn link(store: &Store) -> ProfileLink {
 }
 
 impl Devices {
-    pub fn new(directory: PathBuf, providers: Arc<ProviderState>) -> Self {
+    pub fn new(directory: PathBuf, providers: Arc<ProviderState>, vpn: Arc<VpnState>) -> Self {
         Self {
             directory,
             providers,
+            vpn,
             network: Network::default(),
             links: Mutex::default(),
             events: SyncMutex::default(),
@@ -374,6 +377,24 @@ pub async fn device_provider_copy(
 ) -> Result<Option<ConfigSummary>, String> {
     let shared = devices.provider_copy(&device).await?;
     set_config(&app, devices.providers.clone(), shared).await
+}
+
+#[tauri::command]
+pub async fn device_vpn_offer(
+    devices: State<'_, Arc<Devices>>,
+    device: String,
+) -> Result<Option<VpnOffer>, String> {
+    devices.vpn_offer(&device).await
+}
+
+#[tauri::command]
+pub async fn device_vpn_copy(
+    app: AppHandle,
+    devices: State<'_, Arc<Devices>>,
+    device: String,
+) -> Result<VpnStatus, String> {
+    let file = devices.vpn_copy(&device).await?;
+    set_file(&app, file).await
 }
 
 #[cfg(target_os = "android")]

@@ -1,14 +1,15 @@
 <script lang="ts">
-  import { BookOpen, CalendarDays, CircleUserRound, DoorOpen, MonitorPlay, MonitorSmartphone, Search, Sparkles, Users } from '@lucide/svelte';
+  import { BookOpen, CalendarDays, CircleUserRound, DoorOpen, MonitorPlay, MonitorSmartphone, Search, ShieldCheck, Sparkles, Users } from '@lucide/svelte';
   import { Button } from '$lib/ui/button';
   import { Tabs, TabsList, TabsTrigger } from '$lib/ui/tabs';
   import TransferSpeeds from '$lib/app/TransferSpeeds.svelte';
   import WindowControls from '$lib/app/WindowControls.svelte';
   import logoUrl from '$lib/assets/logo.png';
   import { isDesktop } from '$lib/backend/invoke';
+  import type { VpnStore } from '$lib/vpn/store.svelte';
   import type { AppView } from '$lib/app/navigation';
 
-  let { activeView, onNavigate, overVideo, visible, fullscreen, roomPeople, online, devicesOnline, onOpenDevices, onOpenRoom, onOpenFriends }: {
+  let { activeView, onNavigate, overVideo, visible, fullscreen, roomPeople, online, devicesOnline, vpn, onOpenDevices, onOpenVpn, onOpenRoom, onOpenFriends }: {
     activeView: AppView;
     onNavigate: (view: AppView) => void;
     overVideo: boolean;
@@ -17,13 +18,21 @@
     roomPeople: number;
     online: boolean;
     devicesOnline: number;
+    vpn: VpnStore;
     onOpenDevices: () => void;
+    onOpenVpn: () => void;
     onOpenRoom: () => void;
     onOpenFriends: () => void;
   } = $props();
 
   const dragRegion = $derived(fullscreen ? undefined : '');
   const windowButtons = $derived(isDesktop() && !fullscreen);
+  const vpnDot = $derived.by(() => {
+    if (vpn.switching) return 'bg-amber-400';
+    if (vpn.status?.connection === 'connected') return 'bg-chart-2';
+    if (vpn.status?.connection === 'blocked' || vpn.status?.error) return 'bg-red-500';
+    return vpn.status?.connection === 'connecting' ? 'bg-amber-400' : '';
+  });
   const views = [
     { id: 'player', label: 'Player', icon: MonitorPlay },
     { id: 'library', label: 'Library', icon: BookOpen },
@@ -54,6 +63,14 @@
     </TabsList>
   </Tabs>
   <div class="ml-auto flex shrink-0 items-center min-[26rem]:gap-1 [&_button]:transition-colors {windowButtons ? 'max-[24rem]:[&_button]:size-9' : ''}">
+    <Button variant="ghost" size="icon" class="shrink-0 bg-transparent" aria-label="VPN" aria-haspopup="dialog" aria-describedby="vpn-status"
+      title={`VPN · ${vpn.label}`} onclick={onOpenVpn}>
+      <span class="relative">
+        <ShieldCheck class="size-5" />
+        {#if vpnDot}<span class="absolute -bottom-0.5 -right-0.5 size-2 rounded-full {vpnDot}"></span>{/if}
+        <span class="sr-only" id="vpn-status">{vpn.label}</span>
+      </span>
+    </Button>
     <Button variant="ghost" size="icon" class="bg-transparent" aria-label="My devices" aria-haspopup="dialog" aria-describedby={devicesOnline ? 'devices-online' : undefined}
       title={devicesOnline ? `My devices · ${devicesOnline} online` : 'My devices'} onclick={onOpenDevices}>
       <span class="relative">

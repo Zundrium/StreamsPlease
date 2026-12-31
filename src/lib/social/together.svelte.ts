@@ -51,7 +51,7 @@ type Options = QueuePlayback & {
 };
 
 export class WatchTogether {
-  panel = $state<'room' | 'friends' | 'queue' | 'invite' | 'sync' | 'devices' | null>(null);
+  panel = $state<'room' | 'friends' | 'queue' | 'invite' | 'sync' | 'devices' | 'vpn' | null>(null);
   picker = $state<'invite' | 'sync'>('invite');
   target = $state.raw<Series | null>(null);
   readonly series: SharedSeries;

@@ -7,6 +7,7 @@ import { checkFixture, checkControls, checkRemoval } from './controls.mjs';
 import { checkRoom } from './room.mjs';
 import { checkNearby } from './nearby.mjs';
 import { checkTrailer } from './trailer.mjs';
+import { checkVpn } from './vpn.mjs';
 
 async function exercise(run) {
   await withPlayer(run, 'host', async host => {
@@ -18,6 +19,7 @@ async function exercise(run) {
         await checkRoom(host.page, guest.page);
       });
     }
+    if (process.argv.includes('--vpn')) await checkVpn(host.page);
     if (process.argv.includes('--trailer')) await checkTrailer(host.page);
     await checkRemoval(host.page);
   });

@@ -17,6 +17,7 @@
   import DevicesPanel from '$lib/sync/components/DevicesPanel.svelte';
   import ProviderPrompt from '$lib/sync/components/ProviderPrompt.svelte';
   import SocialNotices from '$lib/social/components/SocialNotices.svelte';
+  import VpnPanel from '$lib/vpn/components/VpnPanel.svelte';
   import UpdateStatus from '$lib/updates/components/UpdateStatus.svelte';
 
   const app = new AppSession();
@@ -68,6 +69,8 @@
     devicesOnline={profile.handoff.onlineCount}
     roomPeople={room.active ? room.roster.length : 0}
     onOpenDevices={() => (together.panel = 'devices')}
+    vpn={app.vpn}
+    onOpenVpn={() => (together.panel = 'vpn')}
     onOpenRoom={() => (together.panel = 'room')}
     onOpenFriends={() => (together.panel = 'friends')}
   />
@@ -174,6 +177,7 @@
     {#snippet devices()}
       <DevicesPanel {presence} handoff={profile.handoff} />
     {/snippet}
+    {#snippet vpn()}<VpnPanel />{/snippet}
   </RoomPanel>
 {:else}
   <SocialNotices centered={app.playerVisible} />

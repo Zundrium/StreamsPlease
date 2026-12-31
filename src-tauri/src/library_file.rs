@@ -8,11 +8,22 @@ use tauri_plugin_dialog::{DialogExt, FilePath};
 
 use crate::providers::is_slug;
 
+const MAX_NAME_CHARS: usize = 120;
 const LIBRARY_EXPORT_FORMAT: &str = "streamsplease-library";
 const LIBRARY_EXPORT_VERSION: u64 = 1;
 const MAX_LIBRARY_FILE_BYTES: usize = 5_000_000;
 const MAX_LIBRARY_ENTRIES: usize = 10_000;
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+
+pub(crate) fn clean_file_name(path: &str, fallback: &str) -> String {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
+    let plain = name.chars().filter(|letter| !letter.is_control());
+    let name: String = plain.take(MAX_NAME_CHARS).collect();
+    match name.trim() {
+        "" => fallback.into(),
+        name => name.into(),
+    }
+}
 
 fn validate_library_export(source: &str) -> Result<(), String> {
     if source.len() > MAX_LIBRARY_FILE_BYTES {
@@ -165,15 +176,23 @@ fn export_library(app: &tauri::AppHandle, contents: &str) -> Result<bool, String
 }
 
 #[cfg(desktop)]
-pub(crate) fn pick_json(app: &tauri::AppHandle, title: &str) -> Result<Option<PathBuf>, String> {
+pub(crate) fn pick_file(
+    app: &tauri::AppHandle,
+    title: &str,
+    kind: &str,
+    extension: &str,
+) -> Result<Option<PathBuf>, String> {
     let dialog = app.dialog().file().set_title(title);
-    let Some(path) = dialog.add_filter("JSON", &["json"]).blocking_pick_file() else {
-        return Ok(None);
-    };
-    let path = path
-        .into_path()
-        .map_err(|error| format!("The selected file is unavailable: {error}"))?;
-    json_file_path(path, false).map(Some)
+    let path = dialog.add_filter(kind, &[extension]).blocking_pick_file();
+    path.map(FilePath::into_path)
+        .transpose()
+        .map_err(|error| format!("The selected file is unavailable: {error}"))
+}
+
+#[cfg(desktop)]
+pub(crate) fn pick_json(app: &tauri::AppHandle, title: &str) -> Result<Option<PathBuf>, String> {
+    let path = pick_file(app, title, "JSON", "json")?;
+    path.map(|path| json_file_path(path, false)).transpose()
 }
 
 #[cfg(desktop)]

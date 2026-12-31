@@ -289,6 +289,10 @@ export class EpisodeEngine {
       .catch(reason => this.fail(errorMessage(reason)));
   }
 
+  async reopen() {
+    if (isTauri() && this.current && this.phase !== 'connecting') await this.retry(this.current);
+  }
+
   async retry(torrent: CurrentTorrent) {
     this.error = '';
     this.stream.restart();

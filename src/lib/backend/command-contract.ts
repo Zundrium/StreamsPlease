@@ -25,6 +25,7 @@ import type { MobileAction } from '$lib/player/android/actions';
 import type { RoomHostResult, RoomJoinResult } from '$lib/room/results';
 import type { NearbyTarget } from '$lib/nearby/types';
 import type { RuntimeInfo } from '$lib/backend/runtime';
+import type { VpnDraft, VpnOffer, VpnStatus } from '$lib/vpn/types';
 import type { UpdateCheckResult, UpdateDownloadEvent } from '$lib/updates/types';
 
 type Command<Args, Result> = { args: Args; result: Result };
@@ -72,6 +73,13 @@ export type BackendCommands = {
   device_answer: Command<{ device: string; invite: string | null }, void>;
   device_provider_offer: Command<{ device: string }, ProviderOffer | null>;
   device_provider_copy: Command<{ device: string }, ProviderConfig>;
+  device_vpn_offer: Command<{ device: string }, VpnOffer | null>;
+  device_vpn_copy: Command<{ device: string }, VpnStatus>;
+  vpn_status: Command<NoArgs, VpnStatus>;
+  vpn_set: Command<{ draft: VpnDraft }, VpnStatus>;
+  vpn_choose: Command<NoArgs, VpnDraft | null>;
+  vpn_enable: Command<{ enabled: boolean }, VpnStatus>;
+  vpn_remove: Command<NoArgs, VpnStatus>;
   rating_mappings: Command<{ source: 'anilist' | 'myanimelist'; ids: number[] }, RatingMapping[]>;
   export_mal_ratings: Command<{ ratings: MalRating[] }, boolean>;
   catalog_providers: Command<NoArgs, unknown>;

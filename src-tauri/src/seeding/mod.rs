@@ -7,22 +7,25 @@ mod snapshot;
 
 use std::{
     collections::{HashMap, HashSet},
+    future::Future,
     num::NonZeroU32,
     path::{Path, PathBuf},
     sync::Arc,
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use librqbit::api::{Api, TorrentIdOrHash};
 use tauri::State;
 use tokio::sync::Mutex;
 
-use crate::torrent::TorrentState;
+use crate::torrent::{EngineSlot, TorrentState};
 use ledger::{Ledger, LEDGER_FILE_NAME};
 use policy::{validate_target_ratio, validate_upload_limit};
 
 pub use cache::{prepare_session_directory, purge_orphaned_media};
 pub use overview::SeedingOverview;
+
+const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
 
 struct SeedingState {
     ledger: Ledger,
@@ -45,7 +48,7 @@ impl SeedingState {
 }
 
 pub struct SeedingManager {
-    api: Api,
+    engine: Arc<EngineSlot>,
     download_dir: PathBuf,
     ledger_path: PathBuf,
     inner: Mutex<SeedingState>,
@@ -71,12 +74,12 @@ fn apply_upload_limit(api: &Api, limit: Option<u32>) {
 }
 
 impl SeedingManager {
-    pub fn new(api: Api, download_dir: PathBuf, ledger_dir: &Path) -> Arc<Self> {
+    pub fn new(engine: Arc<EngineSlot>, download_dir: PathBuf, ledger_dir: &Path) -> Arc<Self> {
         let ledger_path = ledger_dir.join(LEDGER_FILE_NAME);
         let ledger = Ledger::read(&ledger_path);
-        apply_upload_limit(&api, ledger.upload_limit_bps);
+        apply_upload_limit(&engine.api(), ledger.upload_limit_bps);
         Arc::new(Self {
-            api,
+            engine,
             download_dir,
             ledger_path,
             inner: Mutex::new(SeedingState::new(ledger)),
@@ -84,10 +87,29 @@ impl SeedingManager {
     }
 
     fn info_hash_for_id(&self, id: usize) -> Option<String> {
-        self.api
+        self.engine
+            .api()
             .mgr_handle(TorrentIdOrHash::Id(id))
             .ok()
             .map(|handle| handle.info_hash().as_string())
+    }
+
+    pub async fn pause_during<T>(&self, change: impl Future<Output = T>) -> T {
+        let mut inner = self.inner.lock().await;
+        inner.record_uploads(&self.snapshots());
+        let result = change.await;
+        inner.seen_uploaded.clear();
+        apply_upload_limit(&self.engine.api(), inner.ledger.upload_limit_bps);
+        result
+    }
+
+    pub async fn wait_for_active(&self) {
+        let active = self.inner.lock().await.active.clone();
+        let api = self.engine.api();
+        let ids = active.iter().flat_map(|hash| TorrentIdOrHash::parse(hash));
+        for handle in ids.flat_map(|id| api.mgr_handle(id)) {
+            let _ = tokio::time::timeout(CHECK_TIMEOUT, handle.wait_until_initialized()).await;
+        }
     }
 
     pub async fn begin_stream(&self, info_hash: &str) {
@@ -157,7 +179,7 @@ impl SeedingManager {
         {
             let mut inner = self.inner.lock().await;
             inner.ledger.upload_limit_bps = limit;
-            apply_upload_limit(&self.api, limit);
+            apply_upload_limit(&self.engine.api(), limit);
             inner.dirty = true;
             self.save_locked(&mut inner, true).await;
         }

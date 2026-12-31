@@ -2,13 +2,30 @@ use librqbit::{
     api::{Api, TorrentIdOrHash},
     http_api::{HttpApi, HttpApiOptions},
 };
+use tauri::async_runtime::JoinHandle;
 use tokio::net::TcpListener;
 
-pub(super) async fn start(api: Api) -> Result<u16, String> {
-    let listener = bind_local().await?;
-    let addr = listener.local_addr().map_err(|error| error.to_string())?;
-    tauri::async_runtime::spawn(serve(api, listener));
-    Ok(addr.port())
+pub(super) struct StreamServer {
+    pub port: u16,
+    task: JoinHandle<()>,
+}
+
+impl StreamServer {
+    pub(super) async fn start(api: Api) -> Result<Self, String> {
+        let listener = bind_local().await?;
+        let addr = listener.local_addr().map_err(|error| error.to_string())?;
+        let task = tauri::async_runtime::spawn(serve(api, listener));
+        Ok(Self {
+            port: addr.port(),
+            task,
+        })
+    }
+}
+
+impl Drop for StreamServer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
 }
 
 async fn bind_local() -> Result<TcpListener, String> {

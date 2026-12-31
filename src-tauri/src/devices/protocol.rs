@@ -12,9 +12,11 @@ use crate::{
     profile_sync::profile_id,
     providers::{ConfigFile, ProviderOffer},
     room::{clean_name, is_playhead, validate_media, RoomMedia},
+    vpn::{VpnFile, VpnOffer},
 };
 
-pub const ALPN: &[u8] = b"streamsplease/devices/7";
+pub const ALPN: &[u8] = b"streamsplease/devices/8";
+const GROUP_ALPN: &[u8] = b"streamsplease/devices/7";
 const FILE_ALPN: &[u8] = b"streamsplease/devices/6";
 const URL_ALPN: &[u8] = b"streamsplease/devices/5";
 const PROFILE_ALPN: &[u8] = b"streamsplease/devices/4";
@@ -24,6 +26,7 @@ pub const TRANSFER_TIMEOUT: Duration = Duration::from_secs(60);
 pub const MAX_HELLO_BYTES: usize = 1024;
 pub const MAX_MESSAGE_BYTES: usize = 20_000_000;
 const MAX_PROVIDER_BYTES: usize = 8 * 1024;
+const MAX_VPN_BYTES: usize = VpnFile::MAX_ENCODED_BYTES + MAX_PROVIDER_BYTES;
 const MAX_COPY_BYTES: usize = ConfigFile::MAX_ENCODED_BYTES + MAX_PROVIDER_BYTES;
 pub const OUTDATED: &str = "That device needs a newer StreamsPlease version.";
 pub const OUTDATED_PAIRING: &str = "Update StreamsPlease on the other device first.";
@@ -103,9 +106,15 @@ pub enum Request {
     ProviderOffer {},
     ProviderUrl {},
     ProviderCopy {},
+    VpnOffer {},
+    VpnCopy {},
 }
 
 impl Request {
+    pub(super) fn is_vpn(&self) -> bool {
+        matches!(self, Self::VpnOffer {} | Self::VpnCopy {})
+    }
+
     pub(super) fn is_provider(&self) -> bool {
         matches!(
             self,
@@ -115,7 +124,8 @@ impl Request {
 
     fn reply_bounds(&self) -> (Duration, usize) {
         match self {
-            Self::ProviderOffer {} => (HELLO_TIMEOUT, MAX_PROVIDER_BYTES),
+            Self::ProviderOffer {} | Self::VpnOffer {} => (HELLO_TIMEOUT, MAX_PROVIDER_BYTES),
+            Self::VpnCopy {} => (TRANSFER_TIMEOUT, MAX_VPN_BYTES),
             Self::Connect(_) | Self::Adopt { .. } => (TRANSFER_TIMEOUT, MAX_PROVIDER_BYTES),
             Self::ProviderCopy {} => (TRANSFER_TIMEOUT, MAX_COPY_BYTES),
             _ => (TRANSFER_TIMEOUT, MAX_MESSAGE_BYTES),
@@ -158,6 +168,12 @@ pub enum Reply {
     ProviderFile {
         file: ConfigFile,
     },
+    VpnOffer {
+        offer: Option<VpnOffer>,
+    },
+    VpnFile {
+        file: Option<VpnFile>,
+    },
     Expired {},
     Unlinked {},
 }
@@ -184,13 +200,17 @@ pub type Peers =
     std::sync::Arc<std::sync::Mutex<std::collections::HashMap<PublicKey, std::net::SocketAddr>>>;
 
 fn older_alpns() -> Vec<Vec<u8>> {
-    [FILE_ALPN, URL_ALPN, PROFILE_ALPN, LEGACY_ALPN]
+    [GROUP_ALPN, FILE_ALPN, URL_ALPN, PROFILE_ALPN, LEGACY_ALPN]
         .map(Vec::from)
         .into()
 }
 
+fn links_groups(alpn: &[u8]) -> bool {
+    [ALPN, GROUP_ALPN].contains(&alpn)
+}
+
 fn shares_files(alpn: &[u8]) -> bool {
-    [ALPN, FILE_ALPN].contains(&alpn)
+    links_groups(alpn) || alpn == FILE_ALPN
 }
 
 #[derive(Default)]
@@ -376,8 +396,11 @@ async fn exchange(connection: &Connection, request: &Request) -> Result<Reply, S
 }
 
 fn check_version(alpn: &[u8], request: &Request) -> Result<(), String> {
-    if matches!(request, Request::Connect(_)) && alpn != ALPN {
+    if matches!(request, Request::Connect(_)) && !links_groups(alpn) {
         return Err(OUTDATED_PAIRING.into());
+    }
+    if request.is_vpn() && alpn != ALPN {
+        return Err(OUTDATED.into());
     }
     if request.is_provider() && !shares_files(alpn) && alpn != URL_ALPN {
         return Err(OUTDATED.into());

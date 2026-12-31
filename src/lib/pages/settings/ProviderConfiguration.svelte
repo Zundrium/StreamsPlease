@@ -207,7 +207,7 @@
         </Alert>
       {/if}
     {/if}
-    <CopyConfiguration {active} />
+    <CopyConfiguration {active} {store} configured={Boolean(config)} />
     <p class="sr-only" role="status">{status}</p>
   </div>
 </SettingsSection>

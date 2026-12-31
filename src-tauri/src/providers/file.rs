@@ -4,8 +4,9 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::validate::MAX_DOCUMENT_BYTES;
+use crate::library_file::clean_file_name;
 
-const MAX_NAME_CHARS: usize = 120;
+const DEFAULT_NAME: &str = "providers.json";
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -14,26 +15,17 @@ pub struct ConfigFile {
     pub(super) document: String,
 }
 
-fn file_name(path: &str) -> String {
-    let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
-    let plain = name.chars().filter(|letter| !letter.is_control());
-    let name: String = plain.take(MAX_NAME_CHARS).collect();
-    match name.trim() {
-        "" => "providers.json".into(),
-        name => name.into(),
-    }
-}
-
 impl ConfigFile {
     pub(crate) const MAX_ENCODED_BYTES: usize = 2 * MAX_DOCUMENT_BYTES;
 
     pub(crate) fn new(name: &str, document: String) -> Self {
-        let name = file_name(name);
+        let name = clean_file_name(name, DEFAULT_NAME);
         Self { name, document }
     }
 
     pub(crate) fn is_valid(&self) -> bool {
-        file_name(&self.name) == self.name && self.document.len() <= MAX_DOCUMENT_BYTES
+        clean_file_name(&self.name, DEFAULT_NAME) == self.name
+            && self.document.len() <= MAX_DOCUMENT_BYTES
     }
 
     #[cfg(any(desktop, test))]

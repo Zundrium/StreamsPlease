@@ -58,7 +58,7 @@ fn snapshot(id: usize, handle: &ManagedTorrent) -> TorrentSnapshot {
 
 impl SeedingManager {
     pub(super) fn snapshots(&self) -> Vec<TorrentSnapshot> {
-        let handles = self.api.session().with_torrents(|torrents| {
+        let handles = self.engine.api().session().with_torrents(|torrents| {
             torrents
                 .map(|(id, handle)| (id, Arc::clone(handle)))
                 .collect::<Vec<_>>()

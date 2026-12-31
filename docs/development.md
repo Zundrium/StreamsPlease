@@ -48,12 +48,13 @@ npm run test:desktop
 npm run test:desktop -- --nearby
 npm run test:desktop -- --room
 npm run test:desktop -- --trailer
+npm run test:desktop -- --vpn
 npm run test:desktop -- --room --trailer
 ```
 
 The runner uses an isolated identifier, temporary application and WebView2 profiles, a loopback Vite server and a random loopback WebView debugging port. It removes the final episode, checks the empty player, closes the windows and removes the temporary profiles afterward.
 
-The room option launches a second app using `artifacts/desktop-target` for its Cargo cache. It exercises iroh, room readiness, queue permissions, host seek, guest playback control and the host leaving the player. The trailer option requires the live catalog and YouTube. It plays an official trailer twice, checks episode restoration after each play and cancels another search while it is still pending.
+The room option launches a second app using `artifacts/desktop-target` for its Cargo cache. It exercises iroh, room readiness, queue permissions, host seek, guest playback control and the host leaving the player. The VPN option turns a VPN without a reachable server on and off while a cached episode plays. The trailer option requires the live catalog and YouTube. It plays an official trailer twice, checks episode restoration after each play and cancels another search while it is still pending.
 
 Run `--nearby` separately with an active private IPv4 interface and multicast DNS available. It starts two isolated Windows apps and checks the title bar at small window sizes, local discovery, code comparison, refusal, retry and profile sync. It checks that **My devices** shows both devices online, disconnects one, then checks that the other reports it offline. Both windows only open **My devices**. The disconnected app joins the group of the app that is still linked. The Windows test uses the native desktop discovery backend for both apps.
 

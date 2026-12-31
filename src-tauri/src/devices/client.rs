@@ -11,6 +11,7 @@ use super::{
 use crate::{
     profile_sync::{profile_id, ProfileRead, WRONG_FILE},
     providers::{config_url, ProviderOffer, SharedConfig},
+    vpn::{VpnFile, VpnOffer},
 };
 
 impl Devices {
@@ -93,7 +94,7 @@ impl Devices {
         }
     }
 
-    async fn ask_providers(
+    async fn ask_setup(
         self: &Arc<Self>,
         store: &Store,
         device: &str,
@@ -115,7 +116,7 @@ impl Devices {
     ) -> Result<Option<ProviderOffer>, String> {
         let store = self.linked().await?;
         let request = Request::ProviderOffer {};
-        let reply = self.ask_providers(&store, device, request).await?;
+        let reply = self.ask_setup(&store, device, request).await?;
         reply.provider_offer()
     }
 
@@ -125,9 +126,25 @@ impl Devices {
     ) -> Result<SharedConfig, String> {
         let store = self.linked().await?;
         let request = Request::ProviderCopy {};
-        let reply = self.ask_providers(&store, device, request).await?;
+        let reply = self.ask_setup(&store, device, request).await?;
         let missing = || format!("{} has no provider configuration.", store.name(device));
         reply.provider_config()?.ok_or_else(missing)
+    }
+
+    pub(super) async fn vpn_offer(
+        self: &Arc<Self>,
+        device: &str,
+    ) -> Result<Option<VpnOffer>, String> {
+        let store = self.linked().await?;
+        let reply = self.ask_setup(&store, device, Request::VpnOffer {}).await?;
+        reply.vpn_offer()
+    }
+
+    pub(super) async fn vpn_copy(self: &Arc<Self>, device: &str) -> Result<VpnFile, String> {
+        let store = self.linked().await?;
+        let reply = self.ask_setup(&store, device, Request::VpnCopy {}).await?;
+        let missing = || format!("{} has no VPN configuration.", store.name(device));
+        reply.vpn_file()?.ok_or_else(missing)
     }
 }
 
@@ -148,6 +165,22 @@ impl Reply {
                 Ok(url.map(SharedConfig::Url))
             }
             Self::ProviderFile { file } if file.is_valid() => Ok(Some(SharedConfig::File(file))),
+            Self::Unlinked {} => Err(UNLINKED.into()),
+            _ => Err(UNEXPECTED.into()),
+        }
+    }
+
+    fn vpn_offer(self) -> Result<Option<VpnOffer>, String> {
+        match self {
+            Self::VpnOffer { offer } if offer.iter().all(VpnOffer::is_valid) => Ok(offer),
+            Self::Unlinked {} => Err(UNLINKED.into()),
+            _ => Err(UNEXPECTED.into()),
+        }
+    }
+
+    fn vpn_file(self) -> Result<Option<VpnFile>, String> {
+        match self {
+            Self::VpnFile { file } if file.iter().all(VpnFile::is_valid) => Ok(file),
             Self::Unlinked {} => Err(UNLINKED.into()),
             _ => Err(UNEXPECTED.into()),
         }

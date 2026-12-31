@@ -19,6 +19,7 @@ mod runtime;
 mod seeding;
 mod torrent;
 mod updates;
+mod vpn;
 
 const COMMANDS: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
     runtime::runtime_info,
@@ -59,6 +60,8 @@ const COMMANDS: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_han
     devices::device_answer,
     devices::device_provider_offer,
     devices::device_provider_copy,
+    devices::device_vpn_offer,
+    devices::device_vpn_copy,
     #[cfg(target_os = "android")]
     devices::device_scan,
     torrent::add_magnet,
@@ -106,6 +109,11 @@ const COMMANDS: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_han
     providers::provider_show,
     providers::provider_release_page,
     providers::provider_open_release,
+    vpn::vpn_status,
+    vpn::vpn_set,
+    vpn::vpn_choose,
+    vpn::vpn_enable,
+    vpn::vpn_remove,
 ];
 
 fn plugins() -> tauri::Builder<tauri::Wry> {
@@ -123,18 +131,24 @@ fn plugins() -> tauri::Builder<tauri::Wry> {
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     providers::start(app)?;
+    vpn::start(app)?;
     let torrent_state = torrent::TorrentState::new(app.handle())
         .map_err(|error| format!("initializing torrent engine: {error}"))?;
     let catalog_state = catalog::CatalogState::new()
         .map_err(|error| format!("initializing catalog providers: {error}"))?;
+    setup_updates(app)?;
+    app.manage(torrent_state);
+    app.manage(catalog_state);
+    Ok(setup_sharing(app)?)
+}
+
+fn setup_updates(app: &tauri::App) -> Result<(), String> {
     let updates = updates::UpdateState::new()
         .map_err(|error| format!("initializing app updates: {error}"))?;
     app.manage(updates);
     #[cfg(desktop)]
     app.manage(fullscreen::WindowedPlacement::default());
-    app.manage(torrent_state);
-    app.manage(catalog_state);
-    Ok(setup_sharing(app)?)
+    Ok(())
 }
 
 fn setup_sharing(app: &tauri::App) -> tauri::Result<()> {
@@ -142,7 +156,8 @@ fn setup_sharing(app: &tauri::App) -> tauri::Result<()> {
     app.manage(nearby::Nearby::default());
     let data_dir = app.path().app_local_data_dir()?;
     let providers = app.state::<Arc<providers::ProviderState>>().inner().clone();
-    app.manage(Arc::new(devices::Devices::new(data_dir, providers)));
+    let vpn = app.state::<Arc<vpn::VpnState>>().inner().clone();
+    app.manage(Arc::new(devices::Devices::new(data_dir, providers, vpn)));
     app.manage(room::RoomService::new());
     Ok(())
 }

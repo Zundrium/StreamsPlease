@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
-  import { AlertCircle, MonitorSmartphone, X } from '@lucide/svelte';
+  import { AlertCircle, MonitorSmartphone, ShieldCheck, X } from '@lucide/svelte';
   import { Alert, AlertDescription, AlertTitle } from '$lib/ui/alert';
   import { Button } from '$lib/ui/button';
   import { Card, CardContent } from '$lib/ui/card';
@@ -16,7 +16,7 @@
   import RoomStart from '$lib/room/components/RoomStart.svelte';
   import type { RoomCloseReason } from '$lib/room/protocol';
 
-  let { onAddSeries, devices }: { onAddSeries: () => void; devices: Snippet } = $props();
+  let { onAddSeries, devices, vpn }: { onAddSeries: () => void; devices: Snippet; vpn: Snippet } = $props();
   const together = getTogether();
   const { room, close: onClose } = together;
 
@@ -30,11 +30,12 @@
   };
 
   let dialog = $state<HTMLDivElement | null>(null);
-  const managing = $derived(together.panel === 'devices');
+  const managing = $derived(together.panel === 'devices' || together.panel === 'vpn');
   const notice = $derived(room.error || (room.closeReason ? CLOSE_MESSAGES[room.closeReason] : ''));
   const title = $derived.by(() => {
     switch (together.panel) {
       case 'devices': return 'My devices';
+      case 'vpn': return 'VPN for torrents';
       case 'friends': return 'Friends';
       case 'queue': return 'Up next';
       case 'sync': return 'Sync series';
@@ -68,7 +69,8 @@
   <Card class="max-h-full w-full min-w-0 max-w-lg gap-0 overflow-y-auto p-0 bg-(--bg-elevated) text-(--text) shadow-2xl {managing ? 'scroll-pt-20' : ''}" role="dialog" aria-modal="true" aria-labelledby="room-title">
     <div class="flex shrink-0 items-center justify-between gap-3 px-5 pt-5 {managing ? 'sticky top-0 z-10 bg-(--bg-elevated) pb-3' : ''}">
       <h2 id="room-title" class="flex min-w-0 items-center gap-2.5 text-xl font-semibold tracking-[-0.03em] wrap-anywhere">
-        {#if managing}<MonitorSmartphone class="size-5 shrink-0 text-chart-1" />{/if}
+        {#if together.panel === 'devices'}<MonitorSmartphone class="size-5 shrink-0 text-chart-1" />
+        {:else if managing}<ShieldCheck class="size-5 shrink-0 text-chart-1" />{/if}
         {title}
       </h2>
       <Button variant="ghost" size="icon" class="size-9" aria-label="Close" onclick={onClose}><X class="size-4" /></Button>
@@ -78,7 +80,9 @@
         <Alert variant="destructive"><AlertCircle class="size-5" /><AlertTitle>{room.closeReason ? 'The room closed' : 'That did not work'}</AlertTitle><AlertDescription>{notice}</AlertDescription></Alert>
       {/if}
 
-      {#if managing}
+      {#if together.panel === 'vpn'}
+        {@render vpn()}
+      {:else if managing}
         {@render devices()}
       {:else if together.panel === 'invite' && together.target}
         <InvitePicker series={together.target} />

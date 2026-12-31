@@ -1,4 +1,4 @@
-use std::{path::Path, time::Duration};
+use std::{path::Path, sync::Arc, time::Duration};
 
 use librqbit::{
     api::{ApiAddTorrentResponse, TorrentIdOrHash},
@@ -7,13 +7,17 @@ use librqbit::{
     AddTorrent, AddTorrentOptions, Api, Session, SessionOptions,
 };
 
+use tokio::net::TcpListener;
+
 use super::{
+    engine::{EngineSlot, TorrentEngine},
     session::restore_api,
     source::SourceTorrents,
     status::{PieceCache, Pieces, StreamStatus},
-    streaming::start_streaming_torrent,
+    streaming::Engine,
+    TorrentState, SWITCHING,
 };
-use crate::{providers::tests::configured, seeding::SeedingManager};
+use crate::{providers::tests::configured, seeding::SeedingManager, vpn::VpnState};
 
 pub(super) async fn offline_api(path: &Path) -> Api {
     let options = SessionOptions {
@@ -63,7 +67,12 @@ impl Season {
         &self,
         episode: Option<&str>,
     ) -> Result<ApiAddTorrentResponse, String> {
-        start_streaming_torrent(&self.api, &self.sources, &self.magnet, &self.hash, episode).await
+        let engine = Engine {
+            api: &self.api,
+            sources: &self.sources,
+            tunnelled: false,
+        };
+        engine.start(&self.magnet, &self.hash, episode).await
     }
 }
 
@@ -140,7 +149,7 @@ async fn restore_with_saved_port(root: &Path, occupied: &Path) {
     std::fs::copy(occupied, &dht_file).unwrap();
     let download_dir = root.join("media");
     std::fs::create_dir_all(&download_dir).unwrap();
-    let api = restore_api(root, &download_dir).await.unwrap();
+    let api = restore_api(root, &download_dir, None).await.unwrap();
     api.session().stop().await;
 }
 
@@ -154,6 +163,112 @@ async fn starts_when_the_saved_dht_port_is_unavailable() {
     };
     let _occupier = PersistentDht::create(Some(config), None).await.unwrap();
     restore_with_saved_port(root.path(), &occupied_file).await;
+}
+
+async fn reaches_peer(proxy: Option<String>) -> bool {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("source");
+    let (hash, bytes) = create_season(&source, &[(1, 20000)], |_| "1.mkv".into()).await;
+    let media = root.path().join("media");
+    std::fs::create_dir_all(&media).unwrap();
+    let api = restore_api(root.path(), &media, proxy).await.unwrap();
+    let peer = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    add_with_peer(&api, &hash, bytes, peer.local_addr().unwrap()).await;
+    let contacted = is_contacted(&peer).await;
+    api.session().stop().await;
+    contacted
+}
+
+async fn add_with_peer(api: &Api, hash: &str, bytes: Vec<u8>, peer: std::net::SocketAddr) {
+    let options = AddTorrentOptions {
+        initial_peers: Some(vec![peer]),
+        sub_folder: Some(hash.into()),
+        ..Default::default()
+    };
+    let adding = api.api_add_torrent(AddTorrent::from_bytes(bytes), Some(options));
+    adding.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_blocked_vpn_keeps_the_engine_from_reaching_peers_directly() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("vpn.bin");
+    std::fs::write(&path, b"damaged").unwrap();
+    let vpn = VpnState::load(path);
+    let proxy = vpn.start().await.unwrap();
+    assert!(proxy.is_some());
+    assert!(!reaches_peer(proxy).await);
+    assert!(reaches_peer(None).await);
+}
+
+fn direct_engine(api: &Api) -> Arc<EngineSlot> {
+    Arc::new(EngineSlot::new(TorrentEngine {
+        api: api.clone(),
+        tunnelled: false,
+    }))
+}
+
+async fn open_state(root: &Path, vpn: &VpnState) -> TorrentState {
+    let sources = SourceTorrents::new(configured(root));
+    TorrentState::open(root.join("cache"), sources, vpn)
+        .await
+        .unwrap()
+}
+
+async fn is_contacted(peer: &TcpListener) -> bool {
+    let accepted = tokio::time::timeout(Duration::from_secs(4), peer.accept()).await;
+    accepted.is_ok()
+}
+
+fn torrent_ids(state: &TorrentState) -> Vec<usize> {
+    let list =
+        |torrents: &mut dyn Iterator<Item = (usize, &_)>| torrents.map(|(id, _)| id).collect();
+    state.engine.api().session().with_torrents(list)
+}
+
+async fn add_reachable(state: &TorrentState, source: &Path) -> TcpListener {
+    let season = create_season(source, &[(1, 20000)], |_| "1.mkv".into());
+    let (hash, bytes) = season.await;
+    let peer = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = peer.local_addr().unwrap();
+    add_with_peer(&state.engine.api(), &hash, bytes, address).await;
+    assert!(is_contacted(&peer).await);
+    peer
+}
+
+async fn enable_vpn(state: &TorrentState, vpn: &VpnState) {
+    vpn.set(crate::vpn::tests::example()).unwrap();
+    state.apply_vpn(vpn).await.unwrap();
+}
+
+#[tokio::test]
+async fn turning_the_vpn_on_moves_torrents_without_a_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let vpn = VpnState::load(root.path().join("vpn.bin"));
+    let state = open_state(root.path(), &vpn).await;
+    let peer = add_reachable(&state, &root.path().join("source")).await;
+    let ids = torrent_ids(&state);
+    enable_vpn(&state, &vpn).await;
+    assert!(state.engine.get().tunnelled);
+    assert_eq!(torrent_ids(&state), ids);
+    assert!(!is_contacted(&peer).await);
+    vpn.remove().unwrap();
+    state.apply_vpn(&vpn).await.unwrap();
+    assert!(!state.engine.get().tunnelled);
+    assert_eq!(torrent_ids(&state), ids);
+}
+
+#[tokio::test]
+async fn a_stream_that_is_loading_during_a_switch_stops_on_the_old_route() {
+    let root = tempfile::tempdir().unwrap();
+    let vpn = VpnState::load(root.path().join("vpn.bin"));
+    let state = open_state(root.path(), &vpn).await;
+    let hash = "a".repeat(40);
+    let magnet = format!("magnet:?xt=urn:btih:{hash}&tr=http%3A%2F%2F127.0.0.1%3A9%2F");
+    let loading = state.open_stream(&magnet, &hash, None);
+    let limited = tokio::time::timeout(Duration::from_secs(20), loading);
+    let (result, ()) = tokio::join!(limited, enable_vpn(&state, &vpn));
+    assert_eq!(result.unwrap().err().as_deref(), Some(SWITCHING));
 }
 
 fn encoded(debug: &str) -> serde_json::Value {
@@ -242,7 +357,8 @@ async fn releasing_an_episode_keeps_its_unfinished_pack_running_until_the_next_r
     let root = tempfile::tempdir().unwrap();
     let (season, id) = unfinished_season(root.path()).await;
     season.open(Some("1")).await.unwrap();
-    let seeding = SeedingManager::new(season.api.clone(), root.path().into(), root.path());
+    let engine = direct_engine(&season.api);
+    let seeding = SeedingManager::new(engine, root.path().into(), root.path());
     seeding.begin_stream(&season.hash).await;
     seeding.release(id).await.unwrap();
     let id = TorrentIdOrHash::Id(id);

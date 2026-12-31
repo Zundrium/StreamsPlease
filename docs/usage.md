@@ -26,6 +26,19 @@ Update all linked devices together. A linked device that still runs 2.x can refu
 
 Select the account icon in the top bar. Choose **Account**, **Playback**, **Ratings**, **Providers** or **Seeding & cache** on the left to see all its controls on the right. The sidebar and form scroll independently. The application version stays at the bottom of the sidebar. On a narrow screen, tap **Account settings** to open the menu. Tap a category to return to the form or use Back to dismiss the menu.
 
+## Use a VPN for torrents
+
+Click the shield in the top bar. A green dot means the VPN is connected, orange means it is connecting and red means there is a problem.
+
+1. Create a WireGuard key pair at your VPN provider and download its configuration file (`.conf`). Any provider with WireGuard works.
+2. Choose the file, or select **Enter manually** and fill in the server yourself.
+3. Check both keys. The private key is your own. The public key belongs to the server and is listed under `[Peer]` in the file.
+4. Select **Save VPN**. You do not need to restart. A playing episode pauses briefly.
+
+Only torrent downloads and uploads use this VPN. Search, rooms and device sync keep your normal connection. When the VPN drops, torrents wait and never switch to your normal connection. Releases without a tracker cannot be found while the VPN is on.
+
+A linked device can copy the VPN after you confirm it. This copies the private key too. If two devices interrupt each other, give each its own key pair. Windows encrypts the saved VPN for your account. Android keeps it in the private storage of the app.
+
 ## Link your devices
 
 Select **My devices** in the top bar, the phone and monitor icon beside **Room**. A green dot means at least one linked device is online. The panel shows each device’s availability, current video and last successful sync in this session. Choose **Continue here**, **Open paused** or **Join here too** on a device with available playback.

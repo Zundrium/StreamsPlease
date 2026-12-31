@@ -126,6 +126,7 @@ impl Devices {
             Request::Write { expected, contents } => write_profile(store, expected, contents).await,
             Request::Playing { playback } => self.report(peer.to_z32(), playback),
             request if request.is_provider() => self.share_providers(&request),
+            request if request.is_vpn() => Ok((self.share_vpn(&request), None)),
             _ => acknowledge(peer, request),
         }
     }
@@ -144,6 +145,14 @@ impl Devices {
             _ => Reply::ProviderUrl { url: None },
         };
         Ok((reply, None))
+    }
+
+    fn share_vpn(&self, request: &Request) -> Reply {
+        let (offer, file) = self.vpn.shared().unzip();
+        match request {
+            Request::VpnCopy {} => Reply::VpnFile { file },
+            _ => Reply::VpnOffer { offer },
+        }
     }
 
     fn report(&self, device: String, playback: Option<Playback>) -> Result<Response, String> {

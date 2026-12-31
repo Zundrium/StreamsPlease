@@ -49,11 +49,11 @@ internal class DocumentStore(private val resolver: ContentResolver) {
 
     fun readLibrary(uri: Uri?) = read(document(uri), 5_000_000)
 
-    fun readProviders(value: Uri?): JSObject {
+    fun readNamed(value: Uri?, limit: Int): JSObject {
         val uri = document(value)
         return JSObject().apply {
             put("name", displayName(uri) ?: "")
-            put("document", read(uri, 256 * 1024))
+            put("document", read(uri, limit))
         }
     }
 

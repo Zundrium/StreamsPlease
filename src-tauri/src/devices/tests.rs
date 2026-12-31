@@ -17,6 +17,7 @@ use tokio::time::timeout;
 
 mod pairing;
 mod providers;
+mod vpn;
 
 struct Machine {
     devices: Arc<Devices>,
@@ -31,7 +32,8 @@ impl Machine {
 
     async fn open(peers: &Peers, directory: TempDir) -> Self {
         let providers = ProviderState::load(directory.path().join("providers.bin"));
-        let mut devices = Devices::new(directory.path().into(), Arc::new(providers));
+        let vpn = Arc::new(VpnState::load(directory.path().join("vpn.bin")));
+        let mut devices = Devices::new(directory.path().into(), Arc::new(providers), vpn);
         devices.network.loopback = Some(peers.clone());
         let devices = Arc::new(devices);
         let events = subscribe(&devices).await;

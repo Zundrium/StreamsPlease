@@ -1,50 +1,116 @@
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
+    time::Duration,
 };
 
-use librqbit::{dht::PersistentDhtConfig, Api, Session, SessionOptions, SessionPersistenceConfig};
+use librqbit::{
+    dht::PersistentDhtConfig, Api, PeerConnectionOptions, Session, SessionOptions,
+    SessionPersistenceConfig,
+};
 use tauri::Manager;
 
-use super::{server, source::SourceTorrents, TorrentState};
+use super::{
+    engine::{EngineSlot, TorrentEngine},
+    server::StreamServer,
+    source::SourceTorrents,
+    TorrentState,
+};
 use crate::{
     providers::ProviderState,
     seeding::{prepare_session_directory, purge_orphaned_media, SeedingManager},
+    vpn::{route_saved, VpnState},
 };
 
+const PROXIED_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+
 type Opened = Result<TorrentState, String>;
+type Parts = (TorrentEngine, StreamServer);
 
-impl TorrentState {
-    pub fn new(app: &tauri::AppHandle) -> Opened {
-        let cache_dir = app
-            .path()
-            .app_cache_dir()
-            .map_err(|error| error.to_string())?;
-        let download_dir = cache_dir.join("media");
-        std::fs::create_dir_all(&download_dir).map_err(|error| error.to_string())?;
-        let providers = app.state::<Arc<ProviderState>>().inner().clone();
-        let sources = SourceTorrents::new(providers);
-        tauri::async_runtime::block_on(Self::open(&cache_dir, download_dir, sources))
-    }
-
-    async fn open(cache_dir: &Path, media: PathBuf, sources: SourceTorrents) -> Opened {
-        let api = restore_api(cache_dir, &media).await?;
-        let seeding = SeedingManager::new(api.clone(), media.clone(), cache_dir);
-        seeding.spawn_reconciler();
-        let stream_port = server::start(api.clone()).await?;
-        Ok(Self {
-            api,
-            sources,
-            pieces: Default::default(),
-            stream_port,
-            download_dir: media,
-            seeding,
-        })
+impl TorrentEngine {
+    async fn open(cache_dir: &Path, media: &Path, vpn: &VpnState) -> Result<Self, String> {
+        let proxy = vpn.start().await?;
+        let tunnelled = proxy.is_some();
+        let api = restore_api(cache_dir, media, proxy).await?;
+        Ok(Self { api, tunnelled })
     }
 }
 
-pub(super) async fn restore_api(cache_dir: &Path, download_dir: &Path) -> Result<Api, String> {
+impl TorrentState {
+    pub fn new(app: &tauri::AppHandle) -> Opened {
+        let cache_dir = app.path().app_cache_dir();
+        let cache_dir = cache_dir.map_err(|error| error.to_string())?;
+        let providers = app.state::<Arc<ProviderState>>().inner().clone();
+        let sources = SourceTorrents::new(providers);
+        let vpn = app.state::<Arc<VpnState>>();
+        tauri::async_runtime::block_on(Self::open(cache_dir, sources, &vpn))
+    }
+
+    pub(super) async fn open(
+        cache_dir: PathBuf,
+        sources: SourceTorrents,
+        vpn: &VpnState,
+    ) -> Opened {
+        let media = cache_dir.join("media");
+        std::fs::create_dir_all(&media).map_err(|error| error.to_string())?;
+        let engine = TorrentEngine::open(&cache_dir, &media, vpn).await?;
+        let server = StreamServer::start(engine.api.clone()).await?;
+        Ok(Self::assemble(cache_dir, sources, (engine, server)))
+    }
+
+    fn assemble(dir: PathBuf, sources: SourceTorrents, parts: Parts) -> Self {
+        let (engine, server) = parts;
+        let engine = Arc::new(EngineSlot::new(engine));
+        Self {
+            seeding: start_seeding(&dir, engine.clone()),
+            engine,
+            sources,
+            pieces: Default::default(),
+            server: Mutex::new(server),
+            switching: Default::default(),
+            download_dir: dir.join("media"),
+            cache_dir: dir,
+        }
+    }
+
+    pub(crate) async fn apply_vpn(&self, vpn: &VpnState) -> Result<(), String> {
+        let _turn = self.switching.lock().await;
+        if !vpn.is_outdated() {
+            return Ok(());
+        }
+        let result = self.seeding.pause_during(self.switch(vpn)).await;
+        if let Err(error) = &result {
+            vpn.fail(error.clone());
+        }
+        self.seeding.wait_for_active().await;
+        result
+    }
+
+    // The old session ends first, so no torrent uses two routes at once.
+    async fn switch(&self, vpn: &VpnState) -> Result<(), String> {
+        vpn.halt();
+        self.engine.api().session().stop().await;
+        let engine = TorrentEngine::open(&self.cache_dir, &self.download_dir, vpn).await?;
+        let server = StreamServer::start(engine.api.clone()).await?;
+        self.engine.replace(engine);
+        *self.server() = server;
+        Ok(())
+    }
+}
+
+fn start_seeding(cache_dir: &Path, engine: Arc<EngineSlot>) -> Arc<SeedingManager> {
+    let seeding = SeedingManager::new(engine, cache_dir.join("media"), cache_dir);
+    seeding.spawn_reconciler();
+    seeding
+}
+
+pub(super) async fn restore_api(
+    cache_dir: &Path,
+    download_dir: &Path,
+    proxy: Option<String>,
+) -> Result<Api, String> {
     let files = SessionFiles {
+        proxy,
         session: cache_dir.join("session"),
         dht: cache_dir.join("dht").join("dht.json"),
     };
@@ -63,6 +129,7 @@ fn purge_unrestored(session: &Session, download_dir: &Path) {
 }
 
 struct SessionFiles {
+    proxy: Option<String>,
     session: PathBuf,
     dht: PathBuf,
 }
@@ -78,11 +145,26 @@ impl SessionFiles {
                 config_filename: Some(self.dht.clone()),
                 ..Default::default()
             }),
+            ..self.route()
+        }
+    }
+
+    // librqbit sends DHT packets outside the proxy, so DHT stays off while the VPN is on.
+    fn route(&self) -> SessionOptions {
+        let tunnelled = self.proxy.is_some();
+        SessionOptions {
+            disable_dht: tunnelled,
+            socks_proxy_url: self.proxy.clone(),
+            peer_opts: tunnelled.then(|| PeerConnectionOptions {
+                connect_timeout: Some(PROXIED_CONNECT_TIMEOUT),
+                ..Default::default()
+            }),
             ..Default::default()
         }
     }
 
     async fn restore(&self, download_dir: &Path) -> Result<Arc<Session>, String> {
+        route_saved(&self.session, self.proxy.is_some())?;
         prepare_session_directory(&self.session, download_dir);
         let open = || Session::new_with_opts(download_dir.to_path_buf(), self.options());
         let mut result = open().await;

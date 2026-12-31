@@ -1,4 +1,5 @@
 mod bencode;
+mod engine;
 mod episode;
 mod files;
 pub mod link;
@@ -11,33 +12,44 @@ mod streaming;
 
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
-use librqbit::api::{Api, ApiAddTorrentResponse, TorrentIdOrHash};
+use librqbit::api::{ApiAddTorrentResponse, TorrentIdOrHash};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::State;
 
 use crate::seeding::SeedingManager;
 
+pub(crate) use bencode::map_trackers;
+pub(crate) use engine::EngineSlot;
 pub(crate) use magnet::{magnet_info_hash, validate_magnet, MAX_ROOM_MAGNET_BYTES};
 #[cfg(test)]
 pub(crate) use source::SourceTorrents;
 use status::{PieceCache, StreamStatus};
 
+const SWITCHING: &str =
+    "The VPN connection changed while this episode was loading. Try again in a moment.";
+
 pub struct TorrentState {
-    api: Api,
+    engine: Arc<EngineSlot>,
     sources: source::SourceTorrents,
     pieces: PieceCache,
-    stream_port: u16,
+    server: Mutex<server::StreamServer>,
+    switching: tokio::sync::Mutex<()>,
+    cache_dir: PathBuf,
     download_dir: PathBuf,
     seeding: Arc<SeedingManager>,
 }
 
 impl TorrentState {
     pub fn stream_port(&self) -> u16 {
-        self.stream_port
+        self.server().port
+    }
+
+    fn server(&self) -> MutexGuard<'_, server::StreamServer> {
+        self.server.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn download_dir(&self) -> &Path {
@@ -82,16 +94,26 @@ pub async fn add_magnet(
     serde_json::to_value(response).map_err(|error| error.to_string())
 }
 
+type Opened = Result<ApiAddTorrentResponse, String>;
+
 impl TorrentState {
-    async fn open_stream(
-        &self,
-        magnet: &str,
-        hash: &str,
-        episode: Option<&str>,
-    ) -> Result<ApiAddTorrentResponse, String> {
+    async fn start_stream(&self, magnet: &str, hash: &str, episode: Option<&str>) -> Opened {
+        let current = self.engine.get();
+        let engine = streaming::Engine {
+            api: &current.api,
+            sources: &self.sources,
+            tunnelled: current.tunnelled,
+        };
+        tokio::select! {
+            biased;
+            () = current.stopped() => Err(SWITCHING.into()),
+            result = engine.start(magnet, hash, episode) => result,
+        }
+    }
+
+    async fn open_stream(&self, magnet: &str, hash: &str, episode: Option<&str>) -> Opened {
         self.seeding.begin_stream(hash).await;
-        let start = streaming::start_streaming_torrent;
-        let result = start(&self.api, &self.sources, magnet, hash, episode).await;
+        let result = self.start_stream(magnet, hash, episode).await;
         match &result {
             Ok(response) => self.register_stream(hash, response).await,
             Err(_) => self.seeding.stream_failed(hash).await,
@@ -114,8 +136,13 @@ pub async fn torrent_status(
     id: usize,
     file_id: usize,
 ) -> Result<StreamStatus, String> {
-    StreamStatus::read(&state.api, &state.pieces, TorrentIdOrHash::Id(id), file_id)
-        .map_err(|error| error.to_string())
+    StreamStatus::read(
+        &state.engine.api(),
+        &state.pieces,
+        TorrentIdOrHash::Id(id),
+        file_id,
+    )
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -124,7 +151,7 @@ pub async fn stream_url(
     id: usize,
     file_id: usize,
 ) -> Result<String, String> {
-    server::stream_url(&state.api, state.stream_port, id, file_id)
+    server::stream_url(&state.engine.api(), state.stream_port(), id, file_id)
 }
 
 #[tauri::command]
@@ -141,7 +168,7 @@ pub struct TransferSpeeds {
 
 #[tauri::command]
 pub fn transfer_speeds(state: State<'_, TorrentState>) -> TransferSpeeds {
-    let stats = state.api.session().stats_snapshot();
+    let stats = state.engine.api().session().stats_snapshot();
     TransferSpeeds {
         download_mbps: stats.download_speed.mbps,
         upload_mbps: stats.upload_speed.mbps,

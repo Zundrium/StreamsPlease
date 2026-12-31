@@ -11,7 +11,7 @@ const PREVIOUS: &[u8] = b"streamsplease/devices/5";
 const PROFILE_ONLY: &[u8] = b"streamsplease/devices/4";
 const URL: &str = "https://example.com/sources.json?key=secret";
 
-async fn impersonate(peers: &Peers, machine: Machine, alpn: &[u8]) -> Endpoint {
+pub(super) async fn impersonate(peers: &Peers, machine: Machine, alpn: &[u8]) -> Endpoint {
     let store = machine.devices.linked().await.unwrap();
     machine.devices.shutdown().await;
     let builder = Endpoint::builder(presets::Minimal)
@@ -29,7 +29,7 @@ async fn reply_with(connection: &Connection, reply: &Value) {
     connection.closed().await;
 }
 
-fn answer_all(endpoint: Endpoint, replies: Vec<Value>) {
+pub(super) fn answer_all(endpoint: Endpoint, replies: Vec<Value>) {
     tokio::spawn(async move {
         for reply in replies {
             let connection = endpoint.accept().await.unwrap().await.unwrap();
@@ -213,7 +213,7 @@ async fn the_previous_version_still_shares_a_file() {
     );
 }
 
-async fn accept_silently(endpoint: Endpoint) {
+pub(super) async fn accept_silently(endpoint: Endpoint) {
     while let Some(incoming) = endpoint.accept().await {
         incoming.await.unwrap().closed().await;
     }
