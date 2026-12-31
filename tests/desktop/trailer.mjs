@@ -15,7 +15,10 @@ async function checkResolution(page) {
   const pause = button(page, 'Pause trailer').last();
   await pause.waitFor({ timeout: 60_000 });
   const slider = page.getByRole('slider', { name: 'Trailer position', exact: true });
-  const position = async () => Number(await slider.getAttribute('aria-valuenow'));
+  const position = async () => {
+    await reveal(page);
+    return Number(await slider.getAttribute('aria-valuenow'));
+  };
   await expect.poll(position, { timeout: 15_000 }).toBeGreaterThan(0);
   await reveal(page);
   await pause.click();

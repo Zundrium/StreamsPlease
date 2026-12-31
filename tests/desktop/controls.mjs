@@ -10,6 +10,7 @@ export async function reveal(page) {
 }
 
 export async function seconds(page) {
+  await reveal(page);
   const slider = page.getByRole('slider', { name: 'Playback position', exact: true });
   const position = await slider.getAttribute('aria-valuenow');
   assert.ok(position !== null);
