@@ -28,8 +28,22 @@ private val options = mapOf(
     "alang" to "jpn,eng,nld"
 )
 
-internal fun MPVLib.configurePlayer(language: String) {
-    for ((key, value) in options) setOptionString(key, value)
+private val televisionOptions = mapOf(
+    "hwdec" to "mediacodec,mediacodec-copy",
+    "scale" to "bilinear",
+    "dscale" to "bilinear",
+    "dither" to "no",
+    "correct-downscaling" to "no",
+    "linear-downscaling" to "no",
+    "sigmoid-upscaling" to "no",
+    "hdr-compute-peak" to "no",
+    "allow-delayed-peak-detect" to "yes",
+    "vd-lavc-skiploopfilter" to "nonref"
+)
+
+internal fun MPVLib.configurePlayer(language: String, television: Boolean) {
+    val selected = if (television) options + televisionOptions else options
+    for ((key, value) in selected) setOptionString(key, value)
     setOptionString("slang", language)
     setOptionString("pause", "yes")
     setOptionString("sub-auto", "no")

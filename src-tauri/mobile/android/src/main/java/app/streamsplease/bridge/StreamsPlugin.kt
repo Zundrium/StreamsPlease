@@ -60,7 +60,7 @@ class StreamsPlugin(private val activity: Activity) : Plugin(activity) {
         webView.post {
             window.attach(webView)
             if (television) attachRemote(webView)
-            video = VideoPlayer(activity, webView) { channel?.send(it) }
+            video = VideoPlayer(activity, webView, television) { channel?.send(it) }
         }
     }
 

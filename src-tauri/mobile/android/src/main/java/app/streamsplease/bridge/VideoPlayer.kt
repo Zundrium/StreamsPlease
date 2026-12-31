@@ -1,16 +1,13 @@
 package app.streamsplease.bridge
 
 import android.app.Activity
-import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
-import android.view.TextureView
 import android.view.View
-import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
 import app.tauri.plugin.Invoke
@@ -21,17 +18,17 @@ import kotlin.math.roundToInt
 internal class VideoPlayer(
     private val activity: Activity,
     private val webView: WebView,
+    private val television: Boolean,
     private val emit: (JSObject) -> Unit
-) : TextureView.SurfaceTextureListener {
+) : VideoOutputHost {
     private val main = Handler(Looper.getMainLooper())
     private var engine: MPVLib? = null
     private var observer: MPVLib.EventObserver? = null
-    private var texture: TextureView? = null
-    private var surface: Surface? = null
-    private var frameBeforeResize: Long? = null
+    private var output: VideoOutput? = null
     private var pending: Invoke? = null
     private var viewport: JSObject? = null
-    private var playing = false
+    override var playing = false
+        private set
     private val counters = PlaybackCounters(main) { engine }
     // Margins are ratios, so a rotation can change the size without a new viewport message.
     private val resized = View.OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
@@ -75,7 +72,7 @@ internal class VideoPlayer(
     }
 
     private fun load(mpv: MPVLib, args: JSObject) {
-        check(surface != null) { "Video surface is unavailable." }
+        check(output?.ready == true) { "Video surface is unavailable." }
         val start = args.getInt("start")
         mpv.setPropertyBoolean("pause", true)
         mpv.command(arrayOf("loadfile", args.getString("url"), "replace", "-1", "start=" + start))
@@ -112,26 +109,24 @@ internal class VideoPlayer(
 
     private fun initialize(language: String, invoke: Invoke) {
         if (engine != null) {
-            if (surface != null) invoke.resolve() else invoke.reject("The video surface is not ready.")
+            if (output?.ready == true) invoke.resolve() else invoke.reject("The video surface is not ready.")
             return
         }
         val root = webView.parent as? FrameLayout ?: return invoke.reject("Video window is unavailable.")
         val mpv = MPVLib.create(activity) ?: return invoke.reject("Cannot initialize Android libmpv.")
         engine = mpv
-        mpv.configurePlayer(language)
+        mpv.configurePlayer(language, television)
         val listener = MpvEvents(mpv, main, emit, ::setPlaying) { engine === mpv }
         observer = listener
         mpv.observePlayback(listener)
-        attachTexture(root, invoke)
+        attachOutput(root, invoke)
     }
 
-    private fun attachTexture(root: FrameLayout, invoke: Invoke) {
+    private fun attachOutput(root: FrameLayout, invoke: Invoke) {
         pending = invoke
-        val view = TextureView(activity)
-        texture = view
-        view.isOpaque = true
-        view.surfaceTextureListener = this
-        root.addView(view, 0, FrameLayout.LayoutParams(-1, -1))
+        val target = createVideoOutput(activity, television, this)
+        output = target
+        root.addView(target.view, 0, FrameLayout.LayoutParams(-1, -1))
         webView.addOnLayoutChangeListener(resized)
         layout()
         main.postDelayed({
@@ -145,16 +140,16 @@ internal class VideoPlayer(
     }
 
     private fun layout() {
-        val view = texture ?: return
+        val target = output ?: return
         val margins = viewport
         if (margins == null) {
-            view.alpha = 0f
+            target.visible = false
             return
         }
         val frame = videoFrame(margins)
-        view.alpha = if (frame != null) 1f else 0f
-        view.keepScreenOn = playing && frame != null
-        if (frame != null) view.layoutParams = frame
+        target.visible = frame != null
+        target.view.keepScreenOn = playing && frame != null
+        if (frame != null) target.view.layoutParams = frame
     }
 
     private fun videoFrame(margins: JSObject): FrameLayout.LayoutParams? {
@@ -171,50 +166,34 @@ internal class VideoPlayer(
         }
     }
 
-    override fun onSurfaceTextureAvailable(target: SurfaceTexture, width: Int, height: Int) {
+    override fun attachSurface(surface: Surface, width: Int, height: Int) {
         val mpv = engine ?: return
-        val window = Surface(target)
-        surface = window
-        mpv.attachSurface(window)
-        mpv.setPropertyString("android-surface-size", width.toString() + "x" + height)
+        mpv.attachSurface(surface)
+        resizeSurface(width, height)
         mpv.setPropertyString("vo", "gpu")
         mpv.setPropertyString("force-window", "yes")
         pending?.resolve()
         pending = null
     }
 
-    override fun onSurfaceTextureSizeChanged(target: SurfaceTexture, width: Int, height: Int) {
-        val mpv = engine ?: return
-        if (target !== texture?.surfaceTexture || surface == null) return
-        frameBeforeResize = if (playing) null else target.timestamp
-        mpv.setPropertyString("android-surface-size", width.toString() + "x" + height)
+    override fun resizeSurface(width: Int, height: Int) {
+        engine?.setPropertyString("android-surface-size", width.toString() + "x" + height)
     }
 
-    override fun onSurfaceTextureUpdated(target: SurfaceTexture) {
-        val previous = frameBeforeResize ?: return
-        texture?.postOnAnimation {
-            if (previous != frameBeforeResize || target !== texture?.surfaceTexture || target.timestamp == previous) return@postOnAnimation
-            frameBeforeResize = null
-            if (!playing) engine?.setPropertyString("android-surface-size", "")
-        }
+    override fun redrawSurface() {
+        engine?.setPropertyString("android-surface-size", "")
     }
 
-    override fun onSurfaceTextureDestroyed(target: SurfaceTexture): Boolean {
-        frameBeforeResize = null
-        if (surface != null) {
-            engine?.setPropertyString("vo", "null")
-            engine?.setPropertyString("force-window", "no")
-            engine?.detachSurface()
-            surface?.release()
-            surface = null
-        }
-        return true
+    override fun detachSurface() {
+        engine?.setPropertyString("vo", "null")
+        engine?.setPropertyString("force-window", "no")
+        engine?.detachSurface()
     }
 
     private fun setPlaying(value: Boolean) {
         playing = value
         if (value) counters.start() else counters.stop()
-        texture?.keepScreenOn = value && texture?.alpha == 1f
+        output?.let { it.view.keepScreenOn = value && it.visible }
         if (!value) audio.abandonAudioFocusRequest(focus)
     }
 
@@ -232,17 +211,13 @@ internal class VideoPlayer(
         observer?.let { mpv?.removeObserver(it) }
         observer = null
         mpv?.destroy()
-        releaseTexture()
+        releaseOutput()
     }
 
-    private fun releaseTexture() {
+    private fun releaseOutput() {
         webView.removeOnLayoutChangeListener(resized)
-        texture?.surfaceTextureListener = null
-        texture?.let { (it.parent as? ViewGroup)?.removeView(it) }
-        texture = null
-        frameBeforeResize = null
-        surface?.release()
-        surface = null
+        output?.release()
+        output = null
         viewport = null
     }
 }
