@@ -17,24 +17,31 @@ class SeekFixture {
       return next.promise;
     },
     canSeek: () => this.seekable,
+    landingTimeoutMs: 1_500,
     onError: target => this.errors.push(target),
     track: operation => {
       this.tracked.push(operation);
       return operation;
     }
   });
+
+  async land(index: number) {
+    this.pending[index].resolve();
+    await settle();
+    this.seeks.landed();
+    await settle();
+  }
 }
 
 test('seeks issued while one is in flight collapse into the latest target', async () => {
-  const { seeks, performed, pending, errors } = new SeekFixture();
+  const fixture = new SeekFixture();
+  const { seeks, performed, errors } = fixture;
   seeks.schedule(10);
   seeks.schedule(20);
   seeks.schedule(30);
   assert.equal(seeks.pendingTarget, 30);
-  pending[0].resolve();
-  await settle();
-  pending[1].resolve();
-  await settle();
+  await fixture.land(0);
+  await fixture.land(1);
   assert.deepEqual(performed, [10, 30]);
   assert.equal(seeks.pendingTarget, null);
   assert.deepEqual(errors, []);
@@ -56,9 +63,9 @@ test('invalidation drops queued seeks and silences errors from stale ones', asyn
 });
 
 test('a seek for the new episode runs once the old episode’s in-flight seek settles', async () => {
-  const { seeks, performed, pending, errors } = new SeekFixture();
-  seeks.schedule(10);
-  seeks.schedule(20);
+  const fixture = new SeekFixture();
+  const { seeks, performed, pending, errors } = fixture;
+  for (const target of [10, 20]) seeks.schedule(target);
   seeks.invalidate();
   seeks.schedule(35);
   assert.deepEqual(performed, [10]);
@@ -66,8 +73,7 @@ test('a seek for the new episode runs once the old episode’s in-flight seek se
   await settle();
   assert.deepEqual(performed, [10, 35]);
   assert.deepEqual(errors, []);
-  pending[1].resolve();
-  await settle();
+  await fixture.land(1);
   assert.equal(seeks.pendingTarget, null);
 });
 
@@ -83,5 +89,56 @@ test('failed current seeks are reported and seeking waits for a seekable player'
   fixture.pending[0].reject(new Error('nope'));
   await settle();
   assert.deepEqual(fixture.errors, [6]);
-  assert.equal(fixture.tracked.length, 2);
+  assert.equal(fixture.tracked.length, 1);
+});
+
+test('rapid presses wait for the frame of the running seek and end on the last target', async () => {
+  const fixture = new SeekFixture();
+  const { seeks, performed, pending, tracked } = fixture;
+  seeks.schedule(10);
+  pending[0].resolve();
+  await settle();
+  for (let press = 2; press <= 20; press += 1) seeks.schedule(press * 10);
+  assert.deepEqual(performed, [10]);
+  await tracked[0];
+  seeks.landed();
+  await fixture.land(1);
+  assert.deepEqual(performed, [10, 200]);
+  assert.equal(seeks.pendingTarget, null);
+});
+
+test('a frame reported before the command returns still releases the next seek', async () => {
+  const { seeks, performed, pending } = new SeekFixture();
+  seeks.schedule(10);
+  seeks.schedule(20);
+  seeks.landed();
+  assert.deepEqual(performed, [10]);
+  pending[0].resolve();
+  await settle();
+  assert.deepEqual(performed, [10, 20]);
+  seeks.invalidate();
+});
+
+test('a seek without a frame gives way after the timeout', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { seeks, performed, pending } = new SeekFixture();
+  for (const target of [10, 20]) seeks.schedule(target);
+  pending[0].resolve();
+  await settle();
+  t.mock.timers.tick(1_499);
+  assert.deepEqual(performed, [10]);
+  t.mock.timers.tick(1);
+  assert.deepEqual(performed, [10, 20]);
+  seeks.invalidate();
+});
+
+test('a new episode does not wait for the frame of the previous episode', async () => {
+  const { seeks, performed, pending } = new SeekFixture();
+  seeks.schedule(10);
+  pending[0].resolve();
+  await settle();
+  seeks.invalidate();
+  seeks.schedule(5);
+  assert.deepEqual(performed, [10, 5]);
+  seeks.invalidate();
 });

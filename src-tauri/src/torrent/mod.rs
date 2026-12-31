@@ -6,6 +6,7 @@ pub(crate) mod magnet;
 mod server;
 mod session;
 mod source;
+mod status;
 mod streaming;
 
 use std::{
@@ -23,10 +24,12 @@ use crate::seeding::SeedingManager;
 pub(crate) use magnet::{magnet_info_hash, validate_magnet, MAX_ROOM_MAGNET_BYTES};
 #[cfg(test)]
 pub(crate) use source::SourceTorrents;
+use status::{PieceCache, StreamStatus};
 
 pub struct TorrentState {
     api: Api,
     sources: source::SourceTorrents,
+    pieces: PieceCache,
     stream_port: u16,
     download_dir: PathBuf,
     seeding: Arc<SeedingManager>,
@@ -44,26 +47,6 @@ impl TorrentState {
     pub fn seeding(&self) -> &SeedingManager {
         &self.seeding
     }
-}
-
-fn piece_list(debug_bitfield: &str) -> Option<&str> {
-    let (_, values) = debug_bitfield.rsplit_once('[')?;
-    let (values, _) = values.rsplit_once(']')?;
-    Some(values)
-}
-
-fn parse_have_pieces(debug_bitfield: &str) -> Vec<bool> {
-    let Some(values) = piece_list(debug_bitfield) else {
-        return Vec::new();
-    };
-    values
-        .split(',')
-        .filter_map(|value| match value.trim() {
-            "0" => Some(false),
-            "1" => Some(true),
-            _ => None,
-        })
-        .collect()
 }
 
 #[tauri::command]
@@ -126,27 +109,13 @@ impl TorrentState {
 }
 
 #[tauri::command]
-pub async fn torrent_status(state: State<'_, TorrentState>, id: usize) -> Result<Value, String> {
-    let id = TorrentIdOrHash::Id(id);
-    let response = state
-        .api
-        .api_stats_v1(id)
-        .map_err(|error| error.to_string())?;
-    let mut value = serde_json::to_value(response).map_err(|error| error.to_string())?;
-    if let Ok(debug_bitfield) = state.api.api_dump_haves(id) {
-        include_pieces(&mut value, parse_have_pieces(&debug_bitfield))?;
-    }
-    Ok(value)
-}
-
-fn include_pieces(stats: &mut Value, pieces: Vec<bool>) -> Result<(), String> {
-    if !pieces.is_empty() {
-        stats
-            .as_object_mut()
-            .ok_or_else(|| "Torrent stats did not serialize to an object.".to_string())?
-            .insert("pieces".to_string(), Value::from(pieces));
-    }
-    Ok(())
+pub async fn torrent_status(
+    state: State<'_, TorrentState>,
+    id: usize,
+    file_id: usize,
+) -> Result<StreamStatus, String> {
+    StreamStatus::read(&state.api, &state.pieces, TorrentIdOrHash::Id(id), file_id)
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

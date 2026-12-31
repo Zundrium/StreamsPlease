@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { setImmediate as settle } from 'node:timers/promises';
 import { SINTEL_MAGNET } from '$lib/backend/preview/torrent';
+import type { EpisodePlaybackRequest } from '$lib/player/types';
 import { trailerRequest } from '$lib/player/trailers/request';
 import { playback, STREAM_URL } from './playback-fixture.svelte.ts';
 import { REQUEST } from './trailer-fixture.ts';
@@ -108,4 +109,69 @@ test('cancelling during a failed track switch keeps the last confirmed selection
   await Promise.all([change, opening, closing]);
   assert.equal(engine.tracks[0].selected, true);
   assert.equal(loads.length, 1);
+});
+
+const bytes = (file_bytes: number) => ({
+  state: 'live', file_bytes, progress_bytes: file_bytes, finished: false, piece_count: 0, piece_ranges: [], live: null
+});
+
+async function startAt(t: TestContext, enoughAfterMs: number) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000 });
+  const fixture = playback(t);
+  let reads = 0;
+  fixture.status = () => {
+    reads += 1;
+    return bytes(Date.now() - 1_000 >= enoughAfterMs ? 2 ** 20 : 0);
+  };
+  fixture.url.resolve(STREAM_URL);
+  await fixture.engine.torrents.start(SINTEL_MAGNET);
+  await settle();
+  return { ...fixture, engine: fixture.engine, reads: () => reads };
+}
+
+async function advance(t: TestContext, milliseconds: number) {
+  for (let elapsed = 0; elapsed < milliseconds; elapsed += 50) {
+    t.mock.timers.tick(50);
+    await settle();
+  }
+}
+
+test('an episode opens within one short poll of its first megabyte and then polls each second', async t => {
+  const { engine, loads, reads } = await startAt(t, 200);
+  assert.deepEqual(loads, []);
+  await advance(t, 300);
+  assert.equal(loads.length, 1);
+  const before = reads();
+  engine.stream.fileStarted();
+  engine.stream.markReady();
+  await advance(t, 2_000);
+  assert.equal(reads() - before, 2);
+});
+
+test('a status that arrives after the episode was replaced cannot open it', async t => {
+  const fixture = playback(t);
+  const { engine, loads, url } = fixture;
+  const late = Promise.withResolvers<unknown>();
+  fixture.status = () => late.promise;
+  url.resolve(STREAM_URL);
+  await engine.torrents.start(SINTEL_MAGNET);
+  await settle();
+  await engine.torrents.stop();
+  late.resolve(bytes(2 ** 20));
+  await settle();
+  assert.equal(engine.stats, null);
+  assert.deepEqual(loads, []);
+});
+
+test('the player starts initializing while the torrent is still being added', async t => {
+  const { engine } = playback(t);
+  await settle();
+  const ensure = t.mock.method(engine.mpv, 'ensure', async () => { throw new Error('unavailable'); });
+  const adding = Promise.withResolvers<{ status: 'superseded' }>();
+  t.mock.method(engine.torrents, 'start', () => adding.promise);
+  const starting = engine.start({ magnet: SINTEL_MAGNET, episode: '1' } as EpisodePlaybackRequest, 0);
+  assert.equal(ensure.mock.callCount(), 1);
+  adding.resolve({ status: 'superseded' });
+  assert.equal(await starting, false);
+  assert.equal(engine.error, '');
 });

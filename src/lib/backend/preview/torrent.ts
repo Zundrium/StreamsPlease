@@ -57,19 +57,18 @@ function selectedDetails(source: string, episode?: string): TorrentDetails {
   return mockDetails;
 }
 
-function downloadedPieces(progress: number): boolean[] {
+function downloadedPieces(progress: number) {
   const start = mockFiles.slice(0, mockFileId).reduce((sum, file) => sum + file.length, 0);
-  const pieces = Math.ceil(mockFiles.reduce((sum, file) => sum + file.length, 0) / 2 ** 20);
-  return Array.from({ length: pieces }, (_, index) =>
-    index >= Math.floor(start / 2 ** 20) && index * 2 ** 20 < start + progress
-  );
+  return {
+    piece_count: Math.ceil(mockFiles.reduce((sum, file) => sum + file.length, 0) / 2 ** 20),
+    piece_ranges: [Math.floor(start / 2 ** 20), Math.ceil((start + progress) / 2 ** 20)]
+  };
 }
 
 function liveStats() {
   return {
     download_speed: { mbps: 3.8, human_readable: '3.80 MiB/s' },
-    upload_speed: { mbps: 0.21, human_readable: '0.21 MiB/s' },
-    snapshot: { peer_stats: { live: 18, seen: 42, connecting: 3 } }
+    peers: 18
   };
 }
 
@@ -93,18 +92,16 @@ export const torrentHandlers = {
     if (!link.startsWith('https://')) throw new Error('Enter a magnet link or an https link to a .torrent file.');
     return { magnet: `magnet:?xt=urn:btih:${previewLinkHash}`, infoHash: previewLinkHash, title: 'Big Movie' };
   },
-  torrent_status: () => {
+  torrent_status: ({ fileId }) => {
     const elapsed = (Date.now() - mockStartedAt) / 1000;
     const total = mockFiles[mockFileId].length;
     const progress = Math.min(total, mockFiles === previewLinkFiles ? elapsed * 90_000_000 : 92_000_000 + elapsed * 3_800_000);
     return {
       state: 'live',
-      file_progress: mockFiles.map((_, index) => index === mockFileId ? progress : 0),
+      file_bytes: fileId === mockFileId ? progress : 0,
       progress_bytes: progress,
-      uploaded_bytes: elapsed * 210_000,
-      total_bytes: total,
       finished: progress === total,
-      pieces: downloadedPieces(progress),
+      ...downloadedPieces(progress),
       live: liveStats()
     };
   },

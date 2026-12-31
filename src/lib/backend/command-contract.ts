@@ -40,7 +40,7 @@ export type BackendCommands = {
   install_update: Command<{ onEvent: Channel<UpdateDownloadEvent> }, void>;
   add_magnet: Command<{ magnet: string; episode?: string }, AddTorrentResponse>;
   torrent_link: Command<{ link: string }, TorrentLink>;
-  torrent_status: Command<{ id: number }, TorrentStats>;
+  torrent_status: Command<{ id: number; fileId: number }, TorrentStats>;
   stream_url: Command<{ id: number; fileId: number }, string>;
   release_torrent: Command<{ id: number }, void>;
   transfer_speeds: Command<NoArgs, TransferSpeeds>;

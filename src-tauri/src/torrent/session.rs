@@ -35,6 +35,7 @@ impl TorrentState {
         Ok(Self {
             api,
             sources,
+            pieces: Default::default(),
             stream_port,
             download_dir: media,
             seeding,

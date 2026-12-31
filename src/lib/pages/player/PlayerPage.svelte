@@ -28,7 +28,7 @@
   const playerJoinOffer = $derived(presence.joinOffer);
   const displayedPlaybackProgress = $derived(playback.duration ? (engine.time / playback.duration) * 100 : 0);
   const bufferedPlaybackRanges = $derived(torrentPieceRanges(engine.stats, current, playback.duration));
-  const livePeers = $derived(engine.stats?.live?.snapshot.peer_stats.live ?? 0);
+  const livePeers = $derived(engine.stats?.live?.peers ?? 0);
   const downloadSpeed = $derived(engine.stats?.live?.download_speed.mbps ?? 0);
   const downloadSpeedLabel = $derived(
     engine.stats?.live?.download_speed.human_readable ??

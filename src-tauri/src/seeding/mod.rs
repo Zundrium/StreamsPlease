@@ -116,15 +116,12 @@ impl SeedingManager {
         let info_hash = self
             .info_hash_for_id(id)
             .ok_or_else(|| "This episode is no longer in the torrent session.".to_string())?;
-        {
-            let mut inner = self.inner.lock().await;
-            inner.active.remove(&info_hash);
-            if let Some(entry) = inner.ledger.episodes.get_mut(&info_hash) {
-                entry.last_active_at = now_millis();
-            }
-            inner.dirty = true;
+        let mut inner = self.inner.lock().await;
+        inner.active.remove(&info_hash);
+        if let Some(entry) = inner.ledger.episodes.get_mut(&info_hash) {
+            entry.last_active_at = now_millis();
         }
-        self.reconcile().await;
+        inner.dirty = true;
         Ok(())
     }
 

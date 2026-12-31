@@ -38,7 +38,7 @@ test('maps selected-episode statistics against all piece offsets in the original
   const torrent: CurrentTorrent = {
     id: 1, details: { info_hash: 'x', output_folder: '', files }, video: files[1], fileId: 1
   };
-  const stats = { total_bytes: 2 * piece, pieces: [false, false, false, false, false, false, true, false] } as TorrentStats;
+  const stats = downloadStats(8, [6, 7]);
   assert.equal(bufferedSecondsAhead(stats, torrent, 120, 0), 60);
   assert.deepEqual(torrentPieceRanges(stats, torrent, 120), [{ start: 0, end: 50 }]);
   assert.equal(chooseVideoFile([files[0], file('empty.mp4', 0)]), undefined);
@@ -54,8 +54,8 @@ function subtitledVideo(videoMiB: number): CurrentTorrent {
   };
 }
 
-function downloadStats(pieces: boolean[]): TorrentStats {
-  return { total_bytes: pieces.length * 2 ** 20, pieces } as TorrentStats;
+function downloadStats(count: number, ranges: number[]): TorrentStats {
+  return { piece_count: count, piece_ranges: ranges } as TorrentStats;
 }
 
 test('a paused torrent with null native fields still reports cached pieces', () => {
@@ -63,8 +63,7 @@ test('a paused torrent with null native fields still reports cached pieces', () 
   torrent.details.name = null;
   const stats: TorrentStats = {
     state: 'paused', error: null, live: null, finished: false,
-    file_progress: [0, 2 ** 20], progress_bytes: 2 ** 20, uploaded_bytes: 0,
-    total_bytes: torrent.video.length, pieces: [false, true, false, false]
+    file_bytes: 2 ** 20, progress_bytes: 2 ** 20, piece_count: 4, piece_ranges: [1, 2]
   };
   assert.equal(bufferedSecondsAhead(stats, torrent, 120, 0), 40);
 });
@@ -73,7 +72,7 @@ test('maps downloaded pieces onto the selected file timeline', () => {
   assert.equal(inferPieceLength(0, 10), 0);
   assert.equal(inferPieceLength(16 * 2 ** 20, 16), 2 ** 20);
   const torrent = subtitledVideo(3);
-  const stats = downloadStats([true, true, false, true]);
+  const stats = downloadStats(4, [0, 2, 3, 4]);
   const ranges = torrentPieceRanges(stats, torrent, 600);
   assert.equal(ranges.length, 2);
   assert.equal(ranges[0].start, 0);
@@ -85,21 +84,21 @@ test('maps downloaded pieces onto the selected file timeline', () => {
 
 test('measures the contiguous buffer ahead of the playback position', () => {
   const torrent = subtitledVideo(6);
-  const gapped = downloadStats([false, true, true, false, true, true, true]);
+  const gapped = downloadStats(7, [1, 3, 4, 7]);
   assert.equal(bufferedSecondsAhead(gapped, torrent, 600, 0), 200);
   assert.equal(bufferedSecondsAhead(gapped, torrent, 600, 150), 50);
   assert.equal(bufferedSecondsAhead(gapped, torrent, 600, 250), 0);
   assert.equal(bufferedSecondsAhead(gapped, torrent, 600, 450), 150);
   assert.equal(bufferedSecondsAhead(gapped, torrent, 600, 600), 0);
   assert.equal(bufferedSecondsAhead(gapped, torrent, 600, 900), 0);
-  assert.equal(bufferedSecondsAhead(downloadStats(Array(7).fill(true)), torrent, 600, 0), 600);
+  assert.equal(bufferedSecondsAhead(downloadStats(7, [0, 7]), torrent, 600, 0), 600);
 });
 
 test('missing statistics and invalid duration have no buffer estimate', () => {
   const torrent = subtitledVideo(6);
-  const gapped = downloadStats([false, true, true, false, true, true, true]);
+  const gapped = downloadStats(7, [1, 3, 4, 7]);
   assert.equal(bufferedSecondsAhead(null, torrent, 600, 0), null);
-  assert.equal(bufferedSecondsAhead({ total_bytes: 7 * 2 ** 20 } as TorrentStats, torrent, 600, 0), null);
+  assert.equal(bufferedSecondsAhead(downloadStats(0, []), torrent, 600, 0), null);
   assert.equal(bufferedSecondsAhead(gapped, null, 600, 0), null);
   assert.equal(bufferedSecondsAhead(gapped, torrent, 0, 0), null);
 });

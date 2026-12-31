@@ -81,7 +81,7 @@ export function inferPieceLength(totalBytes: number, pieceSlots: number): number
 }
 
 type VideoPieceSpan = {
-  pieces: boolean[];
+  pieceRanges: number[];
   pieceLength: number;
   fileStart: number;
   fileEnd: number;
@@ -95,26 +95,25 @@ function fileBytes(files: TorrentFile[]): number {
 }
 
 function videoPieceSpan(stats: TorrentStats | null, torrent: CurrentTorrent | null): VideoPieceSpan | null {
-  const pieces = stats?.pieces;
   const files = torrent?.details.files;
-  if (!pieces?.length || !torrent || !files?.length) return null;
-  const pieceLength = inferPieceLength(fileBytes(files), pieces.length);
+  if (!stats?.piece_count || !torrent || !files?.length) return null;
+  const pieceLength = inferPieceLength(fileBytes(files), stats.piece_count);
   const fileLength = torrent.video.length;
   if (pieceLength <= 0 || fileLength <= 0) return null;
   const fileStart = fileBytes(files.slice(0, torrent.fileId));
-  return pieceSpan(pieces, pieceLength, fileStart, fileLength);
+  return pieceSpan(stats, pieceLength, fileStart, fileLength);
 }
 
-function pieceSpan(pieces: boolean[], pieceLength: number, fileStart: number, fileLength: number): VideoPieceSpan {
+function pieceSpan(stats: TorrentStats, pieceLength: number, fileStart: number, fileLength: number): VideoPieceSpan {
   const fileEnd = fileStart + fileLength;
   return {
-    pieces,
+    pieceRanges: stats.piece_ranges,
     pieceLength,
     fileStart,
     fileEnd,
     fileLength,
     firstPiece: Math.max(0, Math.floor(fileStart / pieceLength)),
-    lastPiece: Math.min(pieces.length - 1, Math.ceil(fileEnd / pieceLength) - 1)
+    lastPiece: Math.min(stats.piece_count - 1, Math.ceil(fileEnd / pieceLength) - 1)
   };
 }
 
@@ -133,16 +132,18 @@ export function bufferedSecondsAhead(
 }
 
 function bufferedEnd(span: VideoPieceSpan, positionByte: number): number {
-  const { pieces, pieceLength, fileEnd, lastPiece } = span;
-  let index = Math.min(lastPiece, Math.floor(positionByte / pieceLength));
-  while (index <= lastPiece && pieces[index]) index += 1;
+  const { pieceRanges, pieceLength, fileEnd, lastPiece } = span;
+  const index = Math.min(lastPiece, Math.floor(positionByte / pieceLength));
+  for (let at = 0; at < pieceRanges.length && pieceRanges[at] <= index; at += 2) {
+    if (index < pieceRanges[at + 1]) return Math.min(fileEnd, pieceRanges[at + 1] * pieceLength);
+  }
   return Math.min(fileEnd, index * pieceLength);
 }
 
-function pieceRange(span: VideoPieceSpan, index: number): PlaybackBufferRange {
+function pieceRange(span: VideoPieceSpan, first: number, end: number): PlaybackBufferRange {
   const { pieceLength, fileStart, fileEnd, fileLength } = span;
-  const startByte = Math.max(fileStart, index * pieceLength);
-  const endByte = Math.min(fileEnd, (index + 1) * pieceLength);
+  const startByte = Math.max(fileStart, first * pieceLength);
+  const endByte = Math.min(fileEnd, end * pieceLength);
   return {
     start: ((startByte - fileStart) / fileLength) * 100,
     end: ((endByte - fileStart) / fileLength) * 100
@@ -159,16 +160,17 @@ function appendRange(ranges: PlaybackBufferRange[], range: PlaybackBufferRange, 
 }
 
 export function torrentPieceRanges(
-  torrentStats: TorrentStats | null,
-  torrent: CurrentTorrent | null,
-  duration: number
+  stats: TorrentStats | null, torrent: CurrentTorrent | null, duration: number
 ): PlaybackBufferRange[] {
-  const span = videoPieceSpan(torrentStats, torrent);
+  const span = videoPieceSpan(stats, torrent);
   if (!span || duration <= 0) return [];
   const visualMergeGap = Math.min(0.5, Math.max(0.12, (span.pieceLength / span.fileLength) * 100 * 2));
   const ranges: PlaybackBufferRange[] = [];
-  for (let index = span.firstPiece; index <= span.lastPiece; index += 1) {
-    if (span.pieces[index]) appendRange(ranges, pieceRange(span, index), visualMergeGap);
+  const { firstPiece, lastPiece, pieceRanges } = span;
+  for (let at = 0; at < pieceRanges.length; at += 2) {
+    const first = Math.max(firstPiece, pieceRanges[at]);
+    const end = Math.min(lastPiece + 1, pieceRanges[at + 1]);
+    if (first < end) appendRange(ranges, pieceRange(span, first, end), visualMergeGap);
   }
   return ranges;
 }

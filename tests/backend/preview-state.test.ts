@@ -43,9 +43,9 @@ test('a pasted preview link opens the linked file with a loopback stream URL', a
   assert.equal(details.name, link.title);
   assert.equal(details.info_hash, link.infoHash);
   assert.ok(id !== undefined);
-  const status = await callPreviewBackend('torrent_status', { id });
-  assert.equal(status.total_bytes, details.files?.[0].length);
-  assert.deepEqual(status.file_progress, [status.progress_bytes]);
+  const status = await callPreviewBackend('torrent_status', { id, fileId: 0 });
+  assert.equal(status.piece_count, Math.ceil(details.files![0].length / 2 ** 20));
+  assert.equal(status.file_bytes, status.progress_bytes);
   const stream = new URL(await callPreviewBackend('stream_url', { id, fileId: 0 }));
   assert.equal(stream.hostname, '127.0.0.1');
   assert.equal(stream.pathname, '/torrents/' + id + '/stream/0');

@@ -45,7 +45,7 @@ export class RoomPlayback {
   });
   readonly downloaded = $derived.by(() => {
     const { current, stats } = this.engine;
-    return Boolean(current && stats && (stats.finished || (stats.file_progress?.[current.fileId] ?? 0) >= current.video.length));
+    return Boolean(current && stats && (stats.finished || (stats.file_bytes ?? 0) >= current.video.length));
   });
   readonly local = $derived.by((): LocalPlayback => {
     const { current, phase, playback, stats, sampledAt, seekTarget } = this.engine;

@@ -13,8 +13,12 @@ export type StreamLifecycleOptions = {
   onPhase: (phase: StreamPhase, error?: string) => void;
 };
 
-export function selectedFileProgress(torrent: CurrentTorrent, stats: TorrentStats | null): number {
-  return stats?.file_progress?.[torrent.fileId] ?? stats?.progress_bytes ?? 0;
+export function selectedFileProgress(stats: TorrentStats | null): number {
+  return stats?.file_bytes ?? stats?.progress_bytes ?? 0;
+}
+
+export function sameStats(left: TorrentStats | null, right: TorrentStats): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
 }
 
 export class StreamLifecycle {
@@ -46,7 +50,11 @@ export class StreamLifecycle {
   }
 
   get livePeers(): number {
-    return this.statsValue?.live?.snapshot.peer_stats.live ?? 0;
+    return this.statsValue?.live?.peers ?? 0;
+  }
+
+  get awaitingFirstAttempt(): boolean {
+    return this.torrentValue !== null && !this.started && this.failures === 0;
   }
 
   begin(torrent: CurrentTorrent | null): void {
@@ -79,11 +87,10 @@ export class StreamLifecycle {
   }
 
   claimRetry(): number | null {
-    const torrent = this.torrentValue;
-    if (!torrent) return null;
+    if (!this.torrentValue) return null;
     const enoughBuffered =
       this.statsValue?.finished ||
-      selectedFileProgress(torrent, this.statsValue) >= this.options.minStartBytes;
+      selectedFileProgress(this.statsValue) >= this.options.minStartBytes;
     return enoughBuffered ? this.claim() : null;
   }
 

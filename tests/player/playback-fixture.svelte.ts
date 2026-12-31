@@ -9,6 +9,7 @@ export const STREAM_URL = torrentHandlers.stream_url({ id: 7, fileId: 0 });
 
 class PlaybackFixture {
   readonly loads: string[] = [];
+  status = (): unknown => torrentHandlers.torrent_status({ id: 7, fileId: 0 });
   readonly url = Promise.withResolvers<string>();
   readonly engine: EpisodeEngine = new EpisodeEngine({
     language: () => 'en',
@@ -43,7 +44,7 @@ class PlaybackFixture {
     switch (command) {
       case 'runtime_info': return { mpvAvailable: true, trailerAvailable: true };
       case 'add_magnet': return torrentHandlers.add_magnet({ magnet: SINTEL_MAGNET });
-      case 'torrent_status': return torrentHandlers.torrent_status();
+      case 'torrent_status': return this.status();
       case 'stream_url': return this.url.promise;
       case 'release_torrent': return;
       default: throw new Error(`Unexpected playback command ${command}`);

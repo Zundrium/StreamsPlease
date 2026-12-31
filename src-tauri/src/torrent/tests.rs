@@ -3,15 +3,17 @@ use std::{path::Path, time::Duration};
 use librqbit::{
     api::{ApiAddTorrentResponse, TorrentIdOrHash},
     create_torrent,
-    dht::{PersistentDht, PersistentDhtConfig},
+    dht::{Id20, PersistentDht, PersistentDhtConfig},
     AddTorrent, AddTorrentOptions, Api, Session, SessionOptions,
 };
 
 use super::{
-    parse_have_pieces, session::restore_api, source::SourceTorrents,
+    session::restore_api,
+    source::SourceTorrents,
+    status::{PieceCache, Pieces, StreamStatus},
     streaming::start_streaming_torrent,
 };
-use crate::providers::tests::configured;
+use crate::{providers::tests::configured, seeding::SeedingManager};
 
 pub(super) async fn offline_api(path: &Path) -> Api {
     let options = SessionOptions {
@@ -154,15 +156,20 @@ async fn starts_when_the_saved_dht_port_is_unavailable() {
     restore_with_saved_port(root.path(), &occupied_file).await;
 }
 
+fn encoded(debug: &str) -> serde_json::Value {
+    serde_json::to_value(Pieces::parse(debug)).unwrap()
+}
+
 #[test]
-fn parses_librqbit_have_piece_debug_output() {
+fn merges_librqbit_have_pieces_into_end_exclusive_ranges() {
     let debug =
         "BitSlice<u8, bitvec::order::Msb0> { addr: 0x1, head: 000, bits: 5 } [1, 0, 1, 1, 0]";
-    assert_eq!(
-        parse_have_pieces(debug),
-        vec![true, false, true, true, false]
-    );
-    assert!(parse_have_pieces("not a bitfield").is_empty());
+    let expected = serde_json::json!({ "piece_count": 5, "piece_ranges": [0, 1, 2, 4] });
+    assert_eq!(encoded(debug), expected);
+    let complete = serde_json::json!({ "piece_count": 3, "piece_ranges": [0, 3] });
+    assert_eq!(encoded("[1, 1, 1]"), complete);
+    let missing = serde_json::json!({ "piece_count": 2, "piece_ranges": [] });
+    assert_eq!(encoded("[0, 0]"), missing);
 }
 
 #[test]
@@ -180,7 +187,68 @@ fn rejects_empty_or_excessive_file_lists_and_unsafe_nested_components() {
 
 #[test]
 fn ignores_incomplete_piece_lists_and_uses_the_last_complete_group() {
-    assert!(parse_have_pieces("] [1").is_empty());
-    assert!(parse_have_pieces("[]").is_empty());
-    assert_eq!(parse_have_pieces("[0] [1, ?, 0]"), vec![true, false]);
+    for debug in ["not a bitfield", "] [1", "[]"] {
+        assert_eq!(Pieces::parse(debug), Pieces::default());
+    }
+    assert_eq!(Pieces::parse("[0] [1, ?, 0]"), Pieces::parse("[1, 0]"));
+}
+
+#[test]
+fn rereads_pieces_only_after_new_bytes_or_another_torrent() {
+    let cache = PieceCache::default();
+    let (first, second) = (Id20::new([1; 20]), Id20::new([2; 20]));
+    let read = |hash, bytes, debug: &str| cache.get((hash, bytes), || Some(Pieces::parse(debug)));
+    let initial = read(first, 10, "[1, 0]");
+    assert_eq!(read(first, 10, "[1, 1]"), initial);
+    assert_eq!(read(first, 20, "[1, 1]"), Pieces::parse("[1, 1]"));
+    assert_eq!(read(second, 20, "[0, 1]"), Pieces::parse("[0, 1]"));
+    assert_eq!(cache.get((first, 20), || None), Pieces::default());
+    assert_eq!(read(first, 20, "[1, 1]"), Pieces::parse("[1, 1]"));
+}
+
+async fn status_of(season: &Season, id: usize, file_id: usize) -> serde_json::Value {
+    let cache = PieceCache::default();
+    let status = StreamStatus::read(&season.api, &cache, TorrentIdOrHash::Id(id), file_id).unwrap();
+    serde_json::to_value(status).unwrap()
+}
+
+#[tokio::test]
+async fn status_reports_the_selected_file_and_its_pieces() {
+    let root = tempfile::tempdir().unwrap();
+    let (season, response) = cached_season(root.path()).await;
+    let id = response.id.unwrap();
+    season.open(Some("02")).await.unwrap();
+    let status = status_of(&season, id, 1).await;
+    assert_eq!(status["file_bytes"], 30_000);
+    assert_eq!(status["finished"], true);
+    assert_eq!(status["piece_ranges"], serde_json::json!([0, 1]));
+    assert!(status_of(&season, id, 99).await["file_bytes"].is_null());
+    season.api.session().stop().await;
+}
+
+async fn unfinished_season(root: &Path) -> (Season, usize) {
+    let files = [(1, 20000), (2, 30000)];
+    let (hash, bytes) = create_season(&root.join("source"), &files, |number| {
+        format!("{number}.mkv")
+    })
+    .await;
+    let season = Season::new(&root.join("cache"), hash).await;
+    let id = cache_pack(&season.api, bytes).await.id.unwrap();
+    (season, id)
+}
+
+#[tokio::test]
+async fn releasing_an_episode_keeps_its_unfinished_pack_running_until_the_next_reconcile() {
+    let root = tempfile::tempdir().unwrap();
+    let (season, id) = unfinished_season(root.path()).await;
+    season.open(Some("1")).await.unwrap();
+    let seeding = SeedingManager::new(season.api.clone(), root.path().into(), root.path());
+    seeding.begin_stream(&season.hash).await;
+    seeding.release(id).await.unwrap();
+    let id = TorrentIdOrHash::Id(id);
+    let handle = season.api.mgr_handle(id).unwrap();
+    assert!(!handle.is_paused());
+    seeding.reconcile().await;
+    assert!(handle.is_paused());
+    season.api.session().stop().await;
 }

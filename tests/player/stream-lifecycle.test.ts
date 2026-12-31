@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { StreamLifecycle, selectedFileProgress } from '$lib/player/streaming/lifecycle';
+import { sameStats, StreamLifecycle, selectedFileProgress } from '$lib/player/streaming/lifecycle';
 import type { CurrentTorrent, TorrentStats } from '$lib/torrent/types';
 import type { Phase } from '$lib/player/types';
 
@@ -14,8 +14,8 @@ const torrent: CurrentTorrent = {
 
 function statsWith(fileBytes: number, patch: Partial<TorrentStats> = {}): TorrentStats {
   return {
-    state: 'live', file_progress: [0, fileBytes], progress_bytes: fileBytes,
-    uploaded_bytes: 0, total_bytes: 100 * MB, finished: false, ...patch
+    state: 'live', file_bytes: fileBytes, progress_bytes: fileBytes,
+    piece_count: 100, piece_ranges: [], finished: false, ...patch
   };
 }
 
@@ -38,9 +38,27 @@ function lifecycle() {
 }
 
 test('selected file progress falls back to overall progress', () => {
-  assert.equal(selectedFileProgress(torrent, statsWith(5)), 5);
-  assert.equal(selectedFileProgress(torrent, { ...statsWith(5), file_progress: [] }), 5);
-  assert.equal(selectedFileProgress(torrent, null), 0);
+  assert.equal(selectedFileProgress(statsWith(5)), 5);
+  assert.equal(selectedFileProgress({ ...statsWith(5), file_bytes: null }), 5);
+  assert.equal(selectedFileProgress(null), 0);
+});
+
+test('a status snapshot counts as unchanged only when every shown value matches', () => {
+  assert.ok(sameStats(statsWith(5, { piece_ranges: [0, 2] }), statsWith(5, { piece_ranges: [0, 2] })));
+  assert.ok(!sameStats(statsWith(5, { piece_ranges: [0, 2] }), statsWith(5, { piece_ranges: [0, 3] })));
+  assert.ok(!sameStats(null, statsWith(5)));
+});
+
+test('only a stream without an attempt or failure is awaiting its first attempt', () => {
+  const { stream } = lifecycle();
+  assert.equal(stream.awaitingFirstAttempt, false);
+  stream.begin(torrent);
+  assert.equal(stream.awaitingFirstAttempt, true);
+  stream.updateStats(statsWith(MB));
+  stream.claimAttempt();
+  assert.equal(stream.awaitingFirstAttempt, false);
+  stream.fail('unavailable');
+  assert.equal(stream.awaitingFirstAttempt, false);
 });
 
 test('an attempt is claimed only once enough of the selected file is downloaded', () => {
@@ -154,10 +172,7 @@ test('a manual retry restarts the budget and claims only with buffered data', ()
   stream.begin(torrent);
   stream.restart();
   assert.equal(stream.claimRetry(), null);
-  stream.updateStats(statsWith(MB, { live: {
-    download_speed: { mbps: 1 }, upload_speed: { mbps: 0 },
-    snapshot: { peer_stats: { live: 4, seen: 4, connecting: 0 } }
-  } }));
+  stream.updateStats(statsWith(MB, { live: { download_speed: { mbps: 1 }, peers: 4 } }));
   assert.equal(stream.livePeers, 4);
   assert.notEqual(stream.claimRetry(), null);
 });

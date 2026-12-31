@@ -21,17 +21,15 @@ export interface AddTorrentResponse {
 
 export interface TorrentStats {
   state: 'initializing' | 'live' | 'paused' | 'error';
-  file_progress: number[];
+  file_bytes: number | null;
   progress_bytes: number;
-  uploaded_bytes: number;
-  total_bytes: number;
   finished: boolean;
-  pieces?: boolean[];
+  piece_count: number;
+  piece_ranges: number[];
   error?: string | null;
   live?: {
     download_speed: { mbps: number; human_readable?: string };
-    upload_speed: { mbps: number; human_readable?: string };
-    snapshot: { peer_stats: { live: number; seen: number; connecting: number } };
+    peers: number;
   } | null;
 }
 

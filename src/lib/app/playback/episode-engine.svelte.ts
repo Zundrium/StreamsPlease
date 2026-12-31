@@ -12,7 +12,7 @@ import { MpvClient } from '$lib/player/mpv/client';
 import { MPV_WINDOW_LABEL, OBSERVED_PROPERTIES, mpvInitialOptions, type ObservedProperty } from '$lib/player/mpv/options';
 import { normalizeTracks, selectedTracks, type MpvTrack } from '$lib/player/mpv/tracks';
 import { applyPlaybackProperty, reconcileSeekTarget, signalsPlaybackProgress } from '$lib/player/playback-state';
-import { StreamLifecycle } from '$lib/player/streaming/lifecycle';
+import { sameStats, StreamLifecycle } from '$lib/player/streaming/lifecycle';
 import { openEpisodeStream } from '$lib/player/streaming/open-episode';
 import type { EpisodePlaybackRequest, Phase, PlaybackState } from '$lib/player/types';
 import { localNow } from '$lib/room/clock';
@@ -35,6 +35,9 @@ type EngineBindings = {
 
 const PLAYBACK_START_TIMEOUT_MS = 20_000;
 const TORRENT_STATUS_INTERVAL_MS = 1_000;
+const START_STATUS_INTERVAL_MS = 150;
+const START_STATUS_WINDOW_MS = 30_000;
+const SEEK_LANDING_TIMEOUT_MS = 1_500;
 
 export class EpisodeEngine {
   private readonly bindings: EngineBindings;
@@ -47,7 +50,7 @@ export class EpisodeEngine {
   error = $state('');
   frameShown = $state(false);
   current = $state<CurrentTorrent | null>(null);
-  stats = $state<TorrentStats | null>(null);
+  stats = $state.raw<TorrentStats | null>(null);
   tracks = $state<MpvTrack[]>([]);
   chapters = $state.raw<EpisodeChapter[]>([]);
   seekTarget = $state<number | null>(null);
@@ -89,6 +92,7 @@ export class EpisodeEngine {
   readonly seeks = new SeekScheduler({
     perform: target => this.mpv.run(player => player.seek(target)),
     canSeek: () => this.ownsPlayer,
+    landingTimeoutMs: SEEK_LANDING_TIMEOUT_MS,
     onError: (target, reason) => {
       if (this.seekTarget !== target) return;
       this.seekTarget = null;
@@ -113,7 +117,7 @@ export class EpisodeEngine {
 
   constructor(bindings: EngineBindings) {
     this.bindings = bindings;
-    $effect(() => this.poll(this.current?.id));
+    $effect(() => this.poll(this.current));
     $effect(() => this.maybeOpen(this.current, this.stats));
     $effect(() => this.previewClock());
   }
@@ -122,16 +126,27 @@ export class EpisodeEngine {
     return Boolean(this.current) && this.owner === 'episode';
   }
 
-  private poll(id?: number) {
-    if (id === undefined) return;
+  private poll(torrent: CurrentTorrent | null) {
+    if (!torrent) return;
+    const { id, fileId } = torrent;
     return startPolling(async isActive => {
-      const stats = await callBackend('torrent_status', { id }).catch(() => null);
+      const stats = await callBackend('torrent_status', { id, fileId }).catch(() => null);
       if (!isActive() || this.torrents.current?.id !== id) return false;
       if (!stats) return;
       this.stream.updateStats(stats);
-      this.stats = stats;
+      this.publish(stats);
       if (stats.state === 'error' && stats.error) this.fail(`Torrent-engine: ${stats.error}`);
-    }, TORRENT_STATUS_INTERVAL_MS);
+    }, () => this.statusInterval);
+  }
+
+  private get statusInterval() {
+    const starting = isTauri() && this.owner === 'episode' && this.stream.awaitingFirstAttempt &&
+      Date.now() - this.stream.bufferingStartedAt < START_STATUS_WINDOW_MS;
+    return starting ? START_STATUS_INTERVAL_MS : TORRENT_STATUS_INTERVAL_MS;
+  }
+
+  private publish(stats: TorrentStats) {
+    if (this.phase === 'buffering' || !sameStats(this.stats, stats)) this.stats = stats;
   }
 
   private maybeOpen(torrent: CurrentTorrent | null, stats: TorrentStats | null) {
@@ -165,7 +180,7 @@ export class EpisodeEngine {
     this.playback = applyPlaybackProperty(this.playback, event.name, event.data);
     if (event.name === 'time-pos') {
       this.sampledAt = localNow();
-      this.seekTarget = reconcileSeekTarget(this.seekTarget, this.playback.time);
+      if (this.seeks.pendingTarget === null) this.seekTarget = reconcileSeekTarget(this.seekTarget, this.playback.time);
     }
     if (signalsPlaybackProgress(event.name, event.data)) this.stream.progressObserved();
   }
@@ -177,7 +192,10 @@ export class EpisodeEngine {
       this.chapters = [];
       this.stream.fileStarted();
     }
-    if (event.event === 'playback-restart') this.stream.markReady();
+    if (event.event === 'playback-restart') {
+      this.seeks.landed();
+      this.stream.markReady();
+    }
     if (event.event === 'end-file' && event.reason === 'error') {
       this.stream.fail('mpv could not open the local torrent stream yet.');
     }
@@ -257,6 +275,7 @@ export class EpisodeEngine {
       return this.fail('The bundled libmpv runtime is missing. Reinstall StreamsPlease or run the libmpv setup step.');
     }
     this.phase = 'connecting';
+    void this.mpv.ensure().catch(() => undefined);
     return this.torrents.start(magnet, request.episode || undefined)
       .then(result => result.status === 'started')
       .catch(reason => this.fail(errorMessage(reason)));
