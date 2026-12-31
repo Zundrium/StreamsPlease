@@ -8,6 +8,7 @@ use iroh::{
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tokio::time::timeout;
 
+use super::group::Member;
 use crate::{
     profile_sync::profile_id,
     providers::{ConfigFile, ProviderOffer},
@@ -15,7 +16,8 @@ use crate::{
     vpn::{VpnFile, VpnOffer},
 };
 
-pub const ALPN: &[u8] = b"streamsplease/devices/8";
+pub const ALPN: &[u8] = b"streamsplease/devices/9";
+const VPN_ALPN: &[u8] = b"streamsplease/devices/8";
 const GROUP_ALPN: &[u8] = b"streamsplease/devices/7";
 const FILE_ALPN: &[u8] = b"streamsplease/devices/6";
 const URL_ALPN: &[u8] = b"streamsplease/devices/5";
@@ -23,9 +25,10 @@ const PROFILE_ALPN: &[u8] = b"streamsplease/devices/4";
 const LEGACY_ALPN: &[u8] = b"streamsplease/devices/3";
 pub const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 pub const TRANSFER_TIMEOUT: Duration = Duration::from_secs(60);
-pub const MAX_HELLO_BYTES: usize = 1024;
+pub const MAX_HELLO_BYTES: usize = MAX_GROUP_BYTES;
 pub const MAX_MESSAGE_BYTES: usize = 20_000_000;
 const MAX_PROVIDER_BYTES: usize = 8 * 1024;
+const MAX_GROUP_BYTES: usize = 16 * 1024;
 const MAX_VPN_BYTES: usize = VpnFile::MAX_ENCODED_BYTES + MAX_PROVIDER_BYTES;
 const MAX_COPY_BYTES: usize = ConfigFile::MAX_ENCODED_BYTES + MAX_PROVIDER_BYTES;
 pub const OUTDATED: &str = "That device needs a newer StreamsPlease version.";
@@ -97,6 +100,7 @@ pub enum Request {
     Pair { ticket: String, name: String },
     Connect(Hello),
     Adopt { contents: String },
+    Devices { devices: Vec<Member> },
     Read { known: String },
     Write { expected: String, contents: String },
     Playing { playback: Option<Playback> },
@@ -125,6 +129,7 @@ impl Request {
     fn reply_bounds(&self) -> (Duration, usize) {
         match self {
             Self::ProviderOffer {} | Self::VpnOffer {} => (HELLO_TIMEOUT, MAX_PROVIDER_BYTES),
+            Self::Devices { .. } => (HELLO_TIMEOUT, MAX_GROUP_BYTES),
             Self::VpnCopy {} => (TRANSFER_TIMEOUT, MAX_VPN_BYTES),
             Self::Connect(_) | Self::Adopt { .. } => (TRANSFER_TIMEOUT, MAX_PROVIDER_BYTES),
             Self::ProviderCopy {} => (TRANSFER_TIMEOUT, MAX_COPY_BYTES),
@@ -146,6 +151,9 @@ pub enum Reply {
     SendProfile {},
     OtherGroup {},
     Full {},
+    Devices {
+        devices: Vec<Member>,
+    },
     Profile {
         contents: String,
     },
@@ -176,6 +184,10 @@ pub enum Reply {
     },
     Expired {},
     Unlinked {},
+    Unknown {},
+    Removed {
+        version: u64,
+    },
 }
 
 pub fn encode_code(id: PublicKey, ticket: &str) -> String {
@@ -200,13 +212,24 @@ pub type Peers =
     std::sync::Arc<std::sync::Mutex<std::collections::HashMap<PublicKey, std::net::SocketAddr>>>;
 
 fn older_alpns() -> Vec<Vec<u8>> {
-    [GROUP_ALPN, FILE_ALPN, URL_ALPN, PROFILE_ALPN, LEGACY_ALPN]
-        .map(Vec::from)
-        .into()
+    [
+        VPN_ALPN,
+        GROUP_ALPN,
+        FILE_ALPN,
+        URL_ALPN,
+        PROFILE_ALPN,
+        LEGACY_ALPN,
+    ]
+    .map(Vec::from)
+    .into()
+}
+
+fn shares_vpn(alpn: &[u8]) -> bool {
+    [ALPN, VPN_ALPN].contains(&alpn)
 }
 
 fn links_groups(alpn: &[u8]) -> bool {
-    [ALPN, GROUP_ALPN].contains(&alpn)
+    shares_vpn(alpn) || alpn == GROUP_ALPN
 }
 
 fn shares_files(alpn: &[u8]) -> bool {
@@ -399,7 +422,10 @@ fn check_version(alpn: &[u8], request: &Request) -> Result<(), String> {
     if matches!(request, Request::Connect(_)) && !links_groups(alpn) {
         return Err(OUTDATED_PAIRING.into());
     }
-    if request.is_vpn() && alpn != ALPN {
+    if matches!(request, Request::Devices { .. }) && alpn != ALPN {
+        return Err(OUTDATED.into());
+    }
+    if request.is_vpn() && !shares_vpn(alpn) {
         return Err(OUTDATED.into());
     }
     if request.is_provider() && !shares_files(alpn) && alpn != URL_ALPN {
@@ -413,6 +439,7 @@ fn check_copy(alpn: &[u8], request: &Request, reply: Reply) -> Result<Reply, Str
         (Request::ProviderCopy {}, Reply::ProviderUrl { url: None }) if !shares_files(alpn) => {
             Err(OUTDATED.into())
         }
+        (_, Reply::Unlinked {}) if alpn != ALPN => Ok(Reply::Unknown {}),
         _ => Ok(reply),
     }
 }
@@ -477,6 +504,7 @@ async fn accept(connection: &Connection, limit: usize) -> Result<(SendStream, Re
 
 fn adapt_reply(alpn: &[u8], reply: &mut Reply) {
     match reply {
+        Reply::Unknown {} | Reply::Removed { .. } if alpn != ALPN => *reply = Reply::Unlinked {},
         Reply::ProviderOffer { offer, file: true } if !shares_files(alpn) => *offer = None,
         Reply::Playing {
             playback: Some(data),
@@ -488,7 +516,9 @@ fn adapt_reply(alpn: &[u8], reply: &mut Reply) {
 pub async fn answer(connection: &Connection, mut send: SendStream, mut reply: Reply) {
     adapt_reply(connection.alpn(), &mut reply);
     let patience = match reply {
-        Reply::Expired {} | Reply::Unlinked {} => HELLO_TIMEOUT,
+        Reply::Expired {} | Reply::Unlinked {} | Reply::Unknown {} | Reply::Removed { .. } => {
+            HELLO_TIMEOUT
+        }
         _ => TRANSFER_TIMEOUT,
     };
     let _ = timeout(patience, async {

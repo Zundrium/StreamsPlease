@@ -1,5 +1,4 @@
 use std::{
-    collections::HashSet,
     fs::{self, File},
     io::{ErrorKind, Read},
     path::{Path, PathBuf},
@@ -9,6 +8,7 @@ use std::{
 use iroh::{PublicKey, SecretKey};
 use serde::{Deserialize, Serialize};
 
+use super::group::{self, Member};
 use crate::{
     library_file::write_export,
     profile_sync::{profile_id, revision, ProfileRead, LIMIT, WRONG_FILE},
@@ -33,14 +33,14 @@ pub struct Device {
 struct Saved {
     key: [u8; 32],
     profile: String,
-    devices: Vec<Device>,
+    devices: Vec<Member>,
 }
 
 pub struct Store {
     pub key: SecretKey,
     pub profile: String,
     directory: PathBuf,
-    devices: Mutex<Vec<Device>>,
+    devices: Mutex<Vec<Member>>,
 }
 
 fn links_path(directory: &Path) -> PathBuf {
@@ -68,26 +68,15 @@ impl Saved {
             .map_err(|_| DAMAGED)?;
         let plain = protected::protect(&bytes, false)?;
         let saved: Self = serde_json::from_slice(&plain).map_err(|_| DAMAGED)?;
-        saved.validate()?;
-        Ok(saved)
-    }
-
-    fn validate(&self) -> Result<(), String> {
-        let mut ids = HashSet::new();
-        if self.devices.len() > MAX_DEVICES {
+        if !group::is_consistent(&saved.devices) {
             return Err(DAMAGED.into());
         }
-        for device in &self.devices {
-            if PublicKey::from_z32(&device.id).is_err() || !ids.insert(&device.id) {
-                return Err(DAMAGED.into());
-            }
-        }
-        Ok(())
+        Ok(saved)
     }
 }
 
 impl Store {
-    fn new(directory: &Path, key: SecretKey, profile: String, devices: Vec<Device>) -> Self {
+    fn new(directory: &Path, key: SecretKey, profile: String, devices: Vec<Member>) -> Self {
         Self {
             key,
             profile,
@@ -130,13 +119,13 @@ impl Store {
         remove_file(&profile_path(directory))
     }
 
-    fn lock(&self) -> MutexGuard<'_, Vec<Device>> {
+    fn lock(&self) -> MutexGuard<'_, Vec<Member>> {
         self.devices
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn save(&self, current: &mut Vec<Device>, devices: Vec<Device>) -> Result<(), String> {
+    fn save(&self, current: &mut Vec<Member>, devices: Vec<Member>) -> Result<(), String> {
         let saved = Saved {
             key: self.key.to_bytes(),
             profile: self.profile.clone(),
@@ -149,7 +138,35 @@ impl Store {
     }
 
     pub fn devices(&self) -> Vec<Device> {
+        group::active(&self.lock())
+    }
+
+    pub fn members(&self) -> Vec<Member> {
         self.lock().clone()
+    }
+
+    pub fn removal(&self, id: PublicKey) -> Option<u64> {
+        let id = id.to_z32();
+        let current = self.lock();
+        let removed = current.iter().find(|one| one.removed && one.id == id);
+        removed.map(|member| member.version)
+    }
+
+    pub fn linked_after(&self, version: u64) -> bool {
+        let current = self.lock();
+        current
+            .iter()
+            .any(|member| !member.removed && member.version > version)
+    }
+
+    pub fn merge(&self, peer: &str, incoming: Vec<Member>) -> Result<(), String> {
+        let mut current = self.lock();
+        let own = self.key.public().to_z32();
+        let members = group::merge(&current, incoming, [&own, peer]);
+        if members == *current {
+            return Ok(());
+        }
+        self.save(&mut current, members)
     }
 
     pub fn name(&self, id: &str) -> String {
@@ -160,7 +177,7 @@ impl Store {
 
     pub fn knows(&self, id: PublicKey) -> bool {
         let id = id.to_z32();
-        self.lock().iter().any(|device| device.id == id)
+        self.devices().iter().any(|device| device.id == id)
     }
 
     pub fn has_room(&self, id: PublicKey) -> bool {
@@ -171,17 +188,18 @@ impl Store {
         let mut current = self.lock();
         let mut devices = current.clone();
         devices.retain(|known| known.id != device.id);
-        if devices.len() >= MAX_DEVICES {
+        if group::is_full(&devices) {
             return Err(FULL.into());
         }
-        devices.push(device);
+        devices.push(Member::added(device, &current));
+        group::trim(&mut devices);
         self.save(&mut current, devices)
     }
 
     pub fn remove(&self, id: &str) -> Result<(), String> {
         let mut current = self.lock();
         let mut devices = current.clone();
-        devices.retain(|device| device.id != id);
+        group::mark_removed(&mut devices, id);
         self.save(&mut current, devices)
     }
 

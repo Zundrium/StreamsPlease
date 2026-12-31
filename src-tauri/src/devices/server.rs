@@ -11,6 +11,7 @@ use tokio::{
 
 use super::{
     blocking,
+    group::{check, Member},
     pairing::Registration,
     protocol::{answer, receive, Playback, Reply, Request, HELLO_TIMEOUT},
     store::Store,
@@ -111,8 +112,17 @@ impl Devices {
                 self.admit(Registration::new(peer, key, ticket, name)).await
             }
             (request, Some(store)) => self.handle_linked(peer, store, request).await,
-            (_, None) => Ok((Reply::Unlinked {}, None)),
+            (_, None) => Ok((self.refusal(peer).await, None)),
         }
+    }
+
+    async fn refusal(&self, peer: PublicKey) -> Reply {
+        let store = self.links.lock().await.store.clone();
+        let Some(store) = store else {
+            return Reply::Unlinked {};
+        };
+        let removed = store.removal(peer);
+        removed.map_or(Reply::Unknown {}, |version| Reply::Removed { version })
     }
 
     async fn handle_linked(
@@ -122,13 +132,35 @@ impl Devices {
         request: Request,
     ) -> Result<Response, String> {
         match request {
+            Request::Devices { devices } => self.share_group(peer, store, devices).await,
             Request::Read { known } => read_profile(store, known).await,
             Request::Write { expected, contents } => write_profile(store, expected, contents).await,
             Request::Playing { playback } => self.report(peer.to_z32(), playback),
-            request if request.is_provider() => self.share_providers(&request),
-            request if request.is_vpn() => Ok((self.share_vpn(&request), None)),
+            request if request.is_provider() || request.is_vpn() => self.share_setup(&request),
             _ => acknowledge(peer, request),
         }
+    }
+
+    async fn share_group(
+        &self,
+        peer: PublicKey,
+        store: Arc<Store>,
+        incoming: Vec<Member>,
+    ) -> Result<Response, String> {
+        let incoming = check(incoming)?;
+        let changed = self.merge_group(&store, &peer.to_z32(), incoming).await?;
+        let devices = store.members();
+        Ok((
+            Reply::Devices { devices },
+            changed.then_some(DeviceEvent::Grouped),
+        ))
+    }
+
+    fn share_setup(&self, request: &Request) -> Result<Response, String> {
+        if request.is_vpn() {
+            return Ok((self.share_vpn(request), None));
+        }
+        self.share_providers(request)
     }
 
     fn share_providers(&self, request: &Request) -> Result<Response, String> {

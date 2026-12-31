@@ -31,6 +31,7 @@ class Native {
   readonly call: BackendCall = fakeBackend({
     profile_status: () => this.link,
     device_listen: () => undefined,
+    device_group: () => null,
     device_pair: ({ onNearby }) => { this.offer = onNearby; return this.pairing('pair'); },
     device_pair_renew: () => this.renew(),
     device_pair_stop: () => { this.log.push('withdraw'); },

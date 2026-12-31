@@ -59,13 +59,13 @@ async function addTelevision() {
   await redeem(phone, tv);
   await phone.sync.sync();
   await flush(30);
-  return { pc, phone, tv };
+  return { pc, phone, tv, home };
 }
 
 test('a new TV that shows a code joins the group of the phone that redeems it', async () => {
   const { pc, phone, tv } = await addTelevision();
   assert.equal(tv.sync.link?.id, pc.sync.link?.id);
-  assert.deepEqual([links(pc), links(phone), links(tv)], [['phone'], ['pc', 'tv'], ['phone']]);
+  assert.deepEqual([links(pc), links(phone), links(tv)], [['phone', 'tv'], ['pc', 'tv'], ['phone', 'pc']]);
   for (const machine of [pc, phone, tv]) assert.deepEqual(shows(machine), [1, 2, 3]);
   assert.deepEqual([phone.asked, tv.asked], [['pc', 'tv'], ['phone']]);
   assert.equal(tv.sync.pairing, null);
@@ -92,6 +92,53 @@ test('later changes on the TV and the PC reach all three through the phone', asy
   dispose(pc, phone, tv);
 });
 
+test('the PC and the TV sync without the phone that linked them', async () => {
+  const { pc, phone, tv } = await addTelevision();
+  phone.own.online = false;
+  tv.state.current = data(show(1, ['01'], DAY + 1), show(2), show(3));
+  await tv.sync.sync();
+  await flush(30);
+  assert.deepEqual(pc.state.current.library.find(({ anilistId }) => anilistId === 1)?.watchedEpisodes, ['01']);
+  dispose(pc, phone, tv);
+});
+
+test('removing a device on one device removes it on the others', async () => {
+  const { pc, phone, tv } = await addTelevision();
+  await pc.sync.removeDevice('tv');
+  await flush(30);
+  await phone.sync.sync();
+  assert.deepEqual([links(pc), links(phone)], [['phone'], ['pc']]);
+  await tv.sync.sync();
+  await flush(30);
+  assert.equal(tv.sync.link, null);
+  assert.match(tv.sync.nearby.message, /removed from your linked devices/);
+  assert.deepEqual(shows(tv), [1, 2, 3]);
+  dispose(pc, phone, tv);
+});
+
+test('a list that changes while pairing waits is kept and the new device is still reported', async () => {
+  const { pc, phone, tv, home } = await addTelevision();
+  const tablet = await device(home, 'tablet', show(4));
+  await tablet.sync.pair();
+  const joined = phone.sync.join('code');
+  phone.own.channel?.onmessage({ type: 'grouped' });
+  await joined;
+  await flush(30);
+  assert.deepEqual(phone.asked, ['pc', 'tv', 'tablet']);
+  assert.deepEqual(links(phone), ['pc', 'tv', 'tablet']);
+  dispose(pc, phone, tv, tablet);
+});
+
+test('an unreachable device is tried after the others and loses its error once removed', async () => {
+  const { pc, phone, tv } = await addTelevision();
+  tv.own.online = false;
+  await phone.sync.sync();
+  assert.match(phone.sync.devices.tv.error!, /Not reachable/);
+  await phone.sync.removeDevice('tv');
+  assert.deepEqual(Object.keys(phone.sync.devices), ['pc']);
+  dispose(pc, phone, tv);
+});
+
 test('the ratings of the group win over those of the TV that joins', async () => {
   const home = new FakeHome();
   const { pc, phone } = await group(home, ['pc', 'phone'], 1);
@@ -110,7 +157,7 @@ test('two devices of one group link directly without a duplicate', async () => {
   await redeem(pc, tv);
   await redeem(tv, pc);
   assert.deepEqual([links(pc), links(tv)], [['phone', 'tv'], ['phone', 'pc']]);
-  assert.deepEqual([pc.asked, tv.asked], [['phone', 'tv'], ['phone', 'pc']]);
+  assert.deepEqual([pc.asked, tv.asked], [['phone'], ['phone']]);
   dispose(pc, phone, tv);
 });
 

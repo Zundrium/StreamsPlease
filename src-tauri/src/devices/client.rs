@@ -4,9 +4,11 @@ use iroh::PublicKey;
 
 use super::{
     blocking,
+    group::{check, Member},
+    link,
     protocol::{Playback, Reply, Request, OUTDATED},
     store::Store,
-    Devices, NOT_LINKED, UNEXPECTED, UNLINKED,
+    DeviceEvent, Devices, ProfileLink, NOT_LINKED, REMOVED, UNEXPECTED, UNKNOWN, UNLINKED,
 };
 use crate::{
     profile_sync::{profile_id, ProfileRead, WRONG_FILE},
@@ -17,18 +19,36 @@ use crate::{
 impl Devices {
     async fn ask(
         self: &Arc<Self>,
-        store: &Store,
+        store: &Arc<Store>,
         device: &str,
         request: &Request,
     ) -> Result<Reply, String> {
-        let id = PublicKey::from_z32(device)
-            .ok()
-            .filter(|id| store.knows(*id))
-            .ok_or(NOT_LINKED)?;
+        let id = store.peer(device).ok_or(NOT_LINKED)?;
         let endpoint = self
             .open(&mut *self.links.lock().await, Some(store))
             .await?;
-        self.network.ask(&endpoint, id, request).await
+        let reply = self.network.ask(&endpoint, id, request).await?;
+        self.accept_reply(store, reply).await
+    }
+
+    async fn accept_reply(&self, store: &Arc<Store>, reply: Reply) -> Result<Reply, String> {
+        match reply {
+            Reply::Unknown {} => Err(UNKNOWN.into()),
+            Reply::Removed { version } => Err(self.leave(store, version).await?.into()),
+            reply => Ok(reply),
+        }
+    }
+
+    async fn leave(&self, store: &Arc<Store>, version: u64) -> Result<&'static str, String> {
+        let mut links = self.links.lock().await;
+        if store.linked_after(version) {
+            return Ok(UNKNOWN);
+        }
+        if links.holds(Some(store)) {
+            self.clear(&mut links).await?;
+            self.emit(DeviceEvent::Removed);
+        }
+        Ok(REMOVED)
     }
 
     pub async fn read(
@@ -67,6 +87,21 @@ impl Devices {
         store.ok_or_else(|| NOT_LINKED.into())
     }
 
+    pub(super) async fn group(
+        self: &Arc<Self>,
+        device: &str,
+    ) -> Result<Option<ProfileLink>, String> {
+        let store = self.linked().await?;
+        let devices = store.members();
+        let request = Request::Devices { devices };
+        let members = match self.ask(&store, device, &request).await {
+            Err(error) if error == OUTDATED => return Ok(None),
+            reply => reply?.members()?,
+        };
+        let changed = self.merge_group(&store, device, members).await?;
+        Ok(changed.then(|| link(&store)))
+    }
+
     pub(super) async fn tell(
         self: &Arc<Self>,
         device: &str,
@@ -96,7 +131,7 @@ impl Devices {
 
     async fn ask_setup(
         self: &Arc<Self>,
-        store: &Store,
+        store: &Arc<Store>,
         device: &str,
         request: Request,
     ) -> Result<Reply, String> {
@@ -148,7 +183,22 @@ impl Devices {
     }
 }
 
+impl Store {
+    fn peer(&self, device: &str) -> Option<PublicKey> {
+        let id = PublicKey::from_z32(device).ok();
+        id.filter(|id| self.knows(*id))
+    }
+}
+
 impl Reply {
+    fn members(self) -> Result<Vec<Member>, String> {
+        match self {
+            Self::Devices { devices } => check(devices),
+            Self::Unlinked {} => Err(UNLINKED.into()),
+            _ => Err(UNEXPECTED.into()),
+        }
+    }
+
     fn provider_offer(self) -> Result<Option<ProviderOffer>, String> {
         match self {
             Self::ProviderOffer { offer, .. } if offer.iter().all(ProviderOffer::is_valid) => {

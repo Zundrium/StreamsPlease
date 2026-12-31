@@ -15,6 +15,7 @@ use crate::{
 use iroh::PublicKey;
 use tokio::time::timeout;
 
+mod group;
 mod pairing;
 mod providers;
 mod vpn;
@@ -331,8 +332,8 @@ async fn replace_phone(peers: &Peers, desktop: &Machine, id: &str) -> Machine {
     other
 }
 
-async fn unlink_last(phone: &Machine, peer: String) {
-    assert!(phone.devices.remove(peer).await.unwrap().is_none());
+async fn assert_unlinked(phone: &Machine) {
+    assert!(phone.devices.link().await.unwrap().is_none());
     assert!(!phone.is_online().await);
     let files = std::fs::read_dir(phone.directory.path()).unwrap();
     assert_eq!(files.count(), 0);
@@ -349,8 +350,8 @@ async fn links_survive_a_restart_and_a_removed_device_loses_access() {
     assert!(phone.devices.read(&id, Some(&peer)).await.is_ok());
     let _tablet = replace_phone(&peers, &desktop, &id).await;
     let refused = phone.devices.read(&id, Some(&peer)).await.err();
-    assert_eq!(refused.unwrap(), UNLINKED);
-    unlink_last(&phone, peer).await;
+    assert_eq!(refused.unwrap(), REMOVED);
+    assert_unlinked(&phone).await;
 }
 
 #[tokio::test]

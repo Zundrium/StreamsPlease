@@ -17,6 +17,7 @@ const CHANGE_DELAY = 1_200;
 const DEVICE_INTERVAL = 15_000;
 const RENEW_AFTER = 0.8;
 const RENEW_RETRY = 10_000;
+const REMOVED = 'This device was removed from your linked devices. Link it again to sync.';
 
 type DeviceStatus = { at?: number; error?: string };
 type Options = {
@@ -114,14 +115,31 @@ export class ProfileSync {
 
   private async adopt(link: ProfileLink, initial?: ProfileDocument): Promise<void> {
     if (this.closed) return;
-    const known = new Set(this.link?.devices?.map(({ id }) => id));
-    this.link = link;
+    this.setLink(link);
     void this.restart();
-    const added = link.devices?.findLast(({ id }) => !known.has(id));
-    if (added) this.options.onLinked?.(added);
     this.base ??= initial?.id === link.id
       ? initial : captureProfile(undefined, this.options.snapshot(), link.id, this.writer, 0);
     await this.exchangeAll(link);
+  }
+
+  private setLink(link: ProfileLink): void {
+    this.link = link;
+    const known = link.devices?.filter(({ id }) => id in this.devices) ?? [];
+    this.devices = Object.fromEntries(known.map(({ id }) => [id, this.devices[id]]));
+  }
+
+  private added(link: ProfileLink | null): LinkedDevice | undefined {
+    return link?.devices?.find(({ id }) => !this.isLinked(id));
+  }
+
+  // The list can change while this waits for its turn, so it is read again.
+  private adoptDevice(added?: LinkedDevice, initial?: ProfileDocument): Promise<void> {
+    return this.run(async () => {
+      const link = await this.options.call('profile_status');
+      if (!link || this.closed) return;
+      if (added) this.options.onLinked?.(added);
+      await this.adopt(link, initial);
+    });
   }
 
   private async listen(): Promise<void> {
@@ -135,17 +153,41 @@ export class ProfileSync {
   private receive(event: unknown): void {
     if (!isRecord(event) || this.closed) return;
     if (event.type === 'changed') void this.sync(false);
+    if (event.type === 'grouped') void this.grouped();
+    if (event.type === 'removed') void this.removed();
     if (event.type === 'linked') void this.linked();
     if (event.type === 'pairingFailed' && this.offering) this.offerFailed(event.error);
     this.options.onDeviceEvent?.(event);
   }
 
-  private linked(): Promise<void> {
+  private async linked(): Promise<void> {
     this.endOffer();
+    const link = await this.options.call('profile_status').catch(() => null);
+    await this.adoptDevice(this.added(link), this.offered);
+    await this.pairAgain();
+  }
+
+  private removed(): Promise<void> {
+    return this.run(async () => {
+      const { link } = this;
+      if (!link || await this.options.call('profile_status')) return;
+      await this.forget(link.id);
+      this.nearby.message = REMOVED;
+    });
+  }
+
+  private grouped(): Promise<void> {
     return this.run(async () => {
       const link = await this.options.call('profile_status');
-      if (link) await this.adopt(link, this.offered);
-    }).then(() => this.pairAgain());
+      if (link?.devices) this.regroup(link);
+    });
+  }
+
+  private regroup(link: ProfileLink): void {
+    if (this.closed) return;
+    this.setLink(link);
+    if (!this.pairingOpen) void this.restart();
+    this.changed();
   }
 
   private offerFailed(error: unknown): void {
@@ -274,7 +316,7 @@ export class ProfileSync {
       return null;
     });
     this.joining = false;
-    return link ? this.run(() => this.adopt(link)) : this.restart();
+    return link ? this.adoptDevice(this.added(link)) : this.restart();
   }
 
   private async joinDevice(code: string | NearbyTarget): Promise<ProfileLink> {
@@ -291,8 +333,9 @@ export class ProfileSync {
       const { id } = this.link;
       const link = await this.options.call('device_remove', { device });
       if (!link) return this.forget(id);
-      this.link = link;
+      this.setLink(link);
       void this.restart();
+      await this.exchangeAll(link, false);
     });
   }
 
@@ -352,12 +395,43 @@ export class ProfileSync {
       this.lastSync = Date.now();
       return;
     }
-    for (const { id } of link.devices) {
-      if (this.closed) return;
-      if (this.devices[id]?.error && !retry) continue;
-      await this.exchangeDevice(link.id, id);
-    }
+    const unreachable = link.devices.filter(({ id }) => this.devices[id]?.error);
+    await this.exchangeDevices(link.id, link.devices.filter((device) => !unreachable.includes(device)));
+    if (retry) await this.exchangeDevices(link.id, unreachable);
     if (await this.exchange(link.id) && link.devices.length > 1) this.changed();
+  }
+
+  private async exchangeDevices(profile: string, devices: LinkedDevice[]): Promise<void> {
+    for (const id of await this.shareGroup(devices)) {
+      if (this.closed) return;
+      if (this.isLinked(id)) await this.exchangeDevice(profile, id);
+    }
+  }
+
+  private isLinked(id: string): boolean {
+    return Boolean(this.link?.devices?.some((device) => device.id === id));
+  }
+
+  // The newest device goes first, so it knows the others before they contact it.
+  private async shareGroup(devices: LinkedDevice[]): Promise<string[]> {
+    const reached: string[] = [];
+    for (const { id } of devices.toReversed()) {
+      if (this.closed) break;
+      if (this.isLinked(id) && await this.shareDevices(id)) reached.unshift(id);
+    }
+    return reached;
+  }
+
+  private async shareDevices(device: string): Promise<boolean> {
+    try {
+      const link = await this.options.call('device_group', { device });
+      if (link) this.regroup(link);
+      return true;
+    } catch (reason) {
+      const status = { at: this.devices[device]?.at, error: errorMessage(reason) };
+      this.devices = { ...this.devices, [device]: status };
+      return false;
+    }
   }
 
   private async exchangeDevice(profile: string, id: string): Promise<void> {

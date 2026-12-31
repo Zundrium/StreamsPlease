@@ -59,13 +59,13 @@ If the new device has no provider configuration and the other one does, StreamsP
 
 Use the code when a device does not appear in the list. Choose **Show QR code** under **Use a QR code instead** on one device. On your Android phone, choose **Scan QR code** and allow camera access. Tap the preview to focus, or turn on the light in a dark room. On any device you can choose **Enter code** and paste the full code shown under the QR code. Keep that code private. The six digits on the comparison screen only work for visual confirmation.
 
-The code works once and is replaced before it expires after five minutes. It stops working when you close **My devices** or leave the app. To link another device, open **My devices** on it and on a linked one. One device can have up to eight links. A device syncs with the devices it was linked to, and they pass changes on.
+The code works once and is replaced before it expires after five minutes. It stops working when you close **My devices** or leave the app. To link another device, open **My devices** on it and on a linked one. One device can have up to eight links. Linked devices share their device list, so linking a new device to one of them links it to all of them. Devices that run 1.2.0 or older keep their own list.
 
 Changes sync while StreamsPlease is open on both devices. Edits made while the other device is off merge the next time they connect. Nearby pairing works on a private IPv4 network and the apps remember local addresses while running. After a restart or a network change, they may need an internet connection to find each other through a public [iroh](https://www.iroh.computer/) relay. The connection is encrypted between your devices, and the relay cannot read your profile.
 
 Friends appear on every linked device, but each device has its own friend code. StreamsPlease asks your friends to accept the new device when you are both online. They accept once and see it as a separate entry. If a friend declines or does not answer, choose **Send request** beside their name to ask again. Removing a friend removes them on all linked devices.
 
-Removing a device stops it from syncing with this one. **Disconnect** removes all links on this device. Both keep the local profile. Remove the link on the other device too. If linking is interrupted, the device that showed the code can list a device that never syncs. Remove that entry and show a new code. A profile uses linked devices or a file, so disconnect one before you choose the other.
+Removing a device removes it from all your linked devices. Devices that are offline follow at their next sync, and the removed device then unlinks itself. **Disconnect** removes all links on this device only, so also remove it on one of the others. Every device keeps its local profile. If linking is interrupted, the device that showed the code can list a device that never syncs. Remove that entry and show a new code. A profile uses linked devices or a file, so disconnect one before you choose the other.
 
 ## Continue on another device
 

@@ -18,6 +18,7 @@ use crate::{
 };
 
 mod client;
+mod group;
 pub mod local;
 mod pairing;
 mod protocol;
@@ -40,6 +41,9 @@ const NOT_LINKED: &str = "This device is not linked.";
 const FILE_LINKED: &str = "Disconnect the profile file before linking devices.";
 const EXPIRED: &str = "This code has expired. Show a new QR code and try again.";
 const UNLINKED: &str = "This device was removed there. Remove it here and link again.";
+const UNKNOWN: &str =
+    "That device does not know this one yet. Open StreamsPlease on your other devices, or link the two directly.";
+const REMOVED: &str = "This device was removed from your linked devices. Link it again to sync.";
 const UNEXPECTED: &str = "That device sent an unexpected answer.";
 
 type EventSink = Box<dyn Fn(DeviceEvent) + Send + Sync>;
@@ -52,6 +56,8 @@ pub enum DeviceEvent {
         error: String,
     },
     Changed,
+    Grouped,
+    Removed,
     Playing {
         device: String,
         playback: Option<Playback>,
@@ -209,9 +215,10 @@ impl Devices {
     }
 
     async fn remove(&self, id: String) -> Result<Option<ProfileLink>, String> {
-        let store = self.linked().await?;
+        let mut links = self.links.lock().await;
+        let store = self.load(&mut links).await?.ok_or(NOT_LINKED)?;
         if store.devices().iter().all(|device| device.id == id) {
-            self.disconnect().await?;
+            self.clear(&mut links).await?;
             return Ok(None);
         }
         self.network.forget(&id);
@@ -223,7 +230,10 @@ impl Devices {
     }
 
     pub async fn disconnect(&self) -> Result<(), String> {
-        let mut links = self.links.lock().await;
+        self.clear(&mut *self.links.lock().await).await
+    }
+
+    async fn clear(&self, links: &mut Links) -> Result<(), String> {
         links.close().await;
         self.network.clear_routes();
         let directory = self.directory.clone();
@@ -328,6 +338,14 @@ pub async fn device_remove(
     device: String,
 ) -> Result<Option<ProfileLink>, String> {
     devices.remove(device).await
+}
+
+#[tauri::command]
+pub async fn device_group(
+    devices: State<'_, Arc<Devices>>,
+    device: String,
+) -> Result<Option<ProfileLink>, String> {
+    devices.group(&device).await
 }
 
 #[tauri::command]

@@ -55,7 +55,7 @@
   </div>
   {#if removing}
     <p class="text-xs leading-5 text-(--text)/75 wrap-anywhere">
-      Stop syncing with {device.name}? Both devices keep their local profiles.
+      Remove {device.name} from all your linked devices? It keeps its local profile.
     </p>
     <div class="flex flex-wrap justify-end gap-2">
       <Button size="sm" variant="ghost" onclick={() => (removing = false)}>Cancel</Button>

@@ -31,9 +31,9 @@ async fn a_device_without_a_vpn_or_a_link_shares_nothing() {
     desktop.devices.vpn.set(example()).unwrap();
     let _tablet = replace_phone(&peers, &desktop, &"a".repeat(32)).await;
     let offer = phone.devices.vpn_offer(&peer).await;
-    assert_eq!(offer.unwrap_err(), UNLINKED);
+    assert_eq!(offer.unwrap_err(), REMOVED);
     let copy = phone.devices.vpn_copy(&peer).await;
-    assert_eq!(copy.unwrap_err(), UNLINKED);
+    assert_eq!(copy.unwrap_err(), NOT_LINKED);
 }
 
 #[tokio::test]

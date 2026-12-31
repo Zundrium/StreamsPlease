@@ -146,6 +146,7 @@ export const deviceHandlers = {
     if (!demoLink) clearTimeout(demoPairing);
     return demoLink;
   },
+  device_group: () => null,
   device_playing: ({ device }) => previewPlayback(device),
   device_pause: () => { demoPausedAt ||= Date.now(); },
   device_join: ({ device }) => {

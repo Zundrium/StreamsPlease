@@ -81,9 +81,12 @@ export function createDrive() {
   };
 }
 
+type Member = { version: number; removed: boolean };
+let changes = 0;
+
 class Machine extends ProfileFile {
   readonly name: string;
-  links: string[] = [];
+  readonly members = new Map<string, Member>();
   dials = 0;
   channel?: RoomChannel;
   listenError?: string;
@@ -98,8 +101,22 @@ class Machine extends ProfileFile {
     this.channel = onEvent;
   }
 
+  get links(): string[] {
+    return [...this.members].filter(([, { removed }]) => !removed).map(([id]) => id);
+  }
+
   add(device: string) {
-    this.links = [...this.links.filter((id) => id !== device), device];
+    this.members.delete(device);
+    this.members.set(device, { version: ++changes, removed: false });
+  }
+
+  merge(peer: Machine): boolean {
+    const before = this.links.join();
+    for (const [id, member] of peer.members) {
+      const known = this.members.get(id);
+      if (id !== this.name && (!known || member.version > known.version)) this.members.set(id, member);
+    }
+    return this.links.join() !== before;
   }
 
   link(): ProfileLink | null {
@@ -108,7 +125,7 @@ class Machine extends ProfileFile {
   }
 
   remove(device: string) {
-    this.links = this.links.filter((id) => id !== device);
+    this.members.set(device, { version: ++changes, removed: true });
     return this.link();
   }
 }
@@ -133,10 +150,10 @@ export class FakeHome {
       device_pair: ({ initial }) => this.pair(own, initial),
       device_pair_stop: () => { this.offer = undefined; },
       device_scan: () => 'code',
-      device_link: () => this.link(own),
-      device_nearby: () => this.link(own),
+      device_link: () => this.link(own), device_nearby: () => this.link(own),
       device_remove: ({ device }) => own.remove(device),
-      profile_disconnect: () => { own.links = []; },
+      device_group: ({ device }) => this.group(own, device),
+      profile_disconnect: () => { own.members.clear(); },
       profile_read: ({ device }) => this.reach(own, device).read(),
       profile_write: (args) => this.write(own, args)
     });
@@ -174,8 +191,21 @@ export class FakeHome {
     own.dials++;
     const peer = this.machines.get(id);
     if (!peer?.online || !own.online || !peer.links.length) throw new Error('Not reachable');
-    if (!peer.links.includes(own.name)) throw new Error('Unlinked');
+    if (peer.members.get(own.name)?.removed) this.expel(own);
+    if (!peer.links.includes(own.name)) throw new Error('Unknown');
     return peer;
+  }
+
+  private expel(own: Machine): never {
+    own.members.clear();
+    own.channel?.onmessage({ type: 'removed' });
+    throw new Error('Removed');
+  }
+
+  private group(own: Machine, device: string) {
+    const peer = this.reach(own, device);
+    if (peer.merge(own)) peer.channel?.onmessage({ type: 'grouped' });
+    return own.merge(peer) ? own.link() : null;
   }
 
   private write(own: Machine, args: BackendArgs<'profile_write'>) {

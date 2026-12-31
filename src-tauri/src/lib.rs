@@ -54,6 +54,7 @@ const COMMANDS: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_han
     devices::device_link,
     devices::local::device_nearby,
     devices::device_remove,
+    devices::device_group,
     devices::device_playing,
     devices::device_pause,
     devices::device_join,

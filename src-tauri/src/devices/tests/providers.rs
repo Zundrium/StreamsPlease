@@ -70,9 +70,9 @@ async fn a_removed_device_gets_no_configuration() {
     let peer = phone.peer().await;
     let _tablet = replace_phone(&peers, &desktop, &"a".repeat(32)).await;
     let offer = phone.devices.provider_offer(&peer).await;
-    assert_eq!(offer.unwrap_err(), UNLINKED);
+    assert_eq!(offer.unwrap_err(), REMOVED);
     let url = phone.devices.provider_copy(&peer).await;
-    assert_eq!(url.unwrap_err(), UNLINKED);
+    assert_eq!(url.unwrap_err(), NOT_LINKED);
     let unknown = SecretKey::generate().public().to_z32();
     let unlinked = phone.devices.provider_copy(&unknown).await;
     assert_eq!(unlinked.unwrap_err(), NOT_LINKED);

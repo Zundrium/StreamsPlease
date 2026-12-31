@@ -145,7 +145,7 @@ impl Links {
         Ok(())
     }
 
-    fn holds(&self, known: Option<&Arc<Store>>) -> bool {
+    pub(super) fn holds(&self, known: Option<&Arc<Store>>) -> bool {
         match (&self.store, known) {
             (Some(current), Some(known)) => Arc::ptr_eq(current, known),
             (current, known) => current.is_none() && known.is_none(),
