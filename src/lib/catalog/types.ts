@@ -183,6 +183,8 @@ export interface ReleaseDownload {
 }
 
 export interface EpisodeRelease {
+  hdr?: boolean;
+  standard?: ReleaseDownload[];
   provider?: TorrentProviderId;
   time: string;
   release_date: string;

@@ -45,6 +45,7 @@ Install `ffmpeg.exe` with the libx264 encoder on the Windows PATH and use a desk
 
 ```powershell
 npm run test:desktop
+npm run test:desktop -- --hdr
 npm run test:desktop -- --nearby
 npm run test:desktop -- --room
 npm run test:desktop -- --trailer
@@ -53,6 +54,10 @@ npm run test:desktop -- --room --trailer
 ```
 
 The runner uses an isolated identifier, temporary application and WebView2 profiles, a loopback Vite server and a random loopback WebView debugging port. It removes the final episode, checks the empty player, closes the windows and removes the temporary profiles afterward.
+
+The `--hdr` option requires libx265 with 10-bit output. It encodes a local HEVC test pattern with PQ transfer, BT.2020 primaries and HDR10 metadata. The test compares the active monitor reported by DXGI with the input and target transfer functions observed in mpv and exercises the app switch. Check brightness, highlights and tone mapping visually on both HDR and SDR screens.
+
+In the browser preview, `?hdr=1` simulates an HDR display and adds a fictional general provider. The tests in `tests/browser/hdr.spec.ts` supply the matching movie through a local Cinemeta response. Add `&hdrPeers=0` for zero seeders or `&hdrPeers=offline` to simulate a failed connection. The preview never enables HDR on the display.
 
 The room option launches a second app using `artifacts/desktop-target` for its Cargo cache. It exercises iroh, room readiness, queue permissions, host seek, guest playback control and the host leaving the player. The VPN option turns a VPN without a reachable server on and off while a cached episode plays. The trailer option requires the live catalog and YouTube. It plays an official trailer twice, checks episode restoration after each play and cancels another search while it is still pending.
 
@@ -140,6 +145,10 @@ On a TV, install the universal APK and open it from the launcher. Check the bann
 On hardware, open **My devices** on two devices and select each from the other in both directions between Android, Google TV and Windows. Check the displayed name against the list on each platform. A TV should appear as **Android TV**. Decline once, then compare both codes and approve. Repeat over wired Ethernet and Wi-Fi, with the internet disconnected, and with multicast unavailable. Test the QR code and **Enter code** separately. Scan from a TV and a phone in portrait and landscape, tap to focus, use the light, cancel, rotate, leave the app and deny the camera.
 
 Then open a video in a room on a phone or computer and choose **Join here too** on the linked TV. Verify the room name and playhead on both devices, pause and resume from each, seek and open the next video. Use **Continue here** in both directions outside a room. Lock the phone and check that a room it hosts pauses.
+
+### Android HDR checks
+
+On an HDR-capable phone or TV, open **Account settings → Playback** and confirm the reported formats match the active display or HDMI mode. Try a local HDR10 HEVC test clip and an SDR clip in each order. Confirm that the TV actually enters HDR for the HDR clip, text captions remain visible, the picture fits after rotation or fullscreen changes, and speed, mute and volume survive the switch. Try an HDR clip without an HDR filename label. Check that regular playback still works with the preference off and on an SDR display.
 
 ### Android release checks
 

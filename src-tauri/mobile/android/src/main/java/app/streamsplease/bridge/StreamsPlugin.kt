@@ -269,6 +269,17 @@ class StreamsPlugin(private val activity: Activity) : Plugin(activity) {
     fun television(invoke: Invoke) = invoke.resolveObject(television)
 
     @Command
+    fun hdrFormats(invoke: Invoke) = activity.runOnUiThread {
+        val types = runCatching { displayHdrTypes(activity.window.decorView.display) }
+            .getOrElse { return@runOnUiThread invoke.reject("Android could not check this display.") }
+        files.execute {
+            runCatching { playableHdrFormats(types) }
+                .onSuccess { invoke.resolveObject(it) }
+                .onFailure { invoke.reject("Android could not check its video decoders.") }
+        }
+    }
+
+    @Command
     fun deviceName(invoke: Invoke) = invoke.resolveObject(Build.MODEL)
 
     @Command

@@ -16,12 +16,13 @@ function addRelease(
   episodes: Map<string, EpisodeRelease>,
   labels: Map<string, string>,
   provider: TorrentProviderId,
-  release: EpisodeRelease
+  release: EpisodeRelease,
+  skipUnseeded: boolean
 ): void {
   if (!release.episode.trim() || release.episode.length > 16 || /[\u0000-\u001f\u007f]/.test(release.episode)) return;
   const key = episodeKey(release.episode);
   if (episodes.has(key)) return;
-  const downloads = release.downloads.filter(validDownload);
+  const downloads = release.downloads.filter(item => (!skipUnseeded || item.seeders !== 0) && validDownload(item));
   if (!downloads.length) return;
   episodes.set(key, { ...release, provider, episode: labels.get(key) ?? release.episode, downloads });
 }
@@ -29,12 +30,13 @@ function addRelease(
 export function mergeEpisodes(
   order: readonly TorrentProviderId[],
   sources: EpisodeSources,
-  previous: readonly string[] = []
+  previous: readonly string[] = [],
+  skipUnseeded = false
 ): Episodes {
   const labels = new Map(previous.map((episode) => [episodeKey(episode), episode]));
   const episodes = new Map<string, EpisodeRelease>();
   for (const provider of order) {
-    for (const release of sources[provider] ?? []) addRelease(episodes, labels, provider, release);
+    for (const release of sources[provider] ?? []) addRelease(episodes, labels, provider, release, skipUnseeded);
   }
   return Object.fromEntries(episodes);
 }

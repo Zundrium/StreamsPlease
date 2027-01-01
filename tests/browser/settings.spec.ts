@@ -20,6 +20,19 @@ test('the quality choice supports arrow keys and persists after reload', async (
   await expect(selected).toBeChecked();
 });
 
+test('HDR is automatic on a compatible display and the per-device switch persists', async ({ page }) => {
+  await page.goto('/?hdr=1');
+  await settings(page, 'Playback');
+  const toggle = page.getByRole('switch', { name: 'Prefer HDR on this device' });
+  await expect(toggle).toBeChecked();
+  await expect(page.getByText('Simulating an HDR display in preview.')).toBeVisible();
+  await toggle.press('Space');
+  await expect(toggle).not.toBeChecked();
+  await page.reload();
+  await settings(page, 'Playback');
+  await expect(toggle).not.toBeChecked();
+});
+
 test('the seeding controls retain their independent selections', async ({ page }) => {
   await settings(page, 'Seeding & cache');
   const ratio = page.getByRole('radiogroup', { name: 'Seeding ratio' });

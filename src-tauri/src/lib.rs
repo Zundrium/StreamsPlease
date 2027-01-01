@@ -4,6 +4,7 @@ use tauri::Manager;
 
 mod catalog;
 mod devices;
+mod display;
 #[cfg(desktop)]
 mod fullscreen;
 mod http_body;
@@ -23,6 +24,7 @@ mod vpn;
 
 const COMMANDS: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
     runtime::runtime_info,
+    display::hdr_formats,
     #[cfg(target_os = "android")]
     runtime::is_television,
     #[cfg(desktop)]

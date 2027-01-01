@@ -8,6 +8,19 @@ import type { MobileAction } from '$lib/player/android/actions';
 const prefix = 'http://127.0.0.1:14222/torrents/1/stream/2';
 const url = prefix + '/Episode%201.mkv';
 
+test('only a requested HDR session selects direct Android video output', async () => {
+  const calls: MobileAction[] = [];
+  let direct = true;
+  const { api } = androidPlayer(async action => calls.push(action), () => direct);
+  await api.init({ initialOptions: mpvInitialOptions('ja') });
+  await api.destroy('main');
+  direct = false;
+  await api.init({ initialOptions: mpvInitialOptions('en') });
+  assert.deepEqual(calls, [
+    { type: 'init', language: 'ja,en', hdr: true }, { type: 'destroy' }, { type: 'init', language: 'en' }
+  ]);
+});
+
 function mobileBridge(calls: MobileAction[]) {
   const bridge = androidPlayer(async action => {
     calls.push(action);

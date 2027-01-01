@@ -13,6 +13,8 @@ class PlaybackFixture {
   readonly url = Promise.withResolvers<string>();
   readonly engine: EpisodeEngine = new EpisodeEngine({
     language: () => 'en',
+    preferHdr: () => true,
+    hdrFormats: async () => [],
     margins: () => null,
     startPaused: () => false,
     onClear: () => undefined,

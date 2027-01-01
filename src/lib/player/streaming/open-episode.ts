@@ -9,6 +9,7 @@ export type EpisodeStreamDeps = {
   streamUrl: (torrent: CurrentTorrent) => Promise<string>;
   isActive: () => boolean;
   isReady: () => boolean;
+  waitForVideo?: boolean;
   markReady: () => void;
   margins: () => VideoMarginRatio | null;
   resumeAt: () => number;
@@ -52,7 +53,7 @@ async function waitForPlaybackStart(streamUrl: string, deps: EpisodeStreamDeps):
   let verifiedPath = false;
   while (deps.isActive() && Date.now() < deadline) {
     if (deps.isReady()) return;
-    if (!verifiedPath) verifiedPath = matchesMediaPath(await mpv.readPath().catch(() => null), streamUrl);
+    if (!deps.waitForVideo && !verifiedPath) verifiedPath = matchesMediaPath(await mpv.readPath().catch(() => null), streamUrl);
     if (!deps.isActive()) return;
     if (verifiedPath && await hasPlaybackTime(mpv, deps) && deps.isActive()) return deps.markReady();
     if (deps.isActive()) await delay(deps.probeIntervalMs);

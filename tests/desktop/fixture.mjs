@@ -3,14 +3,21 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const filename = 'Playback test 01.mkv';
+const hdr = process.argv.includes('--hdr');
+const filename = hdr ? 'Playback test 01 HDR10.mkv' : 'Playback test 01.mkv';
+const hdrVideo = [
+  '-c:v', 'libx265', '-pix_fmt', 'yuv420p10le', '-color_primaries', 'bt2020',
+  '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc', '-x265-params',
+  'pools=4:log-level=error:hdr10=1:repeat-headers=1:max-cll=1000,400:' +
+    'master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1)'
+];
 const subtitles = `1
 00:00:00,000 --> 00:01:59,000
 StreamsPlease subtitle check
 `;
 const tracks = [
   '-map', '0:v', '-map', '1:a', '-map', '1:a', '-map', '2:s',
-  '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '31', '-g', '24',
+  ...(hdr ? hdrVideo : ['-c:v', 'libx264']), '-preset', 'ultrafast', '-crf', '31', '-g', '24',
   '-c:a', 'aac', '-c:s', 'srt',
   '-metadata:s:a:0', 'language=jpn', '-metadata:s:a:0', 'title=Japanese',
   '-metadata:s:a:1', 'language=eng', '-metadata:s:a:1', 'title=English',

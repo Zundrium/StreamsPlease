@@ -67,6 +67,14 @@ test('a paused start keeps mpv paused after loading', async () => {
   assert.ok(ready);
 });
 
+test('a direct Android stream needs confirmed video even when audio is playing', async () => {
+  const { session } = fakeMpv({ time: 23, pausedForCache: false });
+  let ready = false;
+  const options = deps(session, { waitForVideo: true, livePeers: () => 1, markReady: () => (ready = true) });
+  await assert.rejects(openEpisodeStream(torrent, options), /playable video/);
+  assert.equal(ready, false);
+});
+
 test('a superseded attempt stops before touching mpv', async () => {
   const { session, calls } = fakeMpv();
   let active = true;

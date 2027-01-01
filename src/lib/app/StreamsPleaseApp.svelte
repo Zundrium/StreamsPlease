@@ -138,6 +138,9 @@
           onCheckForUpdate={updates.check}
           torrentProviders={preferences.providers}
           onTorrentProvidersChange={preferences.setProviders}
+          display={preferences.display}
+          preferHdr={preferences.preferHdr}
+          onHdrChange={preferences.setHdr}
           preferredQuality={preferences.quality}
           preferredSubtitleLanguage={preferences.language}
           libraryEntries={library.entries}

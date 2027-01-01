@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 pub enum MobileAction {
     Init {
         language: String,
+        #[serde(default)]
+        hdr: bool,
     },
     Destroy,
     Stop,
@@ -94,7 +96,7 @@ fn valid_language(value: &str) -> bool {
 fn valid_settings(action: &MobileAction) -> bool {
     use MobileAction::*;
     match action {
-        Init { language } => valid_language(language),
+        Init { language, .. } => valid_language(language),
         Language { value } => valid_language(value),
         Audio { value } | Subtitles { value } => valid_track(value),
         Speed { value } => (0.25..=4.0).contains(value),

@@ -53,6 +53,10 @@ export class MpvCommands {
     return this.api.setProperty('slang', languages, this.windowLabel);
   }
 
+  setHdrOutput(enabled: boolean): Promise<void> {
+    return this.api.setProperty('target-colorspace-hint', enabled ? 'auto' : 'no', this.windowLabel);
+  }
+
   selectTrack(property: MpvTrackProperty, choice: MpvTrackChoice): Promise<void> {
     return this.api.setProperty(property, String(choice), this.windowLabel);
   }

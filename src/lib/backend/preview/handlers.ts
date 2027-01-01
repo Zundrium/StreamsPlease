@@ -52,6 +52,7 @@ const previewHandlers: PreviewHandlers = {
   mobile_events: () => undefined,
   mobile_player: ({ action }) => action.type === 'buffering' ? false : action.type === 'position' ? 0 : null,
   is_television: () => scenario('tv') !== null,
+  hdr_formats: () => scenario('hdr') === '1' ? ['hdr10', 'hlg'] : [],
   runtime_info: () => ({
     appVersion: `${manifest.version} (preview)`,
     engine: 'librqbit',

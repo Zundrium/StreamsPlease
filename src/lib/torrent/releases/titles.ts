@@ -96,9 +96,10 @@ function parseTitle(title: string): ReleaseTitle | undefined {
 const titles = new WeakMap<SearchRelease, { source: string; parsed?: ReleaseTitle }>();
 
 export function releaseTitle(release: SearchRelease): ReleaseTitle | undefined {
+  const source = release.matchTitle ?? release.title;
   const cached = titles.get(release);
-  if (cached?.source === release.title) return cached.parsed;
-  const parsed = parseTitle(release.title);
-  titles.set(release, { source: release.title, parsed });
+  if (cached?.source === source) return cached.parsed;
+  const parsed = parseTitle(source);
+  titles.set(release, { source, parsed });
   return parsed;
 }

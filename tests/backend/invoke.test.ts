@@ -29,4 +29,15 @@ test('outside Tauri the same call loads the browser implementation', async () =>
   const { callBackend } = await import('$lib/backend/invoke');
   const runtime = await callBackend('runtime_info');
   assert.match(runtime.appVersion, /\(preview\)$/);
+  assert.deepEqual(await callBackend('hdr_formats'), []);
+});
+
+test('only an explicit preview scenario advertises simulated HDR support', async t => {
+  const preview = { location: { search: '?hdr=1' } };
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: preview });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'window'); });
+  const { callBackend } = await import('$lib/backend/invoke');
+  assert.deepEqual(await callBackend('hdr_formats'), ['hdr10', 'hlg']);
+  preview.location.search = '?hdr=0';
+  assert.deepEqual(await callBackend('hdr_formats'), []);
 });

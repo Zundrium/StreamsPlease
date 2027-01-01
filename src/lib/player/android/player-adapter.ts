@@ -45,10 +45,10 @@ async function query(send: Send, name: string, format: MpvFormat) {
   throw new Error('Unsupported mobile player query.');
 }
 
-function mobileApi(send: Send, events: MobileEvents): MpvApi {
+function mobileApi(send: Send, events: MobileEvents, hdr: () => boolean): MpvApi {
   return {
     async init(config) {
-      await send({ type: 'init', language: String(config?.initialOptions?.slang ?? 'en') });
+      await send({ type: 'init', language: String(config?.initialOptions?.slang ?? 'en'), ...(hdr() ? { hdr: true } : {}) });
       return 'main';
     },
     destroy: async () => { await send({ type: 'destroy' }); },
@@ -63,7 +63,7 @@ function mobileApi(send: Send, events: MobileEvents): MpvApi {
 
 const defaultMargins = { top: 0, bottom: 0, left: 0, right: 0 };
 
-export function androidPlayer(send: Send) {
+export function androidPlayer(send: Send, hdr = () => false) {
   const events = new MobileEvents();
-  return { api: mobileApi(send, events), receive: events.receive };
+  return { api: mobileApi(send, events, hdr), receive: events.receive };
 }

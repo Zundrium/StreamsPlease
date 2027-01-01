@@ -2,8 +2,24 @@ import type { PlaybackQuality } from '$lib/settings/types';
 import { playbackSource, preferredDownload } from '$lib/catalog/media';
 import type { ReleaseDownload, EpisodeRelease, ShowDetails } from '$lib/catalog/types';
 import type { EpisodePlaybackRequest } from '$lib/player/types';
+import type { TorrentSource } from '$lib/torrent/types';
 
 type Series = Pick<EpisodePlaybackRequest, 'anilistId' | 'slug' | 'title' | 'imageUrl' | 'day' | 'airingTime'>;
+
+export function withRelease(request: EpisodePlaybackRequest, source: TorrentSource, alternates: TorrentSource[]) {
+  const { hdr, releaseTitle, seeders, ...episode } = request;
+  return { ...episode, ...source, alternates };
+}
+
+export function standardRelease(request: EpisodePlaybackRequest, quality: PlaybackQuality) {
+  if (!request.hdr) return;
+  const choices = request.alternates?.filter(source => !source.hdr);
+  if (!choices?.length) return;
+  const seeded = choices.filter(source => source.seeders !== 0);
+  const available = seeded.length ? seeded : choices;
+  const selected = available.find(source => source.quality === quality) ?? available[0];
+  return withRelease(request, selected, available.slice(available.indexOf(selected) + 1));
+}
 
 export function playbackRequest(
   details: ShowDetails | null, fallback: Series,

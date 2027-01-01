@@ -110,6 +110,17 @@ test('settings only change with OK and every category can be left again', async 
   await expect(tab(page, 'Playback')).toBeFocused();
 });
 
+test('the TV remote reaches and toggles the HDR setting', async ({ page }) => {
+  await openPlaybackSettings(page);
+  const toggle = page.getByRole('switch', { name: 'Prefer HDR on this device' });
+  await press(page, 'ArrowDown');
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toBeInViewport({ ratio: 1 });
+  await expect(toggle).toBeChecked();
+  await press(page, 'Enter');
+  await expect(toggle).not.toBeChecked();
+});
+
 test('text fields open with OK and release the D-pad', async ({ page }) => {
   await openTv(page);
   await pressUntil(page, 'ArrowRight', 'Search');

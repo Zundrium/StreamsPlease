@@ -1,7 +1,8 @@
 import { catalogPreviewMode, normalizeTitle } from '$lib/backend/preview/catalog-fixtures';
 import type { AniListSearchResult } from '$lib/catalog/types';
 import type { SearchRelease } from '$lib/torrent/types';
-import { requireProvider } from '$lib/backend/preview/providers';
+import { PREVIEW_FILMS, requireProvider } from '$lib/backend/preview/providers';
+import { scenario } from '$lib/backend/preview/nearby';
 import type { PreviewHandlers } from '$lib/backend/preview/types';
 
 export const previewPackHash = 'f'.repeat(40);
@@ -36,6 +37,20 @@ function previewMagnet({ infoHash, torrentId }: Pick<SearchRelease, 'infoHash' |
   return `magnet:?xt=urn:btih:${infoHash}${file}`;
 }
 
+export const previewFilms = [
+  { title: 'Example.Film.2020.2160p.HDR10', infoHash: 'c'.repeat(40) },
+  { title: 'Example.Film.2020.1080p', infoHash: 'd'.repeat(40) }
+];
+
+function filmSearch(query: string): SearchRelease[] {
+  if (!/^Example Film(?: 2020)?(?: HDR)?$/i.test(query)) return [];
+  const films = / HDR$/i.test(query) ? previewFilms.slice(0, 1) : previewFilms.slice(1);
+  return films.map(item => ({
+    ...item, magnet: previewMagnet(item), seeders: item === previewFilms[1] ? 42 : scenario('hdrPeers') === '0' ? 0 : 5,
+    trusted: true, remake: false, publishedAt: '2026-11-26T12:00:00Z'
+  }));
+}
+
 function previewSearch(query: string): SearchRelease[] {
   if (catalogPreviewMode() === 'index-offline') throw new Error('Example Index is unavailable in this preview.');
   const term = normalizeTitle(query);
@@ -52,6 +67,7 @@ function previewPage(magnet: string): string | null {
 export const releaseHandlers = {
   provider_search: ({ provider, query }) => {
     requireProvider(provider, 'search');
+    if (provider === PREVIEW_FILMS.id) return filmSearch(query);
     return previewSearch(query);
   },
   provider_release_page: ({ magnet }) => previewPage(magnet),

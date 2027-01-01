@@ -26,6 +26,19 @@ Update all linked devices together. A linked device that still runs 2.x can refu
 
 Select the account icon in the top bar. Choose **Account**, **Playback**, **Ratings**, **Providers** or **Seeding & cache** on the left to see all its controls on the right. The sidebar and form scroll independently. The application version stays at the bottom of the sidebar. On a narrow screen, tap **Account settings** to open the menu. Tap a category to return to the form or use Back to dismiss the menu.
 
+## Watch in HDR
+
+Open **Account settings → Playback → High dynamic range**. **Prefer HDR on this device** starts on and stays local to each device. The message below the switch shows whether StreamsPlease can use HDR on the current screen.
+
+- On Windows, select the screen you’ll watch on in **Settings → System → Display** and enable **Use HDR**. StreamsPlease follows that setting and leaves other apps alone.
+- On Android phones, Google TV and Android TV, the app checks the display mode and hardware decoder. A compatible TV or HDMI connection can switch to HDR when playback starts. Direct HDR playback supports text subtitles. For image-based subtitles or full subtitle styling, turn the preference off and open the video again.
+
+With HDR available, **Series & Movies** asks general providers for HDR first and also looks for a standard copy of the same movie or episode. Anime searches stay the same. Provider order and preferred resolution apply separately to each set, so a 2160p HDR copy can take priority over a 1080p standard copy. A 4K or 10-bit label alone does not identify HDR.
+
+The app skips HDR releases that report zero seeders. If no peers connect and no data arrives, it gives peer discovery 12 seconds. If the HDR release fails or still hasn’t started after two minutes, the player switches to a standard copy when one is available. You can also choose **Use standard now** while waiting. The switch preserves your resume position. Once playback starts, a slow download won’t interrupt it. In a room, the host controls the shared release.
+
+An **HDR** label on the details page comes from the release name. In the player, **HDR** means the video and output use high dynamic range. **HDR → SDR** means the player is converting to standard range. **HDR source** means the player can identify the video but can’t confirm the output.
+
 ## Use a VPN for torrents
 
 Click the shield in the top bar. A green dot means the VPN is connected, orange means it is connecting and red means there is a problem.
@@ -225,7 +238,7 @@ The link, or the document if you chose a file, goes directly between your device
 
 Open **Account settings → Providers → Torrent providers**. Use the switches to choose providers and the arrows or drag handles to set their order. New providers start in the order and position of your configuration file. Your choices sync with your viewing preferences.
 
-A provider can be a release index, which is searched by title, a show archive, which lists its own shows and can have a weekly schedule, or both. Search checks the enabled providers in parallel with the anime catalog. On a series page, the first provider with a valid release wins for each episode. If the first has episodes 1 and 3 and the second has episodes 2 and 3, only episode 2 comes from the second. Preferred quality applies within the chosen provider.
+A provider can be a release index, which is searched by title, a show archive, which lists its own shows and can have a weekly schedule, or both. Search checks the enabled providers in parallel with the catalog. On a series page, the first provider with a valid release wins for each episode. If the first has episodes 1 and 3 and the second has episodes 2 and 3, only episode 2 comes from the second. Preferred quality applies within the chosen provider. For [HDR playback](#watch-in-hdr), the app checks HDR and standard releases independently.
 
 An enabled release index receives your search terms and the titles of series you open. The automatic library refresh only contacts show archives and does not submit your library to an index. Open a series to check an index for new episodes. Hover over the release information to inspect the release title. A seed count is a snapshot and cannot guarantee playback.
 

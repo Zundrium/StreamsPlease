@@ -62,7 +62,7 @@ test('the portable profile omits credentials, local state, untrusted art and unk
   const local = localProfileWithPrivateFields();
   const doc = captureProfile(undefined, local, id, phone, start);
   const source = serializeProfile(doc);
-  assert.doesNotMatch(source, /private|magnet|evil|file:|shareActivity|startOnline|useAniSkip|localhost/);
+  assert.doesNotMatch(source, /private|magnet|evil|file:|shareActivity|startOnline|useAniSkip|preferHdr|localhost/);
   const restored = materializeProfile(parseProfile(source, id), []);
   assert.equal(restored.library[0].imageUrl, '');
   assert.equal(restored.preferences.roomDisplayName, 'Viewer');

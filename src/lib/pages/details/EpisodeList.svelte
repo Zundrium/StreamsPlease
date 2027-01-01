@@ -172,7 +172,7 @@
                       <p class="mt-1 max-w-lg truncate text-sm text-(--text)/58" title={supplement.title}>{supplement.title}</p>
                     {/if}
                     <small class="mt-1 block text-[11px] text-(--text)/50" title={preferred?.releaseTitle}>
-                      {config.label(release.provider)}{preferred?.batch ? ' · Season pack' : ''} · {qualityLabel(release)}
+                      {config.label(release.provider)}{preferred?.batch ? ' · Season pack' : ''} · {qualityLabel(release)}{release.hdr ? ' · HDR' : ''}
                       {#if preferred?.seeders !== undefined} · {preferred.seeders} {preferred.seeders === 1 ? 'seed' : 'seeds'}{/if}
                       {supplement?.site ? ` · ${supplement.site} episode data` : ''}
                     </small>

@@ -2,6 +2,8 @@ import type { CatalogClient } from '$lib/catalog/client';
 import { titlePage } from '$lib/catalog/normalize';
 import { animeTitles } from '$lib/catalog/matching';
 import { preferredTitle } from '$lib/catalog/presentation';
+import type { HdrFormat } from '$lib/player/hdr';
+import { generalSearch } from '$lib/torrent/releases/general';
 import { archiveReleases } from '$lib/torrent/archive';
 import { loadArchiveIndex, loadArchiveSchedule } from '$lib/torrent/archives';
 import { episodeKey, mergeEpisodes } from '$lib/torrent/episode-merge';
@@ -20,6 +22,7 @@ type Sources = Pick<CatalogClient, 'loadSearch' | 'loadMedia' | 'loadTitle' | 'l
 type Providers = () => readonly ConfiguredProvider[];
 
 interface ProviderOptions {
+  hdrFormats?: () => Promise<readonly HdrFormat[]>;
   library?: () => readonly LibraryEntry[];
   configured?: Providers;
   ready?: () => Promise<void>;
@@ -45,6 +48,7 @@ export function releaseSeries(media: CatalogMedia): ReleaseSeries {
 }
 
 export class ProviderCatalog {
+  readonly hdrFormats: () => Promise<readonly HdrFormat[]>;
   readonly client: Sources;
   readonly enabled: Providers;
   readonly library: () => readonly LibraryEntry[];
@@ -54,6 +58,7 @@ export class ProviderCatalog {
 
   constructor(client: Sources, enabled: Providers, options: ProviderOptions) {
     this.client = client;
+    this.hdrFormats = () => options.hdrFormats?.().catch(() => []) ?? Promise.resolve([]);
     this.enabled = enabled;
     this.library = options.library ?? (() => []);
     this.configured = options.configured ?? enabled;
@@ -102,9 +107,12 @@ export class ProviderCatalog {
     return loadArchiveSchedule(this.capable('schedule'), timezone, this.client.loadSchedule);
   };
 
-  readonly releaseSources = (category?: TitleCategory): ReleaseSource[] => this.capable('search', category).map(({ id, label }) => ({
-    id, label, load: (query: string) => this.searchReleases(id, query)
-  }));
+  readonly releaseSources = (category?: TitleCategory): ReleaseSource[] =>
+    this.capable('search', category).map(({ id, label }) => {
+      const load = (query: string) => this.searchReleases(id, query);
+      if (category !== 'general') return { id, label, load };
+      return { id, label, load: async query => generalSearch(load, await this.hdrFormats(), () => undefined).all(query) };
+    });
 
   readonly searchReleases = async (provider: TorrentProviderId, query: string): Promise<SearchRelease[]> =>
     this.allows(provider, 'search') ? this.client.searchReleases(provider, query) : [];

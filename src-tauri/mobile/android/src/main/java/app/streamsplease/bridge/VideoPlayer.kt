@@ -44,7 +44,7 @@ internal class VideoPlayer(
     fun run(invoke: Invoke) {
         val args = invoke.getArgs()
         when (val type = args.getString("type")) {
-            "init" -> initialize(args.getString("language"), invoke)
+            "init" -> initialize(args.getString("language"), args.getBoolean("hdr"), invoke)
             "destroy" -> {
                 dispose()
                 invoke.resolve()
@@ -107,7 +107,7 @@ internal class VideoPlayer(
         if (value == null) invoke.resolve() else invoke.resolveObject(value)
     }
 
-    private fun initialize(language: String, invoke: Invoke) {
+    private fun initialize(language: String, hdr: Boolean, invoke: Invoke) {
         if (engine != null) {
             if (output?.ready == true) invoke.resolve() else invoke.reject("The video surface is not ready.")
             return
@@ -115,17 +115,21 @@ internal class VideoPlayer(
         val root = webView.parent as? FrameLayout ?: return invoke.reject("Video window is unavailable.")
         val mpv = MPVLib.create(activity) ?: return invoke.reject("Cannot initialize Android libmpv.")
         engine = mpv
-        mpv.configurePlayer(language, television)
-        val listener = MpvEvents(mpv, main, if (television) 250L else 150L, emit, ::setPlaying) { engine === mpv }
-        observer = listener
-        mpv.observePlayback(listener)
-        attachOutput(root, invoke)
+        mpv.configurePlayer(language, television, hdr)
+        val target = if (hdr) HdrOutput(activity, this) else createVideoOutput(activity, television, this)
+        output = target
+        observe(mpv, target as? HdrOutput)
+        attachOutput(root, target, invoke)
     }
 
-    private fun attachOutput(root: FrameLayout, invoke: Invoke) {
+    private fun observe(mpv: MPVLib, hdr: HdrOutput?) {
+        val listener = MpvEvents(mpv, main, if (television) 250L else 150L, emit, ::setPlaying, hdr) { engine === mpv }
+        observer = listener
+        mpv.observePlayback(listener, hdr != null)
+    }
+
+    private fun attachOutput(root: FrameLayout, target: VideoOutput, invoke: Invoke) {
         pending = invoke
-        val target = createVideoOutput(activity, television, this)
-        output = target
         root.addView(target.view, 0, FrameLayout.LayoutParams(-1, -1))
         webView.addOnLayoutChangeListener(resized)
         layout()
@@ -170,8 +174,9 @@ internal class VideoPlayer(
         val mpv = engine ?: return
         mpv.attachSurface(surface)
         resizeSurface(width, height)
-        mpv.setPropertyString("vo", "gpu")
-        mpv.setPropertyString("force-window", "yes")
+        val hdr = output is HdrOutput
+        mpv.setPropertyString("vo", if (hdr) "mediacodec_embed" else "gpu")
+        if (!hdr) mpv.setPropertyString("force-window", "yes")
         pending?.resolve()
         pending = null
     }

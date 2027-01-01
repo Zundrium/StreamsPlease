@@ -24,6 +24,7 @@
     'together' | 'library' | 'presence' | 'profile' | 'deviceJoin' | 'openLibrary'> = $props();
 
   const current = $derived(engine.current);
+  const dynamicRange = $derived(isTauri() ? engine.dynamicRange : episodes.playing?.hdr ? 'HDR' : '');
   const shownEpisode = $derived(episodes.shown);
   const playback = $derived(engine.playback);
   const playerJoinOffer = $derived(presence.joinOffer);
@@ -51,7 +52,7 @@
       <span class="tabular-nums">{badge.current.peers} {badge.current.peers === 1 ? 'seeder' : 'seeders'}</span>
       <span class="tabular-nums">↓ {badge.current.speed}</span>
     {/if}
-    <span>{[quality || 'Auto', bitrateLabel].join(' · ')}</span>
+    <span>{[quality || 'Auto', bitrateLabel, dynamicRange].filter(Boolean).join(' · ')}</span>
   </div>
 {/snippet}
 

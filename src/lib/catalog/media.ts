@@ -54,17 +54,26 @@ function downloadSources({ magnet, res, releaseTitle, seeders, alternates = [] }
   }, ...alternates];
 }
 
-// Alternates start with the same resolution and then step down.
+function rankedSources(release: EpisodeRelease, download: ReleaseDownload) {
+  const lower = release.downloads
+    .filter(({ magnet, res }) => magnet && Number(res) > 0 && Number(res) < Number(download.res))
+    .sort((left, right) => Number(right.res) - Number(left.res));
+  const sources = [download, ...lower].flatMap(downloadSources);
+  if (!release.hdr) return sources;
+  const standard = [...release.standard ?? []].sort((a, b) => Number(b.res) - Number(a.res));
+  const hashes = new Set(sources.map(source => source.magnet.split('&', 1)[0].toLowerCase()));
+  const backups = standard.flatMap(downloadSources).filter(source =>
+    !hashes.has(source.magnet.split('&', 1)[0].toLowerCase()));
+  return [...sources.map(source => ({ ...source, hdr: true })), ...backups];
+}
+
 export function playbackSource(
   release: EpisodeRelease,
   download: ReleaseDownload,
   currentMagnet?: string
 ): TorrentSource & Pick<EpisodePlaybackRequest, 'alternates'> {
-  const lower = release.downloads
-    .filter(({ magnet, res }) => magnet && Number(res) > 0 && Number(res) < Number(download.res))
-    .sort((left, right) => Number(right.res) - Number(left.res));
-  const sources = [download, ...lower].flatMap(downloadSources);
-  const index = Math.max(0, sources.findIndex(({ magnet }) => magnet === currentMagnet));
+  const sources = rankedSources(release, download);
+  const index = Math.max(0, sources.findIndex(source => source.magnet === currentMagnet));
   const alternates = sources.slice(index + 1);
   return { ...sources[index], ...(alternates.length ? { alternates } : {}) };
 }

@@ -1,5 +1,5 @@
 export type MobileAction =
-  | { type: 'init'; language: string }
+  | { type: 'init'; language: string; hdr?: boolean }
   | { type: 'destroy' | 'stop' | 'path' | 'position' | 'buffering' | 'background' }
   | { type: 'load'; url: string; start: number }
   | { type: 'seek'; seconds: number }

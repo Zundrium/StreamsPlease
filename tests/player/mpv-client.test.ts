@@ -3,6 +3,8 @@ import test from 'node:test';
 import { setImmediate as settle } from 'node:timers/promises';
 import type { MpvEvent } from 'tauri-plugin-libmpv-api';
 import { MpvClient, isMissingMpvInstance, type MpvApi } from '$lib/player/mpv/client';
+import { mpvInitialOptions } from '$lib/player/mpv/options';
+import { hdrLabel } from '$lib/player/hdr';
 
 type Call = { fn: string; args: unknown[] };
 
@@ -53,6 +55,28 @@ class FakeMpv {
 function fakeApi(overrides: Overrides = {}) {
   return new FakeMpv(overrides);
 }
+
+test('the HDR indicator distinguishes the actual source and video output', () => {
+  assert.equal(hdrLabel('bt.1886', 'pq', false), '');
+  assert.equal(hdrLabel('pq', 'pq', false), 'HDR');
+  assert.equal(hdrLabel('hlg', 'pq', false), 'HDR');
+  assert.equal(hdrLabel('pq', 'srgb', false), 'HDR → SDR');
+  assert.equal(hdrLabel('pq', '', false), 'HDR source');
+  assert.equal(hdrLabel('hlg', '', true), 'HDR');
+});
+
+test('the Windows renderer uses automatic color negotiation and switches via string properties', async () => {
+  const { api, calls } = fakeApi();
+  const { commands } = client(api);
+  assert.equal(mpvInitialOptions('en')['target-colorspace-hint'], 'auto');
+  assert.equal(mpvInitialOptions('en', false)['target-colorspace-hint'], 'no');
+  await commands.setHdrOutput(false);
+  await commands.setHdrOutput(true);
+  assert.deepEqual(calls, [
+    { fn: 'setProperty', args: ['target-colorspace-hint', 'no', 'main'] },
+    { fn: 'setProperty', args: ['target-colorspace-hint', 'auto', 'main'] }
+  ]);
+});
 
 function client(api: MpvApi, events: MpvEvent[] = [], loadTimeoutMs = 2000) {
   return new MpvClient(api, {

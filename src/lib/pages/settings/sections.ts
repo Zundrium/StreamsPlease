@@ -1,6 +1,6 @@
 import {
   ArrowLeftRight, Clapperboard, Database, FolderDown, FileJson, Gauge, HardDrive, KeyRound,
-  Languages, Library, ListFilter, ListVideo, MonitorPlay, Share2, Star, RefreshCw, UserRound, UsersRound
+  Languages, Library, ListFilter, ListVideo, MonitorPlay, Share2, Star, RefreshCw, Sun, UserRound, UsersRound
 } from '@lucide/svelte';
 
 export const settingsCategories = [
@@ -18,6 +18,7 @@ export const sectionIcons = {
   'library-data-title': Library,
   'app-updates-title': RefreshCw,
   'quality-title': MonitorPlay,
+  'hdr-title': Sun,
   'subtitle-language-title': Languages,
   'episode-markers-title': Clapperboard,
   'rating-prompt-title': Star,

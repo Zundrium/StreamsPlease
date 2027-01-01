@@ -2,13 +2,15 @@ import { animeTitles, CONFIRMED_MATCH_CONFIDENCE, matchArchiveShow } from '$lib/
 import { titlePage } from '$lib/catalog/normalize';
 import { mergeRecommendationDetails } from '$lib/discovery/recommendations';
 import { errorMessage } from '$lib/shared/errors';
+import type { HdrFormat } from '$lib/player/hdr';
+import { generalArchive, generalSearch } from '$lib/torrent/releases/general';
 import { complete, mergeEpisodes, type Episodes, type EpisodeSources } from '$lib/torrent/episode-merge';
 import { findReleaseEpisodes, type ReleaseSeries } from '$lib/torrent/release-search';
 import { archiveReleases } from '$lib/torrent/archive';
 import type { AniListMatchableMedia, CatalogMedia, EpisodeRelease, ShowDetails } from '$lib/catalog/types';
 import type { LibraryEntry } from '$lib/library/types';
 import type { ProviderCatalog } from '$lib/torrent/providers';
-import type { ConfiguredProvider, ProviderCapability } from '$lib/torrent/types';
+import type { ConfiguredProvider, ProviderCapability, SearchRelease } from '$lib/torrent/types';
 
 export type Listing = { media: CatalogMedia; source?: string };
 type ShowRequest = {
@@ -60,6 +62,9 @@ export class ShowLookup {
   private searchQuery?: string;
   private readonly warnings: string[] = [];
   private readonly sources: EpisodeSources = {};
+  private readonly hdrSources: EpisodeSources = {};
+  private formats: readonly HdrFormat[] = [];
+  private hdr: Episodes = {};
   private readonly adapters = {
     archive: (provider: ConfiguredProvider) => this.archiveReleases(provider),
     search: (provider: ConfiguredProvider) => this.indexedReleases(provider)
@@ -160,7 +165,15 @@ export class ShowLookup {
       throw new Error(`${provider.label} matched a different series.`);
     }
     this.useArchive(archive, provider);
-    return archiveReleases(archive);
+    return this.archiveDownloads(archive, provider);
+  }
+
+  private archiveDownloads(archive: ShowDetails, provider: ConfiguredProvider) {
+    const releases = archiveReleases(archive);
+    if (provider.category !== 'general') return releases;
+    const { hdr, standard } = generalArchive(releases, this.formats);
+    this.addHdr(provider, hdr);
+    return standard;
   }
 
   private episodeCount() {
@@ -178,17 +191,39 @@ export class ShowLookup {
     };
   }
 
-  private async indexedReleases(provider: ConfiguredProvider) {
-    const show = await this.catalogDetails();
-    if (!show.title) return [];
+  private find(show: ShowDetails, provider: ConfiguredProvider, load: (query: string) => Promise<SearchRelease[]>) {
     const alternatives = [show.archive_title, this.media?.title.romaji, this.searchQuery];
     return findReleaseEpisodes(
-      (query) => this.catalog.searchReleases(provider.id, query),
+      load,
       this.series(show),
       alternatives,
       (reason) => this.warnings.push(errorMessage(reason)),
       this.catalog.packInspector(provider.id)
     );
+  }
+
+  private async indexedReleases(provider: ConfiguredProvider) {
+    const show = await this.catalogDetails();
+    if (!show.title) return [];
+    const load = (term: string) => this.catalog.searchReleases(provider.id, term);
+    if (provider.category !== 'general') return this.find(show, provider, load);
+    const formats = complete(this.hdr, this.episodeCount()) ? [] : this.formats;
+    const warn = (reason: unknown) => this.warnings.push(errorMessage(reason));
+    const search = generalSearch(load, formats, warn);
+    if (formats.length) {
+      const hdr = await this.find(show, provider, search.hdr).catch(reason => { warn(reason); return []; });
+      this.addHdr(provider, hdr);
+    }
+    return this.find(show, provider, search.standard);
+  }
+
+  private addHdr(provider: ConfiguredProvider, releases: EpisodeRelease[]) {
+    this.hdrSources[provider.id] = [...this.hdrSources[provider.id] ?? [], ...releases];
+    this.hdr = this.mergeSources(this.hdrSources);
+  }
+
+  private mergeSources(sources: EpisodeSources, skipUnseeded = false) {
+    return mergeEpisodes(this.order.map(({ id }) => id), sources, this.previous, skipUnseeded);
   }
 
   private lookupOrder(): readonly ConfiguredProvider[] {
@@ -203,7 +238,7 @@ export class ShowLookup {
       try {
         const releases = await this.adapters[capability](provider);
         this.sources[provider.id] = [...this.sources[provider.id] ?? [], ...releases];
-        this.episode = mergeEpisodes(this.order.map(({ id }) => id), this.sources, this.previous);
+        this.episode = this.mergeSources(this.sources, this.formats.length > 0);
       } catch (reason) {
         this.warnings.push(errorMessage(reason));
       }
@@ -213,15 +248,22 @@ export class ShowLookup {
 
   private settled(checked: readonly ConfiguredProvider[]): boolean {
     return this.order.slice(0, checked.length).every((provider) => checked.includes(provider))
-      && complete(this.episode, this.episodeCount());
+      && complete(this.episode, this.episodeCount())
+      && (!this.formats.length || complete(this.hdr, this.episodeCount()));
   }
 
   private async loadReleases(): Promise<void> {
+    if (this.order.some(provider => provider.category === 'general')) this.formats = await this.catalog.hdrFormats();
     const checked: ConfiguredProvider[] = [];
     for (const provider of this.lookupOrder()) {
       await this.loadFrom(provider);
       checked.push(provider);
       if (this.settled(checked)) break;
+    }
+    if (!this.formats.length) return;
+    this.episode = { ...this.mergeSources(this.sources), ...this.episode };
+    for (const [key, episode] of Object.entries(this.hdr)) {
+      this.episode[key] = { ...episode, hdr: true, standard: this.episode[key]?.downloads };
     }
   }
 
@@ -229,6 +271,6 @@ export class ShowLookup {
     await this.loadReleases();
     const show = await this.catalogDetails();
     if (!show.title) throw new Error(this.warnings[0] ?? 'No series details are available.');
-    return { ...show, episode: this.episode, providerWarnings: this.warnings };
+    return { ...show, episode: this.episode, providerWarnings: [...new Set(this.warnings)] };
   }
 }

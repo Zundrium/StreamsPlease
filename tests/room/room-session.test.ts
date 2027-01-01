@@ -71,6 +71,21 @@ function setup(options: Pick<RoomSessionOptions, 'onLeave'> = {}) {
 
 type SessionRoom = ReturnType<typeof setup>;
 
+test('locally queued HDR fallbacks survive the queue and stay out of room messages', async () => {
+  const room = setup();
+  const selected = { ...media(), hdr: true, alternates: [{ magnet: 'local-only', quality: '720' }] };
+  assert.equal(room.session.enqueue(selected), true);
+  const queued = room.session.queue![0];
+  assert.equal(room.session.takeQueued(queued.id), selected);
+  await host(room);
+  assert.equal(room.session.load(selected, 0), true);
+  const shared = room.session.roomState!.media!;
+  assert.deepEqual(shared, media());
+  assert.equal(room.session.localRelease(shared), selected);
+  assert.deepEqual(room.session.localRelease({ ...shared }), media());
+  room.session.dispose();
+});
+
 async function host(room: SessionRoom) {
   const hosting = room.session.host('Sem');
   assert.equal(room.session.role, 'connecting');

@@ -1,6 +1,17 @@
 use super::*;
 
 #[test]
+fn hdr_is_a_typed_switch_and_cannot_override_player_options() {
+    let enabled = r#"{"type":"init","language":"en","hdr":true}"#;
+    let action: MobileAction = serde_json::from_str(enabled).unwrap();
+    assert!(matches!(action, MobileAction::Init { hdr: true, .. }));
+    assert!(validate(&action, 1234).is_ok());
+    for bad in [r#""yes""#, "1", "null", r#"true,"vo":"gpu""#] {
+        assert!(serde_json::from_str::<MobileAction>(&enabled.replace("true", bad)).is_err());
+    }
+}
+
+#[test]
 fn only_the_current_loopback_torrent_route_can_be_played() {
     let local = "http://127.0.0.1:4567/torrents/1/stream/3/Name%20(2).mkv";
     assert!(local_media(local, 4567));

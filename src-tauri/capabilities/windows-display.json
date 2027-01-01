@@ -1,0 +1,12 @@
+{
+  "identifier": "windows-display",
+  "description": "Open the Windows Display settings page from Playback",
+  "platforms": ["windows"],
+  "windows": ["main"],
+  "permissions": [
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "ms-settings:display" }]
+    }
+  ]
+}

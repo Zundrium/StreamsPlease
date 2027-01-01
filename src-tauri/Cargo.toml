@@ -49,4 +49,7 @@ librqbit = { version = "8.1.1", default-features = false, features = ["rust-tls"
 reqwest = { version = "0.12", default-features = false, features = ["charset", "rustls-tls", "json", "socks"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.61", features = ["Security_Cryptography_DataProtection", "Storage_Streams"] }
+windows = { version = "0.61", features = [
+    "Security_Cryptography_DataProtection", "Storage_Streams",
+    "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi"
+] }

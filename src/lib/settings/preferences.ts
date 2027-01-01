@@ -16,6 +16,7 @@ export type CatalogProviderId = (typeof CATALOG_PROVIDERS)[number]['id'];
 
 export interface AppSettings {
   preferredQuality: PlaybackQuality;
+  preferHdr: boolean;
   preferredSubtitleLanguage: SubtitleLanguage;
   useAniSkip: boolean;
   catalogProviderOrder: CatalogProviderId[];
@@ -28,6 +29,7 @@ export interface AppSettings {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   preferredQuality: '1080',
+  preferHdr: true,
   preferredSubtitleLanguage: 'en',
   useAniSkip: true,
   catalogProviderOrder: CATALOG_PROVIDERS.map((provider) => provider.id),
@@ -112,6 +114,7 @@ export function normalizeSettings(value: unknown): AppSettings {
   const myAnimeListClientId = normalizeMyAnimeListClientId(settings.myAnimeListClientId);
   return {
     preferredQuality: playbackQuality(settings.preferredQuality),
+    preferHdr: typeof settings.preferHdr === 'boolean' ? settings.preferHdr : DEFAULT_SETTINGS.preferHdr,
     preferredSubtitleLanguage: subtitleLanguage(settings.preferredSubtitleLanguage),
     catalogProviderOrder: normalizeCatalogProviderOrder(settings.catalogProviderOrder),
     torrentProviders: normalizeTorrentProviders(settings.torrentProviders),

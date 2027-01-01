@@ -1,5 +1,6 @@
 import { untrack } from 'svelte';
 import { Generation } from '$lib/async/generation';
+import type { EpisodePlaybackRequest } from '$lib/player/types';
 import { errorMessage } from '$lib/shared/errors';
 import { localNow } from '$lib/room/clock';
 import { newRoomName } from '$lib/room/name';
@@ -81,6 +82,7 @@ export class RoomSession {
   private readonly setTimer: SetTimer;
   private readonly attempts = new Generation();
   private readonly ownQueue = new WatchQueue();
+  private readonly localReleases = new WeakMap<RoomMedia, EpisodePlaybackRequest>();
   private hostController: HostController | null = null;
   private guestController: GuestController | null = null;
   private pending: RoomEvent[] = [];
@@ -239,7 +241,7 @@ export class RoomSession {
   takeQueued = (id: number): RoomMedia | undefined => {
     const media = this.ownQueue.find(id);
     if (media) this.dequeue(id);
-    return media;
+    return media && this.localRelease(media);
   };
 
   playQueued = (id: number): void => this.drive(() => this.hostController?.playQueued(id));
@@ -388,8 +390,13 @@ export class RoomSession {
     });
   }
 
-  private shareable(media: RoomMedia): RoomMedia | null {
+  localRelease(media: RoomMedia): EpisodePlaybackRequest {
+    return this.localReleases.get(media) ?? media;
+  }
+
+  private shareable(media: EpisodePlaybackRequest): RoomMedia | null {
     const shared = roomMediaFrom(media);
+    if (shared && media.hdr) this.localReleases.set(shared, media);
     this.error = shared ? '' : 'This episode cannot be shared with the room.';
     return shared;
   }

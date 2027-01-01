@@ -10,6 +10,10 @@ export const PREVIEW_INDEX: ConfiguredProvider = {
   id: 'example-index', label: 'Example Index', description: 'Fictional release index with season packs', category: 'anime',
   enabled: true, capabilities: ['search', 'torrentFile', 'releasePage']
 };
+export const PREVIEW_FILMS: ConfiguredProvider = {
+  id: 'example-films', label: 'Example Films', description: 'Fictional HDR and standard releases', category: 'general',
+  enabled: true, capabilities: ['search']
+};
 
 const UNREACHABLE = 'The provider configuration could not be reached.';
 
@@ -20,7 +24,9 @@ function scenario(name = 'providers'): string | null {
 type Origin = Pick<ProviderConfig, 'url' | 'file'>;
 
 function previewConfig(origin: Origin = { url: 'https://example.com/providers.json' }): ProviderConfig {
-  return { name: 'Example sources', ...origin, updatedAt: Date.now(), providers: [PREVIEW_ARCHIVE, PREVIEW_INDEX] };
+  const providers = [PREVIEW_ARCHIVE, PREVIEW_INDEX];
+  if (scenario('hdr') === '1') providers.push(PREVIEW_FILMS);
+  return { name: 'Example sources', ...origin, updatedAt: Date.now(), providers };
 }
 
 function initialConfig(): ProviderConfig | null {

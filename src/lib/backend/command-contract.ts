@@ -19,6 +19,7 @@ import type {
 } from '$lib/catalog/types';
 import type { DevicePairing, DevicePlayback, ProfileLink, ProfileRead } from '$lib/sync/types';
 import type { EpisodeSegment } from '$lib/player/types';
+import type { HdrFormat } from '$lib/player/hdr';
 import type { FriendProfile, FriendStatus, SocialAction, SocialAnswer, Watching } from '$lib/social/types';
 import type { MalRating, RatingMapping } from '$lib/ratings/types';
 import type { MobileAction } from '$lib/player/android/actions';
@@ -33,6 +34,7 @@ type NoArgs = Record<string, never>;
 
 export type BackendCommands = {
   runtime_info: Command<NoArgs, RuntimeInfo>;
+  hdr_formats: Command<NoArgs, HdrFormat[]>;
   is_television: Command<NoArgs, boolean>;
   window_fullscreen: Command<{ value: boolean }, void>;
   mobile_events: Command<{ onEvent: Channel<unknown> }, void>;

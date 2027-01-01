@@ -1,5 +1,6 @@
 import { catalogPreviewMode } from '$lib/backend/preview/catalog-fixtures';
-import { previewPackHash, unavailablePackHash } from '$lib/backend/preview/releases';
+import { previewFilms, previewPackHash, unavailablePackHash } from '$lib/backend/preview/releases';
+import { scenario } from '$lib/backend/preview/nearby';
 import type { TorrentDetails } from '$lib/torrent/types';
 import type { PreviewHandlers } from '$lib/backend/preview/types';
 
@@ -45,7 +46,16 @@ function packDetails(episode?: string): TorrentDetails {
   return { ...mockDetails, info_hash: previewPackHash, name: 'Fool Night', files: mockFiles };
 }
 
+function filmDetails(film: typeof previewFilms[number]): TorrentDetails {
+  if (film === previewFilms[0] && scenario('hdrPeers') === 'offline') throw new Error('No peers provided the file list.');
+  const name = film.title + '.mkv';
+  mockFiles = [{ name, components: [name], length: 1_200_000_000, included: true }];
+  return { ...mockDetails, info_hash: film.infoHash, name: film.title, files: mockFiles };
+}
+
 function selectedDetails(source: string, episode?: string): TorrentDetails {
+  const film = previewFilms.find(item => source === 'magnet:?xt=urn:btih:' + item.infoHash);
+  if (film && scenario('hdr') === '1') return filmDetails(film);
   if (source === 'magnet:?xt=urn:btih:' + unavailablePackHash && catalogPreviewMode() === 'index-retry') {
     throw new Error('No peers provided the file list in time. Try again or choose another release.');
   }

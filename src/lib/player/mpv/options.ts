@@ -13,6 +13,8 @@ export const OBSERVED_PROPERTIES = [
   ['track-list', 'node'],
   ['chapter-list', 'node'],
   ['media-title', 'string', 'none'],
+  ['video-params/gamma', 'string', 'none'],
+  ['video-target-params/gamma', 'string', 'none'],
   ['path', 'string', 'none'],
   ['paused-for-cache', 'flag']
 ] as const satisfies readonly MpvObservableProperty[];
@@ -51,7 +53,10 @@ const defaults = {
 } satisfies NonNullable<MpvConfig['initialOptions']>;
 
 export function mpvInitialOptions(
-  subtitleLanguage: SubtitleLanguage
+  subtitleLanguage: SubtitleLanguage, preferHdr = true
 ): NonNullable<MpvConfig['initialOptions']> {
-  return { ...defaults, slang: subtitleLanguagePreference(subtitleLanguage) };
+  return {
+    ...defaults, slang: subtitleLanguagePreference(subtitleLanguage),
+    'target-colorspace-hint': preferHdr ? 'auto' : 'no'
+  };
 }

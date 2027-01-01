@@ -4,6 +4,8 @@
   import { AlertCircle, Check, ChevronDown, ChevronUp, Download, Upload } from '@lucide/svelte';
   import SettingsSection from '$lib/pages/settings/SettingsSection.svelte';
   import SettingsLayout from '$lib/pages/settings/SettingsLayout.svelte';
+  import HdrSettings from '$lib/pages/settings/HdrSettings.svelte';
+  import type { HdrDisplay } from '$lib/settings/hdr.svelte';
   import ProfileSettings from '$lib/social/components/ProfileSettings.svelte';
   import RatingsSettings from '$lib/pages/settings/RatingsSettings.svelte';
   import UpdateSettings from '$lib/pages/settings/UpdateSettings.svelte';
@@ -33,6 +35,9 @@
     appVersion,
     onCheckForUpdate,
     preferredQuality,
+    display,
+    preferHdr,
+    onHdrChange,
     preferredSubtitleLanguage,
     torrentProviders,
     onTorrentProvidersChange,
@@ -46,6 +51,9 @@
     appVersion?: string;
     onCheckForUpdate: () => Promise<boolean>;
     preferredQuality: PlaybackQuality;
+    display: HdrDisplay;
+    preferHdr: boolean;
+    onHdrChange: (enabled: boolean) => void;
     preferredSubtitleLanguage: SubtitleLanguage;
     torrentProviders: ConfiguredProvider[];
     onTorrentProvidersChange: (providers: TorrentProviderPreference[]) => void;
@@ -60,7 +68,7 @@
   const qualities = [
     { value: '480', label: '480p', description: 'Data saver' },
     { value: '720', label: '720p', description: 'Balanced' },
-    { value: '1080', label: '1080p', description: 'Best picture quality' }
+    { value: '1080', label: '1080p', description: 'Full HD' }
   ] as const;
 
   const subtitleLanguages = [
@@ -138,10 +146,12 @@
 {#snippet playback()}
   <SettingsSection
     id="quality-title" title="Preferred quality"
-    description="This quality will be selected first when you start an episode."
+    description="Choose the resolution to try first within the available releases."
   >
     <ChoiceGroup label="Preferred quality" options={qualities} value={preferredQuality} onSelect={onQualityChange} />
   </SettingsSection>
+
+  <HdrSettings {display} {preferHdr} {onHdrChange} />
 
   <SettingsSection
     id="subtitle-language-title" title="Preferred episode subtitle language"

@@ -41,6 +41,7 @@ test('legacy settings retain playback preferences and receive the default provid
   localSettings(t, legacyPreferences);
   assert.deepEqual(loadSettings(), {
     ...legacyPreferences,
+    preferHdr: true,
     useAniSkip: true,
     catalogProviderOrder: DEFAULT_SETTINGS.catalogProviderOrder,
     torrentProviders: []
@@ -51,16 +52,25 @@ test('saving quality retains the chosen provider order and opt-outs', (t) => {
   localSettings(t, legacyPreferences);
   saveSettings({ catalogProviderOrder: ['kitsu', 'anilist', 'myanimelist', 'jikan'] });
   assert.deepEqual(loadSettings(), {
+    ...DEFAULT_SETTINGS,
     ...legacyPreferences,
-    useAniSkip: true,
-    catalogProviderOrder: ['kitsu', 'anilist', 'myanimelist', 'jikan'],
-    torrentProviders: DEFAULT_SETTINGS.torrentProviders
+    catalogProviderOrder: ['kitsu', 'anilist', 'myanimelist', 'jikan']
   });
   const torrentProviders = [{ id: 'index', enabled: true }, { id: 'archive', enabled: false }];
   saveSettings({ torrentProviders });
   saveSettings({ preferredQuality: '1080' });
   assert.equal(loadSettings().catalogProviderOrder[0], 'kitsu');
   assert.deepEqual(loadSettings().torrentProviders, torrentProviders);
+});
+
+test('automatic HDR is a device preference and survives unrelated settings changes', (t) => {
+  const seed = localSettings(t, { preferHdr: 'false' });
+  assert.equal(loadSettings().preferHdr, DEFAULT_SETTINGS.preferHdr);
+  seed({ preferHdr: false, ...legacyPreferences });
+  saveSettings({ preferredQuality: '1080' });
+  assert.equal(loadSettings().preferHdr, false);
+  saveSettings({ preferHdr: true });
+  assert.equal(loadSettings().preferHdr, true);
 });
 
 test('AniSkip defaults to on for new and existing profiles, preserves opt-outs and rejects malformed values', (t) => {

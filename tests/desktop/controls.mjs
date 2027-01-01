@@ -101,6 +101,43 @@ export async function checkControls(page, magnet) {
   console.log('Passed native range streaming, playback, track changes, seeking, speed, mute and fullscreen');
 }
 
+async function displayFormats(page) {
+  const formats = await page.evaluate(async () => {
+    const { callBackend } = await import('/src/lib/backend/invoke.ts');
+    return callBackend('hdr_formats');
+  });
+  assert.ok(Array.isArray(formats));
+  assert.ok(formats.every(format => ['hdr10', 'hlg', 'dolbyVision'].includes(format)));
+  console.log('Windows HDR inputs on this display', formats);
+  return formats;
+}
+
+async function toggleHdr(page, active, enabled) {
+  await reveal(page);
+  await button(page, 'Account settings').click();
+  await tab(page, 'Playback').click();
+  const toggle = page.getByRole('switch', { name: 'Prefer HDR on this device' });
+  await expect(page.getByText(active ? /HDR is active/ : /HDR is inactive/)).toBeVisible();
+  await expect(toggle).toBeChecked({ checked: !enabled });
+  await toggle.click();
+  await expect(toggle).toBeChecked({ checked: enabled });
+  await tab(page, 'Player').click();
+  await reveal(page);
+}
+
+export async function checkHdr(page) {
+  const formats = await displayFormats(page);
+  await reveal(page);
+  const stream = page.getByRole('group', { name: 'Stream', exact: true });
+  const output = formats.length ? /· HDR$/ : /· HDR → SDR$/;
+  await expect(stream).toContainText(output);
+  await toggleHdr(page, formats.length > 0, false);
+  await expect(stream).toContainText(/· HDR → SDR$/);
+  await toggleHdr(page, formats.length > 0, true);
+  await expect(stream).toContainText(output);
+  console.log('Passed HDR10 fixture, display query and live preference changes', await stream.innerText());
+}
+
 export async function checkRemoval(page) {
   await reveal(page);
   const remove = page.getByRole('button', { name: /^Remove .+ from the player$/ });

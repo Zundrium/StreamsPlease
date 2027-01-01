@@ -1,4 +1,5 @@
 import { callBackend } from '$lib/backend/invoke';
+import type { ReleaseDownload } from '$lib/catalog/types';
 import { cleanTitle, type RoomMedia } from '$lib/room/protocol';
 import type { CurrentTorrent, TorrentFile, TorrentLink, TorrentSource, TorrentStats } from '$lib/torrent/types';
 
@@ -6,7 +7,7 @@ function magnetParameter(magnet: string, name: string): string | null {
   return new URLSearchParams(magnet.slice(magnet.indexOf('?'))).get(name);
 }
 
-export function releaseName({ releaseTitle, magnet }: TorrentSource): string {
+export function releaseName({ releaseTitle, magnet }: TorrentSource | ReleaseDownload): string {
   return releaseTitle || magnetParameter(magnet, 'dn') || '';
 }
 

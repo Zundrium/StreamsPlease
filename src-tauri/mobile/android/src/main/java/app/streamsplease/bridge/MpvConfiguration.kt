@@ -41,9 +41,13 @@ private val televisionOptions = mapOf(
     "vd-lavc-skiploopfilter" to "nonref"
 )
 
-internal fun MPVLib.configurePlayer(language: String, television: Boolean) {
+internal fun MPVLib.configurePlayer(language: String, television: Boolean, hdr: Boolean) {
     val selected = if (television) options + televisionOptions else options
     for ((key, value) in selected) setOptionString(key, value)
+    if (hdr) {
+        setOptionString("vo", "null")
+        setOptionString("hwdec", "mediacodec")
+    }
     setOptionString("slang", language)
     setOptionString("pause", "yes")
     setOptionString("sub-auto", "no")
@@ -52,10 +56,14 @@ internal fun MPVLib.configurePlayer(language: String, television: Boolean) {
     init()
 }
 
-internal fun MPVLib.observePlayback(listener: MPVLib.EventObserver) {
+internal fun MPVLib.observePlayback(listener: MPVLib.EventObserver, hdr: Boolean) {
     addObserver(listener)
+    if (hdr) {
+        observeProperty("sub-text", MpvFormat.MPV_FORMAT_STRING)
+        observeProperty("video-params/aspect", MpvFormat.MPV_FORMAT_DOUBLE)
+    }
     for (key in listOf("pause", "mute", "paused-for-cache")) observeProperty(key, MpvFormat.MPV_FORMAT_FLAG)
     for (key in listOf("time-pos", "duration", "volume", "speed")) observeProperty(key, MpvFormat.MPV_FORMAT_DOUBLE)
-    for (key in listOf("media-title", "path")) observeProperty(key, MpvFormat.MPV_FORMAT_STRING)
+    for (key in listOf("media-title", "path", "video-params/gamma")) observeProperty(key, MpvFormat.MPV_FORMAT_STRING)
     for (key in listOf("track-list", "chapter-list")) observeProperty(key, MpvFormat.MPV_FORMAT_NONE)
 }

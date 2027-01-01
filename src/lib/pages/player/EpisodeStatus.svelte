@@ -24,6 +24,14 @@
   );
 </script>
 
+{#snippet standardOption()}
+  {#if episodes.tryingHdr}
+    <Button variant="ghost" size="sm" class="pointer-events-auto mt-4 bg-white/12 text-white hover:bg-white/20 hover:text-white" onclick={episodes.switchToStandard}>
+      Use standard now
+    </Button>
+  {/if}
+{/snippet}
+
 {#snippet releaseLink(source: TorrentSource)}
   {#await releasePage(source)}
     {releaseName(source)}
@@ -74,7 +82,10 @@
 {#if sharing.preparing}
   <RoomPreparing fileBytes={current?.video.length ?? 0} peers={livePeers} speed={downloadSpeedLabel} />
 {:else if phase === 'connecting'}
-  <PlayerStatus title={openingEpisode?.episode ? `Opening episode ${openingEpisode.episode}` : 'Opening video'} detail="Checking the torrent file list" />
+  <PlayerStatus title={openingEpisode?.episode ? `Opening episode ${openingEpisode.episode}` : 'Opening video'}
+    detail={openingEpisode?.hdr ? 'Checking the HDR release' : 'Checking the torrent file list'}>
+    {@render standardOption()}
+  </PlayerStatus>
 {:else if phase === 'error'}
   <div class="pointer-events-none absolute inset-0 z-20 grid place-items-center overflow-y-auto p-6 text-white">
     <div class="center-vignette flex max-w-md flex-col items-center text-center" role="alert">
@@ -85,9 +96,9 @@
     </div>
   </div>
 {:else if current && phase === 'buffering'}
-  <PlayerStatus title="Buffering" detail={waitingForPeers ? 'Waiting for the first video pieces' : 'Preparing smooth playback'}>
+  <PlayerStatus title={episodes.tryingHdr ? 'Buffering HDR' : 'Buffering'} detail={waitingForPeers ? 'Waiting for the first video pieces' : 'Preparing smooth playback'}>
     <p class="mt-4 text-xs tabular-nums text-white/70">{livePeers} {livePeers === 1 ? 'seeder' : 'seeders'} · ↓ {downloadSpeedLabel}</p>
-    {#if waitingForPeers}{@render retryActions(true)}{/if}
+    {#if episodes.tryingHdr}{@render standardOption()}{:else if waitingForPeers}{@render retryActions(true)}{/if}
   </PlayerStatus>
 {:else if current && sharing.waitingLabel}
   <PlayerStatus title={sharing.waitingLabel} detail="The room plays when everyone has loaded">

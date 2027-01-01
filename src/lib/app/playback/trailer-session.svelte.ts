@@ -85,6 +85,7 @@ export class TrailerSession {
   }
 
   property(event: PropertyEvent) {
+    if (event.name === 'video-params/gamma' || event.name === 'video-target-params/gamma') return;
     if (event.name === 'path') {
       if (typeof event.data === 'string' && event.data !== this.outgoingPath && isSupportedTrailerUrl(event.data)) {
         this.loadedPath = event.data;

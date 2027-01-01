@@ -51,6 +51,8 @@ export class AppSession {
 
   readonly engine: EpisodeEngine = new EpisodeEngine({
     language: () => this.preferences.language,
+    preferHdr: () => this.preferences.preferHdr,
+    hdrFormats: () => this.preferences.hdrFormats(),
     margins: () => this.layout.margins(),
     startPaused: () => this.sharing.controlled || this.episodes.startPaused,
     onClear: () => this.episodes.clear(),
@@ -69,6 +71,7 @@ export class AppSession {
     return { kind: this.providers.config ? 'choose' : 'add', open: () => void this.setUpProviders() };
   });
   readonly releases = createTorrentProviders(this.catalog, () => this.preferences.enabled, {
+    hdrFormats: this.preferences.hdrFormats,
     library: () => untrack(() => this.library.entries),
     configured: () => this.providers.providers,
     ready: this.providers.ready
@@ -87,7 +90,7 @@ export class AppSession {
 
   private readonly port: PlaybackPort = roomPort(this.engine, async (media, position) => {
     this.progress.flush();
-    await this.episodes.start(media, position);
+    await this.episodes.start(this.room.localRelease(media), position);
   }, () => this.episodes.stop());
   readonly room: RoomSession = new RoomSession({
     port: this.port,
@@ -215,6 +218,7 @@ export class AppSession {
   });
 
   dispose() {
+    this.episodes.dispose();
     this.providerPrompt.dismiss();
     this.controls.dispose();
     this.layout.dispose();

@@ -22,6 +22,14 @@ export function isDesktop(): boolean {
   return isTauri() && !isAndroid();
 }
 
+export function isWindows(): boolean {
+  return isDesktop() && /Windows/i.test(navigator.userAgent);
+}
+
+export async function openDisplaySettings() {
+  if (isWindows()) await openUrl('ms-settings:display');
+}
+
 let television = false;
 
 export function isTelevision(): boolean {

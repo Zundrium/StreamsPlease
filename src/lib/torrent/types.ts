@@ -110,6 +110,7 @@ export interface TorrentProviderPreference {
 
 export interface SearchRelease {
   title: string;
+  matchTitle?: string;
   torrentId?: string;
   infoHash: string;
   magnet: string;
@@ -128,6 +129,7 @@ export interface ReleaseSource {
 export interface TorrentSource {
   magnet: string;
   quality: string;
+  hdr?: boolean;
   releaseTitle?: string;
   seeders?: number;
 }

@@ -8,6 +8,7 @@ import { androidPlayer } from '$lib/player/android/player-adapter';
 import { HIDDEN_VIDEO_MARGINS } from '$lib/player/controls/viewport';
 import { SeekScheduler } from '$lib/player/controls/seek-scheduler';
 import { normalizeChapters, type EpisodeChapter } from '$lib/player/episodes/segments';
+import { hdrFormat, hdrLabel, hdrTransfer, type HdrFormat } from '$lib/player/hdr';
 import { MpvClient } from '$lib/player/mpv/client';
 import { MPV_WINDOW_LABEL, OBSERVED_PROPERTIES, mpvInitialOptions, type ObservedProperty } from '$lib/player/mpv/options';
 import { normalizeTracks, selectedTracks, type MpvTrack } from '$lib/player/mpv/tracks';
@@ -19,12 +20,15 @@ import { localNow } from '$lib/room/clock';
 import type { SubtitleLanguage } from '$lib/settings/types';
 import { errorMessage } from '$lib/shared/errors';
 import { TorrentSession } from '$lib/torrent/session';
+import { releaseName } from '$lib/torrent/media';
 import type { CurrentTorrent, TorrentStats } from '$lib/torrent/types';
 
 export type PropertyEvent = MpvEventFromProperties<ObservedProperty>;
 type MediaOwner = 'episode' | 'trailer' | 'transition';
 type EngineBindings = {
   language: () => SubtitleLanguage;
+  preferHdr: () => boolean;
+  hdrFormats: () => Promise<readonly HdrFormat[]>;
   margins: () => VideoMarginRatio | null;
   startPaused: () => boolean;
   onClear: () => void;
@@ -43,6 +47,13 @@ export class EpisodeEngine {
   private readonly bindings: EngineBindings;
   private pendingStart = 0;
   private pendingEpisode = '';
+  private pendingFormat?: HdrFormat;
+  private hdrRelease = false;
+  private androidFormats: readonly HdrFormat[] = [];
+  private directHdr = $state(false);
+  private inputGamma = $state('');
+  private targetGamma = $state('');
+  readonly dynamicRange = $derived(hdrLabel(this.inputGamma, this.targetGamma, this.directHdr));
   private startTime = 0;
   owner: MediaOwner = 'episode';
   runtime = $state<RuntimeInfo | null>(null);
@@ -61,12 +72,12 @@ export class EpisodeEngine {
   readonly time = $derived(this.seekTarget ?? this.playback.time);
   readonly live = $derived(Boolean(this.current) && this.phase !== 'error' && this.frameShown);
   readonly operations = new OperationTracker();
-  readonly mobile = isAndroid() ? androidPlayer(action => callBackend('mobile_player', { action })) : null;
+  readonly mobile = isAndroid() ? androidPlayer(action => callBackend('mobile_player', { action }), () => this.directHdr) : null;
   readonly mpv = new MpvClient(this.mobile?.api ?? libmpv, {
     windowLabel: MPV_WINDOW_LABEL,
     observedProperties: OBSERVED_PROPERTIES,
     enabled: isTauri,
-    initialOptions: () => mpvInitialOptions(this.bindings.language()),
+    initialOptions: () => mpvInitialOptions(this.bindings.language(), this.bindings.preferHdr()),
     initialMargins: () => this.owner === 'transition' ? HIDDEN_VIDEO_MARGINS : this.bindings.margins(),
     onProperty: event => this.onProperty(event),
     onEvent: event => this.onEvent(event),
@@ -175,13 +186,32 @@ export class EpisodeEngine {
   }
 
   private onProperty(event: PropertyEvent) {
+    if (event.name === 'video-params/gamma') return this.videoInput(event.data ?? '');
+    if (event.name === 'video-target-params/gamma') return void (this.targetGamma = event.data ?? '');
     if (this.owner === 'trailer') return this.bindings.trailerProperty(event);
     if (this.owner !== 'episode') return;
     if (event.name === 'chapter-list') this.chapters = this.current ? normalizeChapters(event.data) : [];
     else if (event.name === 'track-list') this.tracks = normalizeTracks(event.data);
     else if (event.name === 'paused-for-cache') {
-      this.stream.cacheStateChanged(Boolean(event.data), this.playback.duration > 0 || this.playback.time > 0);
+      const progress = this.playback.duration > 0 || this.playback.time > 0;
+      this.stream.cacheStateChanged(Boolean(event.data), progress && !this.waitForVideo);
     } else this.updatePlayback(event);
+  }
+
+  private get waitForVideo() {
+    const checkingInput = this.androidFormats.length > 0 && !this.pendingFormat && !this.inputGamma;
+    return (this.hdrRelease || this.directHdr || checkingInput) && !this.frameShown;
+  }
+
+  private videoInput(gamma: string) {
+    this.inputGamma = gamma;
+    const format = hdrTransfer(gamma);
+    if (!format || this.pendingFormat || !this.androidFormats.includes(format)) return;
+    if (this.owner !== 'episode' || this.phase !== 'buffering' || this.frameShown || !this.bindings.preferHdr()) return;
+    const torrent = this.stream.torrent;
+    if (!torrent) return;
+    this.pendingFormat = format;
+    void this.retry(torrent);
   }
 
   private updatePlayback(event: PropertyEvent) {
@@ -190,7 +220,7 @@ export class EpisodeEngine {
       this.sampledAt = localNow();
       if (this.seeks.pendingTarget === null) this.seekTarget = reconcileSeekTarget(this.seekTarget, this.playback.time);
     }
-    if (signalsPlaybackProgress(event.name, event.data)) this.stream.progressObserved();
+    if (!this.waitForVideo && signalsPlaybackProgress(event.name, event.data)) this.stream.progressObserved();
   }
 
   private onEvent(event: MpvEvent) {
@@ -204,14 +234,22 @@ export class EpisodeEngine {
       this.seeks.landed();
       this.stream.markReady();
     }
-    if (event.event === 'end-file' && event.reason === 'error') {
-      this.stream.fail('mpv could not open the local torrent stream yet.');
-    }
+    if (event.event === 'end-file' && event.reason === 'error') this.fileFailed();
+  }
+
+  private fileFailed() {
+    if (this.directHdr && !this.frameShown) this.androidFormats = [];
+    this.stream.fail('mpv could not open the local torrent stream yet.');
   }
 
   private open(torrent: CurrentTorrent, attempt: number): Promise<void> {
-    const opening = openEpisodeStream(torrent, this.streamOptions(attempt));
+    const opening = this.openAttempt(torrent, attempt);
     return this.operations.track(opening).catch(reason => this.stream.fail(errorMessage(reason), attempt));
+  }
+
+  private async openAttempt(torrent: CurrentTorrent, attempt: number) {
+    if (this.mobile) await this.configureAndroid(() => this.stream.isCurrent(attempt));
+    await openEpisodeStream(torrent, this.streamOptions(attempt));
   }
 
   readonly streamUrl = ({ id, fileId }: CurrentTorrent) => callBackend('stream_url', { id, fileId });
@@ -219,6 +257,7 @@ export class EpisodeEngine {
   private streamOptions(attempt: number) {
     return {
       mpv: this.mpv,
+      waitForVideo: this.waitForVideo,
       streamUrl: this.streamUrl,
       isActive: () => this.stream.isCurrent(attempt) && this.owner === 'episode',
       isReady: () => this.phase === 'ready',
@@ -235,6 +274,8 @@ export class EpisodeEngine {
     this.stream.begin(null);
     this.seeks.invalidate();
     this.frameShown = false;
+    this.inputGamma = '';
+    this.targetGamma = '';
     this.current = null;
     this.stats = null;
     this.tracks = [];
@@ -244,6 +285,8 @@ export class EpisodeEngine {
   }
 
   private async begin(torrent: CurrentTorrent, isCurrent: () => boolean) {
+    if (this.mobile) await this.prepareAndroid(torrent, isCurrent);
+    if (!isCurrent()) return;
     this.stream.begin(torrent);
     this.chapters = [];
     this.stats = null;
@@ -255,6 +298,30 @@ export class EpisodeEngine {
     this.playback = { ...this.playback, paused: this.bindings.startPaused(), time: this.startTime, duration: 0 };
     if (isTauri()) await this.mpv.ensure();
     else await this.preview(torrent, isCurrent);
+  }
+
+  private async prepareAndroid(torrent: CurrentTorrent, isCurrent: () => boolean) {
+    const format = this.pendingFormat ?? hdrFormat(torrent.video.name) ?? hdrFormat(torrent.details.name ?? '');
+    const formats = await this.bindings.hdrFormats();
+    if (!isCurrent()) return;
+    this.androidFormats = formats;
+    this.pendingFormat = format;
+    await this.configureAndroid(isCurrent);
+  }
+
+  private async configureAndroid(isCurrent: () => boolean) {
+    const direct = !!this.pendingFormat && this.androidFormats.includes(this.pendingFormat) && this.bindings.preferHdr();
+    if (!isCurrent() || direct === this.directHdr) return;
+    this.directHdr = direct;
+    if (!this.mpv.ready) return;
+    const { volume, muted, speed } = this.playback;
+    await this.mpv.destroy();
+    if (!isCurrent()) return;
+    await this.mpv.run(async player => {
+      if (isCurrent()) await player.setNumber('volume', volume);
+      if (isCurrent()) await player.setFlag('mute', muted);
+      if (isCurrent()) await player.setNumber('speed', speed);
+    });
   }
 
   private async preview(torrent: CurrentTorrent, isCurrent: () => boolean) {
@@ -275,18 +342,24 @@ export class EpisodeEngine {
 
   async start(request: EpisodePlaybackRequest, startAt: number) {
     this.error = '';
-    this.pendingStart = startAt;
-    this.pendingEpisode = request.episode;
     const magnet = request.magnet.trim();
     if (!magnet.startsWith('magnet:?')) return this.fail('Enter a valid magnet link.');
     if (isTauri() && this.runtime && !this.runtime.mpvAvailable) {
       return this.fail('The bundled libmpv runtime is missing. Reinstall StreamsPlease or run the libmpv setup step.');
     }
-    this.phase = 'connecting';
-    void this.mpv.ensure().catch(() => undefined);
+    this.connect(request, startAt);
     return this.torrents.start(magnet, request.episode || undefined)
       .then(result => result.status === 'started')
       .catch(reason => this.fail(errorMessage(reason)));
+  }
+
+  private connect(request: EpisodePlaybackRequest, startAt: number) {
+    this.pendingStart = startAt;
+    this.pendingEpisode = request.episode;
+    this.pendingFormat = hdrFormat(releaseName(request));
+    this.hdrRelease = !!request.hdr;
+    this.phase = 'connecting';
+    if (!this.mobile) void this.mpv.ensure().catch(() => undefined);
   }
 
   async reopen() {
@@ -347,6 +420,7 @@ export class EpisodeEngine {
   }
 
   dispose() {
+    void this.torrents.stop();
     this.mpv.dispose();
     this.stream.dispose();
     this.seeks.invalidate();
