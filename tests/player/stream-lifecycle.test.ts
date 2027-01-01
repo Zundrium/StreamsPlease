@@ -87,6 +87,17 @@ test('an attempt is claimed only once enough of the selected file is downloaded'
   assert.equal(stream.claimAttempt(), null);
 });
 
+test('neither automatic nor manual attempts can open a torrent while files are being checked', () => {
+  const { stream } = lifecycle();
+  stream.begin(torrent);
+  stream.updateStats(statsWith(4 * MB, { state: 'initializing', file_bytes: null }));
+  assert.equal(stream.claimAttempt(), null);
+  assert.equal(stream.claimRetry(), null);
+  assert.ok(stream.awaitingFirstAttempt);
+  stream.updateStats(statsWith(MB, { state: 'paused', finished: true }));
+  assert.notEqual(stream.claimAttempt(), null);
+});
+
 test('finished torrents can start immediately while errored torrents never do', () => {
   const { stream } = lifecycle();
   stream.begin(torrent);

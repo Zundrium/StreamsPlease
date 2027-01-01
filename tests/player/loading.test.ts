@@ -25,6 +25,14 @@ test('initial startup differentiates missing stats, discovery, connections, data
   assert.equal(loadingStage({ ...live, file_bytes: START_BYTES }, true), 'Starting playback');
 });
 
+test('local scan progress stays separate from the startup buffer', () => {
+  const checking: TorrentStats = { ...live, state: 'initializing', file_bytes: null, live: null };
+  assert.equal(loadingStage(checking, true), 'Checking local files');
+  assert.equal(startupBuffer(checking, 100 * START_BYTES).bytes, 0);
+  assert.equal(transferDetail({ ...checking, progress_bytes: 0 }), 'Checking for saved pieces');
+  assert.equal(transferDetail(checking), '4.0 MB scanned');
+});
+
 test('the startup buffer only counts verified progress for the selected file and caps tiny videos', () => {
   assert.equal(startupBuffer(null, 0).target, 0);
   assert.equal(startupBuffer(live, START_BYTES * 100).bytes, 0);

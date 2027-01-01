@@ -16,7 +16,8 @@ export type StreamLifecycleOptions = {
 };
 
 export function selectedFileProgress(stats: TorrentStats | null): number {
-  return stats?.file_bytes ?? stats?.progress_bytes ?? 0;
+  if (!stats || stats.state === 'initializing') return 0;
+  return stats.file_bytes ?? stats.progress_bytes;
 }
 
 export function sameStats(left: TorrentStats | null, right: TorrentStats): boolean {
@@ -74,7 +75,6 @@ export class StreamLifecycle {
   }
 
   claimAttempt(): number | null {
-    if (!this.statsValue || this.statsValue.state === 'error') return null;
     if (this.started || this.failures >= this.options.maxFailures || Date.now() < this.retryAt) return null;
     return this.claimRetry();
   }
@@ -89,10 +89,9 @@ export class StreamLifecycle {
   }
 
   claimRetry(): number | null {
-    if (!this.torrentValue) return null;
-    const enoughBuffered =
-      this.statsValue?.finished ||
-      selectedFileProgress(this.statsValue) >= this.options.minStartBytes;
+    const stats = this.statsValue;
+    if (!this.torrentValue || !stats || (stats.state !== 'live' && stats.state !== 'paused')) return null;
+    const enoughBuffered = stats.finished || selectedFileProgress(stats) >= this.options.minStartBytes;
     return enoughBuffered ? this.claim() : null;
   }
 

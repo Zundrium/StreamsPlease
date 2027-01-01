@@ -1,12 +1,37 @@
 import assert from 'node:assert/strict';
 import { setImmediate as settle } from 'node:timers/promises';
 import test from 'node:test';
+import { START_BYTES } from '$lib/player/streaming/lifecycle';
 import { HdrDisplay } from '$lib/settings/hdr.svelte';
 import { hdrSession, preferred, standard } from './hdr-fixture.svelte.ts';
+import { STREAM_URL } from './playback-fixture.svelte.ts';
 
 const nextHdr = {
   magnet: 'magnet:?xt=urn:btih:' + 'c'.repeat(40), quality: '2160', releaseTitle: 'Example.HDR10', hdr: true, seeders: 3
 };
+
+function checkingFiles() {
+  return {
+    state: 'initializing', file_bytes: null, progress_bytes: 4 * START_BYTES,
+    finished: false, piece_count: 0, piece_ranges: [], live: null
+  };
+}
+
+test('a long file check preserves HDR and the first attempt until verified video arrives', async t => {
+  const { fixture, advance } = hdrSession(t);
+  const scan = t.mock.method(fixture.player, 'status', checkingFiles);
+  const open = t.mock.method(fixture.player.engine, 'streamUrl', async () => { throw new Error('Still initializing'); });
+  await fixture.open();
+  for (let second = 0; second < 15; second++) await advance(1000);
+  assert.equal(open.mock.callCount(), 0);
+  assert.equal(fixture.session.shown?.magnet, preferred.magnet);
+  scan.mock.restore();
+  open.mock.restore();
+  fixture.player.url.resolve(STREAM_URL);
+  fixture.bytes = START_BYTES;
+  await advance(150);
+  assert.equal(fixture.player.loads.length, 1);
+});
 
 test('switches HDR once per click, then standard, preserving pause, position and the remaining choices', async t => {
   const { fixture } = hdrSession(t);
@@ -72,11 +97,15 @@ test('slow HDR startup has one two-minute budget across polling and retries, pre
   assert.equal(fixture.notices.length, 1);
 });
 
-test('no live peers gives discovery a short grace period before trying standard', async t => {
+test('peer discovery gets its full grace period after a slow local file check', async t => {
   const { fixture, advance } = hdrSession(t);
+  const scan = t.mock.method(fixture.player, 'status', checkingFiles);
   fixture.peers = 0;
   fixture.bytes = 0;
   await fixture.open();
+  await advance(15_000);
+  scan.mock.restore();
+  await advance(150);
   await advance(11_999);
   assert.equal(fixture.starts.length, 1);
   await advance(1);

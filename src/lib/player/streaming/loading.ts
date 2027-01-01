@@ -30,7 +30,9 @@ export function startupBuffer(stats: TorrentStats | null, size: number) {
 }
 
 export function transferDetail(stats: TorrentStats | null) {
-  if (!stats || stats.state === 'initializing') return 'Checking for saved pieces';
+  if (!stats || stats.state === 'initializing') {
+    return stats?.progress_bytes ? `${formatBytes(stats.progress_bytes)} scanned` : 'Checking for saved pieces';
+  }
   if (stats.finished) return 'Video downloaded';
   const live = stats.live;
   if (!live) return 'Waiting for a connection';
