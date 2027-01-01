@@ -7,7 +7,7 @@ use super::{
     protocol::{
         tests::{media, participant, queue_item, state},
         CloseReason, GuestStatus, LinkStatus, ParticipantPhase, PeerLeftReason, PeerPong, Pong,
-        Timing, ALPN,
+        RoomTransfer, Timing, ALPN,
     },
     *,
 };
@@ -205,7 +205,9 @@ impl Room {
     }
 
     fn publish_state_and_roster(&self) -> RoomEvent {
-        let participants = vec![participant(0, "The Host")];
+        let mut host = participant(0, "The Host");
+        host.transfer = ready().transfer;
+        let participants = vec![host];
         self.send(state_update());
         self.send(RoomOutbound::Roster {
             participants: participants.clone(),
@@ -251,6 +253,10 @@ fn ready() -> GuestStatus {
         epoch: 2,
         phase: ParticipantPhase::Ready,
         progress: None,
+        transfer: Some(RoomTransfer {
+            peers: 7,
+            download_mbps: 1.25,
+        }),
         confirmed: true,
     }
 }

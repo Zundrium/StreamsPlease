@@ -9,22 +9,27 @@ use librqbit::{
 use super::{
     bencode::parse_torrent,
     episode,
+    lookup::{Lookup, OpenError},
     source::{fallback_magnet, SourceTorrents, VerifiedTorrent},
+    Opened,
 };
 use crate::{
     providers::TorrentSource,
     vpn::{route_magnet, route_torrent},
 };
 
-type StreamResult = Result<ApiAddTorrentResponse, String>;
-
 const MAGNET_TIMEOUT: Duration = Duration::from_secs(45);
 const FALLBACK_TIMEOUT: Duration = Duration::from_secs(20);
+const MISSING_LIST: &str =
+    "No peers provided the file list in time. Try again or choose another release.";
+
+type Metadata = Result<ListOnlyResponse, OpenError>;
 
 pub(super) struct Engine<'a> {
     pub api: &'a Api,
     pub sources: &'a SourceTorrents,
     pub tunnelled: bool,
+    pub lookup: Lookup,
 }
 
 struct Selection<'a> {
@@ -32,27 +37,24 @@ struct Selection<'a> {
     tunnelled: bool,
     info_hash: &'a str,
     episode: Option<&'a str>,
+    lookup: &'a Lookup,
 }
 
 impl Engine<'_> {
-    pub(super) async fn start(
-        &self,
-        magnet: &str,
-        info_hash: &str,
-        episode: Option<&str>,
-    ) -> StreamResult {
+    pub(super) async fn start(&self, magnet: &str, hash: &str, episode: Option<&str>) -> Opened {
         let selection = Selection {
             api: self.api,
             tunnelled: self.tunnelled,
-            info_hash,
+            info_hash: hash,
             episode,
+            lookup: &self.lookup,
         };
         let response = selection.open(self.sources, magnet).await?;
         resume_cached(self.api, response).await
     }
 }
 
-async fn resume_cached(api: &Api, response: ApiAddTorrentResponse) -> StreamResult {
+async fn resume_cached(api: &Api, response: ApiAddTorrentResponse) -> Opened {
     let id = response
         .id
         .ok_or_else(|| "The torrent engine did not return a session ID.".to_string())?;
@@ -66,7 +68,7 @@ async fn resume_cached(api: &Api, response: ApiAddTorrentResponse) -> StreamResu
 }
 
 impl Selection<'_> {
-    async fn open(&self, sources: &SourceTorrents, magnet: &str) -> StreamResult {
+    async fn open(&self, sources: &SourceTorrents, magnet: &str) -> Opened {
         let hash = self
             .info_hash
             .parse()
@@ -77,21 +79,29 @@ impl Selection<'_> {
         self.open_new(sources, magnet, hash).await
     }
 
-    async fn open_new(&self, sources: &SourceTorrents, magnet: &str, hash: Id20) -> StreamResult {
+    async fn open_new(&self, sources: &SourceTorrents, magnet: &str, hash: Id20) -> Opened {
         let Some(source) = sources.providers.match_magnet(magnet) else {
             return self.open_magnet(magnet, hash, MAGNET_TIMEOUT).await;
         };
-        let Ok(torrent) = sources.get(&source, self.info_hash).await else {
+        let fetch = sources.get(&source, self.info_hash);
+        let Ok(torrent) = self.lookup.wait(fetch).await? else {
             return self.open_fallback(magnet, &source, hash).await;
         };
         self.open_verified(&torrent).await
     }
 
-    async fn open_cached(&self, handle: &ManagedTorrent) -> StreamResult {
-        tokio::time::timeout(Duration::from_secs(60), handle.wait_until_initialized())
-            .await
-            .map_err(|_| "Checking the cached torrent took too long.".to_string())?
+    async fn check_cache(&self, handle: &ManagedTorrent) -> Result<(), OpenError> {
+        let check = tokio::time::timeout(Duration::from_secs(60), handle.wait_until_initialized());
+        self.lookup
+            .wait(check)
+            .await?
+            .map_err(|_| OpenError::Timeout("Checking the cached torrent took too long."))?
             .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
+    async fn open_cached(&self, handle: &ManagedTorrent) -> Opened {
+        self.check_cache(handle).await?;
         let id = TorrentIdOrHash::Id(handle.id());
         let details = self.details(id)?;
         let selected = cached_selection(&details, self.episode)?;
@@ -116,22 +126,17 @@ impl Selection<'_> {
         Ok(())
     }
 
-    async fn open_fallback(
-        &self,
-        magnet: &str,
-        source: &TorrentSource,
-        hash: Id20,
-    ) -> StreamResult {
+    async fn open_fallback(&self, magnet: &str, source: &TorrentSource, hash: Id20) -> Opened {
         let fallback = fallback_magnet(magnet, self.info_hash, source)?;
         self.open_magnet(&fallback, hash, FALLBACK_TIMEOUT).await
     }
 
-    async fn open_verified(&self, torrent: &VerifiedTorrent) -> StreamResult {
+    async fn open_verified(&self, torrent: &VerifiedTorrent) -> Opened {
         let selected = self.choose(&torrent.files)?;
         self.start(&torrent.bytes, selected, None).await
     }
 
-    async fn open_magnet(&self, magnet: &str, hash: Id20, timeout: Duration) -> StreamResult {
+    async fn open_magnet(&self, magnet: &str, hash: Id20, timeout: Duration) -> Opened {
         let metadata = self.metadata(magnet, timeout).await?;
         verify_metadata(&metadata, hash)?;
         let files = super::files::checked_files(&metadata.info)?;
@@ -154,16 +159,19 @@ impl Selection<'_> {
         Ok(magnet.into())
     }
 
-    async fn metadata(&self, magnet: &str, timeout: Duration) -> Result<ListOnlyResponse, String> {
+    async fn metadata(&self, magnet: &str, timeout: Duration) -> Metadata {
         let options = listing_options(self.info_hash);
         let magnet = self.routed(magnet)?;
         let session = self.api.session();
         let request = session.add_torrent(AddTorrent::from_url(magnet), Some(options));
-        let result = tokio::time::timeout(timeout, request).await.map_err(|_| {
-            "No peers provided the file list in time. Try again or choose another release."
-                .to_string()
-        })?;
-        listing(result.map_err(|error| format!("Could not retrieve torrent metadata: {error}"))?)
+        let timed = self
+            .lookup
+            .wait(tokio::time::timeout(timeout, request))
+            .await?;
+        let result = timed.map_err(|_| OpenError::Timeout(MISSING_LIST))?;
+        let response =
+            result.map_err(|error| format!("Could not retrieve torrent metadata: {error}"))?;
+        Ok(listing(response)?)
     }
 
     fn choose(&self, files: &[(String, u64)]) -> Result<usize, String> {
@@ -178,13 +186,15 @@ impl Selection<'_> {
         torrent: &[u8],
         selected: usize,
         initial_peers: Option<Vec<SocketAddr>>,
-    ) -> StreamResult {
+    ) -> Opened {
         let torrent = self.routed_torrent(torrent)?;
         let options = selected_options(self.info_hash, selected, initial_peers);
-        self.api
+        let response = self
+            .api
             .api_add_torrent(AddTorrent::from_bytes(torrent), Some(options))
             .await
-            .map_err(|error| format!("The video could not be started: {error}"))
+            .map_err(|error| format!("The video could not be started: {error}"))?;
+        Ok(response)
     }
 }
 

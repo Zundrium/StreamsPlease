@@ -21,12 +21,12 @@ function statsWith(fileBytes: number, patch: Partial<TorrentStats> = {}): Torren
 
 const streamOptions = { minStartBytes: MB, retryDelayMs: 5_000, maxFailures: 3, watchdogMs: 20_000 };
 
-function lifecycle() {
+function lifecycle(waitForData?: () => boolean) {
   let phase: Phase = 'buffering';
   let error = '';
   const transitions: string[] = [];
   const stream = new StreamLifecycle({
-    ...streamOptions,
+    ...streamOptions, waitForData,
     phase: () => phase,
     onPhase: (next, message) => {
       phase = next;
@@ -36,6 +36,20 @@ function lifecycle() {
   });
   return { stream, transitions, state: () => ({ phase, error }) };
 }
+
+test('the startup watchdog keeps the same solo attempt alive until data arrives', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { stream, state } = lifecycle(() => true);
+  stream.begin(torrent);
+  stream.updateStats(statsWith(MB));
+  const attempt = stream.claimAttempt()!;
+  stream.fileStarted();
+  t.mock.timers.tick(180_000);
+  assert.ok(stream.isCurrent(attempt));
+  assert.equal(state().phase, 'buffering');
+  stream.cacheStateChanged(false, true);
+  assert.equal(state().phase, 'ready');
+});
 
 test('selected file progress falls back to overall progress', () => {
   assert.equal(selectedFileProgress(statsWith(5)), 5);
@@ -172,7 +186,8 @@ test('a manual retry restarts the budget and claims only with buffered data', ()
   stream.begin(torrent);
   stream.restart();
   assert.equal(stream.claimRetry(), null);
-  stream.updateStats(statsWith(MB, { live: { download_speed: { mbps: 1 }, peers: 4 } }));
+  const live = { download_speed: { mbps: 1 }, peers: 4, seen_peers: 8, connecting_peers: 1, fetched_bytes: MB };
+  stream.updateStats(statsWith(MB, { live }));
   assert.equal(stream.livePeers, 4);
   assert.notEqual(stream.claimRetry(), null);
 });

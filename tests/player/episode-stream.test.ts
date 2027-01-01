@@ -44,6 +44,14 @@ function deps(session: MpvSession, patch: Partial<EpisodeStreamDeps> = {}): Epis
   };
 }
 
+test('a solo player can keep waiting for the first frame after the initial probe', async () => {
+  const { session, calls } = fakeMpv({ pausedForCache: true, time: null });
+  let ready = false;
+  await openEpisodeStream(torrent, deps(session, { waitForData: () => true, markReady: () => (ready = true) }));
+  assert.equal(ready, false);
+  assert.equal(calls.filter(call => call.startsWith('load ')).length, 1);
+});
+
 test('media urls encode the file name and resume options use whole seconds', () => {
   assert.equal(episodeMediaUrl(streamUrl, torrent), `${streamUrl}/Show%20%2301.mkv`);
   assert.equal(resumeOptions(0), undefined);

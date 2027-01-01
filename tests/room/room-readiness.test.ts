@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { localPlayback, roomState } from './room-fakes.ts';
 import {
   ReadinessTracker,
   bufferTarget,
@@ -51,6 +52,19 @@ test('ready holds through a thin buffer until mpv stalls, then needs the full bu
   assert.equal(tracker.update(1, input({ phase: 'buffering', bufferedAhead: 0 })).phase, 'loading');
   assert.deepEqual(tracker.update(1, input({ bufferedAhead: 5 })), { epoch: 1, phase: 'loading', progress: 0.5, confirmed: false });
   assert.equal(tracker.update(1, input({ bufferedAhead: 10 })).phase, 'ready');
+});
+
+test('room transfer data is limited to the active media while everyone prepares', () => {
+  const transfer = { peers: 7, downloadMbps: 3 };
+  const local = localPlayback({ loaded: true, phase: 'ready', transfer });
+  const state = roomState({ stage: 'preparing' });
+  const tracker = new ReadinessTracker();
+  assert.deepEqual(tracker.forPlayback(state, local, true, true).transfer, transfer);
+  assert.deepEqual(tracker.forPlayback({ ...state, stage: 'check' }, local, true, true).transfer, transfer);
+  assert.equal(tracker.forPlayback({ ...state, stage: 'started' }, local, true, true).transfer, undefined);
+  assert.equal(tracker.forPlayback(state, local, false, true).transfer, undefined);
+  assert.equal(tracker.forPlayback(state, local, true, false).transfer, undefined);
+  assert.equal(tracker.forPlayback(state, { ...local, loaded: false }, true, true).transfer, undefined);
 });
 
 test('a new epoch starts from loading again', () => {

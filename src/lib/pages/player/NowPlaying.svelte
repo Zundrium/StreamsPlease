@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Film } from '@lucide/svelte';
   import RemoveCurrent from '$lib/room/components/RemoveCurrent.svelte';
   import TasteIndicator from '$lib/catalog/components/TasteIndicator.svelte';
   import RevealImage from '$lib/ui/media/RevealImage.svelte';
@@ -23,6 +24,7 @@
 
 <div class="flex min-w-0 shrink-0 items-start gap-3">
   <Button variant="surface" class="poster-art w-11 shrink-0 rounded-lg bg-white/10 focus-visible:outline-2 focus-visible:outline-white roomy:w-16 roomy:rounded-xl" aria-label={backLabel} disabled={!onBack} onclick={onBack}>
+    <Film class="absolute inset-0 m-auto size-5 text-white/55" />
     {#if episode.imageUrl}<RevealImage src={posterUrl(episode.imageUrl)} alt="" />{/if}
     <TasteIndicator {verdict} decorative class="absolute bottom-1 left-1 size-5 [&_svg]:size-3" />
   </Button>
@@ -31,7 +33,7 @@
       <strong class="line-clamp-2 text-sm font-semibold tracking-[-0.02em] wrap-anywhere roomy:text-lg roomy:leading-6">{episode.title}</strong>
     </Button>
     <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-white/75">
-      {#if episode.episode}<span>Episode {episode.episode}</span>{/if}
+      {#if episode.episode && !episode.movie}<span>Episode {episode.episode}</span>{/if}
       {#if watched !== undefined}
         <label class="inline-flex items-center gap-1.5">
           <Switch

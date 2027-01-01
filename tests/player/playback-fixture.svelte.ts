@@ -12,6 +12,7 @@ class PlaybackFixture {
   status = (): unknown => torrentHandlers.torrent_status({ id: 7, fileId: 0 });
   readonly url = Promise.withResolvers<string>();
   readonly engine: EpisodeEngine = new EpisodeEngine({
+    solo: () => true,
     language: () => 'en',
     preferHdr: () => true,
     hdrFormats: async () => [],

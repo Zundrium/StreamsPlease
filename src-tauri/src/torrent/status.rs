@@ -73,6 +73,9 @@ struct Speed {
 struct Live {
     download_speed: Speed,
     peers: usize,
+    seen_peers: usize,
+    connecting_peers: usize,
+    fetched_bytes: u64,
 }
 
 impl From<&LiveStats> for Live {
@@ -83,6 +86,9 @@ impl From<&LiveStats> for Live {
                 human_readable: live.download_speed.to_string(),
             },
             peers: live.snapshot.peer_stats.live,
+            seen_peers: live.snapshot.peer_stats.seen,
+            connecting_peers: live.snapshot.peer_stats.connecting,
+            fetched_bytes: live.snapshot.fetched_bytes,
         }
     }
 }
@@ -97,6 +103,25 @@ pub struct StreamStatus {
     #[serde(flatten)]
     pieces: Pieces,
     live: Option<Live>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_discovery_separately_from_connected_peers_and_verified_file_progress() {
+        let mut stats = LiveStats::default();
+        stats.snapshot.peer_stats.seen = 22;
+        stats.snapshot.peer_stats.connecting = 3;
+        stats.snapshot.peer_stats.live = 5;
+        stats.snapshot.fetched_bytes = 16_384;
+        let live = serde_json::to_value(Live::from(&stats)).unwrap();
+        assert_eq!(live["seen_peers"], 22);
+        assert_eq!(live["connecting_peers"], 3);
+        assert_eq!(live["peers"], 5);
+        assert_eq!(live["fetched_bytes"], 16_384);
+    }
 }
 
 impl StreamStatus {

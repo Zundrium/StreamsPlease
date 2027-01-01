@@ -26,6 +26,28 @@ test('valid room state and optional media fields are copied', () => {
   assert.deepEqual(parseRoomMedia({ ...media(), imageUrl: '' })?.imageUrl, '');
 });
 
+test('only room playback opts into the shared seeder estimate and unknown differs from zero', () => {
+  const source = { ...media(), seeders: 0 };
+  assert.deepEqual(roomMediaFrom(source), media());
+  assert.deepEqual(roomMediaFrom(source, { includeSeeders: true }), source);
+  assert.deepEqual(parseRoomMedia(source), source);
+  for (const seeders of [-1, 0.5, 2 ** 32, '9']) assert.equal(parseRoomMedia({ ...source, seeders }), null);
+});
+
+test('guest and roster transfer reports accept zero, reject malformed fields and never carry addresses', () => {
+  const transfer = { peers: 0, downloadMbps: 0 };
+  const status = { epoch: 2, phase: 'loading', progress: null, confirmed: false, transfer };
+  assert.deepEqual(parseGuestStatus(status), status);
+  assert.deepEqual(parseParticipants([{ ...participant, transfer }]), [{ ...participant, transfer }]);
+  const invalid = [{ peers: -1 }, { peers: 1.5 }, { peers: 2 ** 32 }, { downloadMbps: NaN }, { downloadMbps: -1 },
+    { downloadMbps: 1_000_001 }, { address: '127.0.0.1' }];
+  for (const patch of invalid) {
+    assert.equal(parseGuestStatus({ ...status, transfer: { ...transfer, ...patch } }), null);
+    assert.equal(parseParticipants([{ ...participant, transfer: { ...transfer, ...patch } }]), null);
+  }
+  assert.equal(parseGuestStatus({ ...status, phase: 'away' }), null);
+});
+
 test('the room parser accepts guest readiness and participants', () => {
   const status = { epoch: 2, phase: 'ready', progress: null, confirmed: false };
   assert.deepEqual(parseGuestStatus(status), status);

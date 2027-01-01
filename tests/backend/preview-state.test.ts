@@ -39,10 +39,11 @@ test('preview cache totals reflect episode removal and reject stale removals', a
 test('a pasted preview link opens the linked file with a loopback stream URL', async () => {
   await assert.rejects(callPreviewBackend('torrent_link', { link: 'file:///local.torrent' }), /https/);
   const link = await callPreviewBackend('torrent_link', { link: 'https://example.org/movie.torrent' });
-  const { details, id } = await callPreviewBackend('add_magnet', { magnet: link.magnet });
+  const torrent = await callPreviewBackend('add_magnet', { magnet: link.magnet });
+  assert.ok(torrent?.id !== undefined);
+  const { details, id } = torrent;
   assert.equal(details.name, link.title);
   assert.equal(details.info_hash, link.infoHash);
-  assert.ok(id !== undefined);
   const status = await callPreviewBackend('torrent_status', { id, fileId: 0 });
   assert.equal(status.piece_count, Math.ceil(details.files![0].length / 2 ** 20));
   assert.equal(status.file_bytes, status.progress_bytes);

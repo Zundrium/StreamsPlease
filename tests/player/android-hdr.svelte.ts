@@ -9,6 +9,7 @@ class AndroidFixture {
   readonly actions: MobileAction[] = [];
   formats: HdrFormat[] = ['hdr10'];
   readonly engine = new EpisodeEngine({
+    solo: () => true,
     language: () => 'en', preferHdr: () => true, hdrFormats: async () => this.formats,
     margins: () => null, startPaused: () => true, onClear: () => undefined,
     trailerActive: () => false, trailerEvent: () => undefined, trailerProperty: () => undefined

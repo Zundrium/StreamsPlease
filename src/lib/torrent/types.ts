@@ -32,6 +32,9 @@ export interface TorrentStats {
   live?: {
     download_speed: { mbps: number; human_readable?: string };
     peers: number;
+    seen_peers: number;
+    connecting_peers: number;
+    fetched_bytes: number;
   } | null;
 }
 

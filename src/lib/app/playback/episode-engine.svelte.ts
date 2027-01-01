@@ -13,7 +13,7 @@ import { MpvClient } from '$lib/player/mpv/client';
 import { MPV_WINDOW_LABEL, OBSERVED_PROPERTIES, mpvInitialOptions, type ObservedProperty } from '$lib/player/mpv/options';
 import { normalizeTracks, selectedTracks, type MpvTrack } from '$lib/player/mpv/tracks';
 import { applyPlaybackProperty, reconcileSeekTarget, signalsPlaybackProgress } from '$lib/player/playback-state';
-import { sameStats, StreamLifecycle } from '$lib/player/streaming/lifecycle';
+import { sameStats, START_BYTES, StreamLifecycle } from '$lib/player/streaming/lifecycle';
 import { openEpisodeStream } from '$lib/player/streaming/open-episode';
 import type { EpisodePlaybackRequest, Phase, PlaybackState } from '$lib/player/types';
 import { localNow } from '$lib/room/clock';
@@ -26,6 +26,7 @@ import type { CurrentTorrent, TorrentStats } from '$lib/torrent/types';
 export type PropertyEvent = MpvEventFromProperties<ObservedProperty>;
 type MediaOwner = 'episode' | 'trailer' | 'transition';
 type EngineBindings = {
+  solo: () => boolean;
   language: () => SubtitleLanguage;
   preferHdr: () => boolean;
   hdrFormats: () => Promise<readonly HdrFormat[]>;
@@ -58,6 +59,7 @@ export class EpisodeEngine {
   owner: MediaOwner = 'episode';
   runtime = $state<RuntimeInfo | null>(null);
   phase = $state<Phase>('idle');
+  lookupAttempt = $state(0);
   error = $state('');
   frameShown = $state(false);
   current = $state<CurrentTorrent | null>(null);
@@ -84,8 +86,11 @@ export class EpisodeEngine {
     loadTimeoutMs: 8_000
   });
 
+  private readonly waitForData = () => this.bindings.solo() && !this.frameShown;
+
   readonly stream = new StreamLifecycle({
-    minStartBytes: 1024 * 1024,
+    minStartBytes: START_BYTES,
+    waitForData: this.waitForData,
     retryDelayMs: 5_000,
     maxFailures: 3,
     watchdogMs: PLAYBACK_START_TIMEOUT_MS,
@@ -113,7 +118,11 @@ export class EpisodeEngine {
   });
 
   readonly torrents = new TorrentSession({
-    addMagnet: (magnet, episode) => callBackend('add_magnet', { magnet, episode }),
+    addMagnet: (magnet, episode, requestId) => {
+      this.lookupAttempt++;
+      return callBackend('add_magnet', { magnet, episode, requestId });
+    },
+    cancelMagnet: requestId => callBackend('cancel_magnet', { requestId }),
     release: async id => {
       if (isTauri()) await callBackend('release_torrent', { id });
     }
@@ -169,9 +178,11 @@ export class EpisodeEngine {
   }
 
   private maybeOpen(torrent: CurrentTorrent | null, stats: TorrentStats | null) {
-    if (!isTauri() || this.owner !== 'episode' || this.bindings.trailerActive() || !torrent || !stats) return;
+    if (this.owner !== 'episode' || this.bindings.trailerActive() || !torrent || !stats) return;
     const attempt = this.stream.claimAttempt();
-    if (attempt !== null) void this.open(torrent, attempt);
+    if (attempt === null) return;
+    if (isTauri()) void this.open(torrent, attempt);
+    else void this.preview(torrent, attempt);
   }
 
   private previewClock() {
@@ -257,7 +268,7 @@ export class EpisodeEngine {
   private streamOptions(attempt: number) {
     return {
       mpv: this.mpv,
-      waitForVideo: this.waitForVideo,
+      waitForVideo: this.waitForVideo, waitForData: this.waitForData,
       streamUrl: this.streamUrl,
       isActive: () => this.stream.isCurrent(attempt) && this.owner === 'episode',
       isReady: () => this.phase === 'ready',
@@ -297,7 +308,6 @@ export class EpisodeEngine {
     this.pendingStart = 0;
     this.playback = { ...this.playback, paused: this.bindings.startPaused(), time: this.startTime, duration: 0 };
     if (isTauri()) await this.mpv.ensure();
-    else await this.preview(torrent, isCurrent);
   }
 
   private async prepareAndroid(torrent: CurrentTorrent, isCurrent: () => boolean) {
@@ -324,14 +334,13 @@ export class EpisodeEngine {
     });
   }
 
-  private async preview(torrent: CurrentTorrent, isCurrent: () => boolean) {
+  private async preview(torrent: CurrentTorrent, attempt: number) {
     const { PREVIEW_DURATION, previewChapters, previewTracks } = await import('$lib/backend/preview/playback');
-    if (!isCurrent() || this.stream.torrent !== torrent || this.owner !== 'episode') return;
+    if (!this.stream.isCurrent(attempt) || this.current !== torrent || this.owner !== 'episode') return;
     this.tracks = previewTracks();
     this.chapters = previewChapters(this.pendingEpisode);
     this.playback = { ...this.playback, duration: PREVIEW_DURATION, paused: this.bindings.startPaused() };
-    this.frameShown = true;
-    this.phase = 'ready';
+    this.stream.markReady();
   }
 
   fail(message: string): false {
@@ -348,12 +357,13 @@ export class EpisodeEngine {
       return this.fail('The bundled libmpv runtime is missing. Reinstall StreamsPlease or run the libmpv setup step.');
     }
     this.connect(request, startAt);
-    return this.torrents.start(magnet, request.episode || undefined)
+    return this.torrents.start(magnet, request.episode || undefined, this.bindings.solo())
       .then(result => result.status === 'started')
       .catch(reason => this.fail(errorMessage(reason)));
   }
 
   private connect(request: EpisodePlaybackRequest, startAt: number) {
+    this.lookupAttempt = 0;
     this.pendingStart = startAt;
     this.pendingEpisode = request.episode;
     this.pendingFormat = hdrFormat(releaseName(request));

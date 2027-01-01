@@ -14,7 +14,7 @@ export class WatchQueue {
 
   add(media: RoomMedia, addedBy: number, addedByName: string): boolean {
     if (this.items.length >= MAX_QUEUE_ITEMS || this.items.some((item) => isSameEpisode(item, media))) return false;
-    const { magnet: _magnet, quality: _quality, ...episode } = media;
+    const { magnet: _magnet, quality: _quality, seeders: _seeders, ...episode } = media;
     this.lastId += 1;
     this.items = [...this.items, { ...episode, id: this.lastId, addedBy, addedByName }];
     this.releases.set(this.lastId, media);

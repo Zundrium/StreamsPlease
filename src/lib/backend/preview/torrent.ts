@@ -1,6 +1,7 @@
 import { catalogPreviewMode } from '$lib/backend/preview/catalog-fixtures';
 import { previewFilms, previewPackHash, unavailablePackHash } from '$lib/backend/preview/releases';
 import { scenario } from '$lib/backend/preview/nearby';
+import { loadingSample } from '$lib/backend/preview/loading';
 import type { TorrentDetails } from '$lib/torrent/types';
 import type { PreviewHandlers } from '$lib/backend/preview/types';
 
@@ -71,20 +72,39 @@ function downloadedPieces(progress: number) {
   const start = mockFiles.slice(0, mockFileId).reduce((sum, file) => sum + file.length, 0);
   return {
     piece_count: Math.ceil(mockFiles.reduce((sum, file) => sum + file.length, 0) / 2 ** 20),
-    piece_ranges: [Math.floor(start / 2 ** 20), Math.ceil((start + progress) / 2 ** 20)]
+    piece_ranges: progress ? [Math.floor(start / 2 ** 20), Math.ceil((start + progress) / 2 ** 20)] : []
   };
 }
 
-function liveStats() {
+function liveStats(fetched_bytes: number) {
   return {
     download_speed: { mbps: 3.8, human_readable: '3.80 MiB/s' },
-    peers: 18
+    peers: 18, seen_peers: 42, connecting_peers: 2, fetched_bytes
   };
 }
 
+function status(fileId: number) {
+  const elapsed = (Date.now() - mockStartedAt) / 1000;
+  const total = mockFiles[mockFileId].length;
+  const sample = loadingSample(elapsed, scenario('loading'));
+  const bytes = mockFiles === previewLinkFiles ? elapsed * 90_000_000 : 92_000_000 + elapsed * 3_800_000;
+  const progress = Math.min(total, sample?.verified ?? bytes);
+  return {
+    state: 'live' as const, file_bytes: fileId === mockFileId ? progress : 0,
+    progress_bytes: progress, finished: progress === total, ...downloadedPieces(progress),
+    live: sample?.live ?? liveStats(progress)
+  };
+}
+
+let cancelled: number | undefined;
+
 export const torrentHandlers = {
-  add_magnet: ({ magnet, episode }) => {
+  cancel_magnet: ({ requestId }) => { cancelled = requestId; },
+  add_magnet: ({ magnet, episode, requestId }) => {
     if (!String(magnet ?? '').startsWith('magnet:?')) throw new Error('Enter a valid magnet link.');
+    if (requestId !== undefined && cancelled === requestId) throw new Error('Release lookup cancelled.');
+    const unavailable = magnet.split('&')[0] === 'magnet:?xt=urn:btih:' + unavailablePackHash && catalogPreviewMode() === 'index-retry';
+    if (requestId !== undefined && (scenario('loading') === 'metadata' || unavailable)) return null;
     mockStartedAt = Date.now();
     mockFileId = 0;
     mockFiles = mockDetails.files ?? [];
@@ -97,23 +117,13 @@ export const torrentHandlers = {
       const parameters = new URLSearchParams(link.slice(link.indexOf('?')));
       const infoHash = parameters.get('xt')?.match(/^urn:btih:([0-9a-f]{40})$/i)?.[1].toLowerCase();
       if (!infoHash) throw new Error('Enter a valid BitTorrent magnet link with a v1 info hash.');
-      return { magnet: `magnet:?xt=urn:btih:${infoHash}`, infoHash, title: parameters.get('dn') ?? '' };
+      const title = parameters.get('dn') ?? '';
+      const name = title ? '&dn=' + encodeURIComponent(title) : '';
+      return { magnet: `magnet:?xt=urn:btih:${infoHash}${name}`, infoHash, title };
     }
     if (!link.startsWith('https://')) throw new Error('Enter a magnet link or an https link to a .torrent file.');
     return { magnet: `magnet:?xt=urn:btih:${previewLinkHash}`, infoHash: previewLinkHash, title: 'Big Movie' };
   },
-  torrent_status: ({ fileId }) => {
-    const elapsed = (Date.now() - mockStartedAt) / 1000;
-    const total = mockFiles[mockFileId].length;
-    const progress = Math.min(total, mockFiles === previewLinkFiles ? elapsed * 90_000_000 : 92_000_000 + elapsed * 3_800_000);
-    return {
-      state: 'live',
-      file_bytes: fileId === mockFileId ? progress : 0,
-      progress_bytes: progress,
-      finished: progress === total,
-      ...downloadedPieces(progress),
-      live: liveStats()
-    };
-  },
+  torrent_status: ({ fileId }) => status(fileId),
   release_torrent: () => undefined
 } satisfies Partial<PreviewHandlers>;

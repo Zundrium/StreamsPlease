@@ -209,6 +209,7 @@ fn media() -> RoomMedia {
         anilist_id: None,
         image_url: String::new(),
         quality: "1080".into(),
+        seeders: None,
     }
 }
 

@@ -41,7 +41,8 @@ export type BackendCommands = {
   mobile_player: Command<{ action: MobileAction }, unknown>;
   check_for_update: Command<NoArgs, UpdateCheckResult>;
   install_update: Command<{ onEvent: Channel<UpdateDownloadEvent> }, void>;
-  add_magnet: Command<{ magnet: string; episode?: string }, AddTorrentResponse>;
+  add_magnet: Command<{ magnet: string; episode?: string; requestId?: number }, AddTorrentResponse | null>;
+  cancel_magnet: Command<{ requestId: number }, void>;
   torrent_link: Command<{ link: string }, TorrentLink>;
   torrent_status: Command<{ id: number; fileId: number }, TorrentStats>;
   stream_url: Command<{ id: number; fileId: number }, string>;

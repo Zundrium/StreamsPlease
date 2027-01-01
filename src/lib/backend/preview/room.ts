@@ -22,6 +22,12 @@ import type { RoomHostResult, RoomJoinResult } from '$lib/room/results';
 const PREVIEW_INVITE = previewInvite(PREVIEW_PEOPLE.self);
 const SELF_ID = 1;
 const LOADING_STEPS = [0.2, 0.6, 0.9];
+
+function guestTransfer(id: number, step = LOADING_STEPS.length) {
+  const peers = (step + 1) * (id === 2 ? 1 : 3);
+  return { peers, downloadMbps: peers * (id === 2 ? 0.18 : 0.42) };
+}
+
 const PLAY_FOR_MS = 20_000;
 const PAUSE_FOR_MS = 3_000;
 const SEEK_BY_SECONDS = 60;
@@ -185,7 +191,7 @@ export class PreviewRoom {
     [...this.guests.keys()].forEach((id, index) => this.later((index + 1) * CONFIRM_AFTER_MS, () => {
       if (this.state?.epoch !== epoch || !this.guests.has(id)) return;
       this.channel?.onmessage({
-        type: 'peerStatus', id, status: { epoch, phase: 'ready', progress: null, confirmed: true }
+        type: 'peerStatus', id, status: { epoch, phase: 'ready', progress: null, confirmed: true, transfer: guestTransfer(id) }
       });
     }));
   }
@@ -205,12 +211,13 @@ export class PreviewRoom {
         if (this.state?.epoch !== epoch || !this.guests.has(guest.id)) return;
         this.channel?.onmessage({ type: 'peerStatus', id: guest.id, status });
       });
-    if (!state.media) {
-      report(0, { epoch, phase: 'idle', progress: null, confirmed: false });
-      return;
-    }
-    LOADING_STEPS.forEach((progress, step) => report(step * stepMs, { epoch, phase: 'loading', progress, confirmed: false }));
-    report(LOADING_STEPS.length * stepMs, { epoch, phase: 'ready', progress: null, confirmed: false });
+    if (!state.media) return report(0, { epoch, phase: 'idle', progress: null, confirmed: false });
+    LOADING_STEPS.forEach((progress, step) => report(step * stepMs, {
+      epoch, phase: 'loading', progress, confirmed: false, transfer: guestTransfer(guest.id, step)
+    }));
+    report(LOADING_STEPS.length * stepMs, {
+      epoch, phase: 'ready', progress: null, confirmed: false, transfer: guestTransfer(guest.id)
+    });
   }
 
   private guestSent(message: RoomOutbound): void {
@@ -256,6 +263,7 @@ export class PreviewRoom {
       friendCode: this.hostFriend.code,
       host: true,
       phase: 'ready',
+      ...(this.state?.stage !== 'started' && { transfer: guestTransfer(0) }),
       progress: null,
       confirmed: false,
       blocking: false
@@ -270,6 +278,7 @@ export class PreviewRoom {
       friendCode: PREVIEW_PEOPLE.self.code,
       host: false,
       phase,
+      ...(this.selfStatus?.transfer && { transfer: this.selfStatus.transfer }),
       progress: this.selfStatus?.progress ?? null,
       confirmed: this.selfStatus?.confirmed ?? false,
       blocking: phase === 'loading' || (phase === 'ready' && !this.selfIsReady())

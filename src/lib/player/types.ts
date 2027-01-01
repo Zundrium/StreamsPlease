@@ -23,6 +23,7 @@ export type EpisodeIdentity = Pick<EpisodePlaybackRequest, 'slug' | 'anilistId' 
 
 export interface EpisodePlaybackRequest extends TorrentSource {
   anilistId?: number;
+  movie?: boolean;
   slug: string;
   title: string;
   imageUrl: string;

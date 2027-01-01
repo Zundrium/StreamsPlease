@@ -45,6 +45,21 @@ test('a guest loads the room media and reports its phase', async () => {
   assert.deepEqual(room.transport.last('status')?.status, { epoch: 1, phase: 'ready', progress: null, confirmed: false });
 });
 
+test('guest transfer changes reach the room at the progress cadence even if the buffer is stuck', async () => {
+  const room = setup();
+  room.state({ seq: 1, stage: 'preparing' });
+  await settle();
+  const transfer = { peers: 2, downloadMbps: 0 };
+  room.player.set({ phase: 'buffering', transfer });
+  await room.time.advance(1_000);
+  assert.deepEqual(room.transport.last('status')?.status.transfer, transfer);
+  const faster = { peers: 5, downloadMbps: 2.5 };
+  room.player.set({ transfer: faster });
+  await room.time.advance(1_000);
+  assert.deepEqual(room.transport.last('status')?.status.transfer, faster);
+  assert.equal(room.transport.last('status')?.status.phase, 'loading');
+});
+
 test('a guest starts playback at the host time', async () => {
   const room = setup();
   await follow(room);

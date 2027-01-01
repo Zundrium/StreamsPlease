@@ -23,6 +23,7 @@ async function previewSeasonPack() {
 
 async function assertPackSelection(magnet: string, episode?: string) {
   const torrent = await callPreviewBackend('add_magnet', { magnet, episode });
+  assert.ok(torrent);
   assert.equal(chooseVideoFile(torrent.details.files)?.fileId, 1);
   const id = torrent.id!;
   assert.equal((await callPreviewBackend('torrent_status', { id, fileId: 0 })).file_bytes, 0);

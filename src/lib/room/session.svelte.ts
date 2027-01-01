@@ -395,8 +395,8 @@ export class RoomSession {
   }
 
   private shareable(media: EpisodePlaybackRequest): RoomMedia | null {
-    const shared = roomMediaFrom(media);
-    if (shared && media.hdr) this.localReleases.set(shared, media);
+    const shared = roomMediaFrom(media, { includeSeeders: true });
+    if (shared) this.localReleases.set(shared, media);
     this.error = shared ? '' : 'This episode cannot be shared with the room.';
     return shared;
   }

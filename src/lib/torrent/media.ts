@@ -8,7 +8,14 @@ function magnetParameter(magnet: string, name: string): string | null {
 }
 
 export function releaseName({ releaseTitle, magnet }: TorrentSource | ReleaseDownload): string {
-  return releaseTitle || magnetParameter(magnet, 'dn') || '';
+  return releaseTitle?.trim() || magnetParameter(magnet, 'dn')?.trim() || '';
+}
+
+export function displayRelease(source: TorrentSource & { title: string }, current: CurrentTorrent | null) {
+  const name = releaseName(source) || current?.details.name?.trim() || current?.video.name.trim();
+  if (name) return name;
+  const hash = magnetParameter(source.magnet, 'xt')?.match(/^urn:btih:([a-z0-9]{8})/i)?.[1];
+  return hash ? `${source.title} · ${hash}…` : source.title;
 }
 
 export async function releasePage({ magnet }: TorrentSource): Promise<string | null> {

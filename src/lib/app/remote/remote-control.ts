@@ -10,7 +10,7 @@ const ARROWS: Record<string, Direction> = {
 };
 const SEEK_STEP_SECONDS = 10;
 const PLAYER_ENTRY = '.next-episode-prompt button:enabled, .player-transport [data-remote-entry]';
-const PLAYER_PROMPT = '.center-vignette button:enabled';
+const PLAYER_PROMPT = '.solo-loader button:enabled, .center-vignette button:enabled';
 
 export class RemoteControl {
   private readonly app: AppSession;
@@ -52,7 +52,7 @@ export class RemoteControl {
     this.restoring = requestAnimationFrame(() => {
       if (this.focus.current) return this.focus.keepInView();
       const { engine, sharing, playerVisible } = this.app;
-      const prompted = playerVisible && !this.covered && (engine.phase === 'error' || sharing.preparing);
+      const prompted = playerVisible && !this.covered && (engine.phase === 'error' || sharing.preparing || this.app.episodes.loadingSolo);
       if (prompted && this.enter(PLAYER_PROMPT)) return;
       if (!this.playing) this.focus.restore();
     });

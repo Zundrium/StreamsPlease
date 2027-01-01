@@ -48,9 +48,10 @@ export type RoomMedia = {
   anilistId?: number;
   imageUrl: string;
   quality: string;
+  seeders?: number;
 };
 
-type RoomEpisode = Omit<RoomMedia, 'magnet' | 'quality'>;
+type RoomEpisode = Omit<RoomMedia, 'magnet' | 'quality' | 'seeders'>;
 
 export type QueueItem = RoomEpisode & {
   id: number;
@@ -77,11 +78,14 @@ export type RoomState = {
 export const PARTICIPANT_PHASES = ['idle', 'loading', 'ready', 'away', 'error'] as const;
 export type ParticipantPhase = (typeof PARTICIPANT_PHASES)[number];
 
+export type RoomTransfer = { peers: number; downloadMbps: number };
+
 export type GuestStatus = {
   epoch: number;
   phase: ParticipantPhase;
   progress: number | null;
   confirmed: boolean;
+  transfer?: RoomTransfer;
 };
 
 export type Participant = {
@@ -93,6 +97,7 @@ export type Participant = {
   progress: number | null;
   confirmed: boolean;
   blocking: boolean;
+  transfer?: RoomTransfer;
 };
 
 export const PEER_LEFT_REASONS = ['left', 'lost', 'removed'] as const;
@@ -182,6 +187,10 @@ function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
+function isPeerCount(value: unknown): value is number {
+  return isCount(value) && value <= 0xffff_ffff;
+}
+
 function isInRange(value: unknown, min: number, max: number): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 }
@@ -243,14 +252,15 @@ function parseRoomEpisode({ title, episode, slug, imageUrl, anilistId }: Record<
 export function parseRoomMedia(value: unknown): RoomMedia | null {
   if (
     !isRecord(value) ||
-    !hasExactKeys(value, ['magnet', 'title', 'episode', 'slug', 'imageUrl', 'quality'], ['anilistId'])
+    !hasExactKeys(value, ['magnet', 'title', 'episode', 'slug', 'imageUrl', 'quality'], ['anilistId', 'seeders'])
   ) {
     return null;
   }
-  const { magnet, quality } = value;
+  const { magnet, quality, seeders } = value;
   const episode = parseRoomEpisode(value);
   if (!episode || !isRoomMagnet(magnet) || !isText(quality, 8)) return null;
-  return { ...episode, magnet, quality };
+  if (seeders !== undefined && !isPeerCount(seeders)) return null;
+  return { ...episode, magnet, quality, ...(seeders !== undefined && { seeders }) };
 }
 
 function parseQueueItem(value: unknown): QueueItem | null {
@@ -277,9 +287,10 @@ export function parseQueue(value: unknown): QueueItem[] | null {
   return items;
 }
 
-export function roomMediaFrom(source: RoomMedia): RoomMedia | null {
-  const { title, episode, slug, anilistId, imageUrl, quality } = source;
-  const media = { magnet: source.magnet.trim(), title, episode, slug, imageUrl, quality };
+export function roomMediaFrom(source: RoomMedia, { includeSeeders = false } = {}): RoomMedia | null {
+  const { title, episode, slug, anilistId, imageUrl, quality, seeders } = source;
+  const media: RoomMedia = { magnet: source.magnet.trim(), title, episode, slug, imageUrl, quality };
+  if (includeSeeders && isPeerCount(seeders)) media.seeders = seeders;
   return parseRoomMedia(typeof anilistId === 'number' && anilistId > 0 ? { ...media, anilistId } : media);
 }
 
@@ -307,14 +318,24 @@ export function parseRoomState(value: unknown): RoomState | null {
   return playback ? { seq, epoch, mediaSeq, media, ...playback } : null;
 }
 
-function parseReadiness({ phase, progress, confirmed }: Fields) {
+function parseTransfer(value: unknown): RoomTransfer | null {
+  if (!isRecord(value) || !hasExactKeys(value, ['peers', 'downloadMbps'])) return null;
+  const { peers, downloadMbps } = value;
+  if (!isPeerCount(peers) || !isInRange(downloadMbps, 0, 1_000_000)) return null;
+  return { peers, downloadMbps };
+}
+
+function parseReadiness({ phase, progress, confirmed, transfer }: Fields) {
   if (!isMember(phase, PARTICIPANT_PHASES) || typeof confirmed !== 'boolean') return null;
   if (progress !== null && !isInRange(progress, 0, 1)) return null;
-  return { phase, progress, confirmed };
+  if (transfer === undefined) return { phase, progress, confirmed };
+  const parsed = parseTransfer(transfer);
+  if (!parsed || (phase !== 'loading' && phase !== 'ready')) return null;
+  return { phase, progress, confirmed, transfer: parsed };
 }
 
 export function parseGuestStatus(value: unknown): GuestStatus | null {
-  if (!isRecord(value) || !hasExactKeys(value, ['epoch', 'phase', 'progress', 'confirmed'])) return null;
+  if (!isRecord(value) || !hasExactKeys(value, ['epoch', 'phase', 'progress', 'confirmed'], ['transfer'])) return null;
   const readiness = parseReadiness(value);
   return isCount(value.epoch) && readiness ? { epoch: value.epoch, ...readiness } : null;
 }
@@ -325,7 +346,7 @@ function isOptionalCode(code: unknown): code is string | undefined {
 
 function parseParticipant(value: unknown): Participant | null {
   const keys = ['id', 'name', 'host', 'phase', 'progress', 'confirmed', 'blocking'];
-  if (!isRecord(value) || !hasExactKeys(value, keys, ['friendCode'])) return null;
+  if (!isRecord(value) || !hasExactKeys(value, keys, ['friendCode', 'transfer'])) return null;
   const { id, name, host, blocking, friendCode } = value;
   if (!isOptionalCode(friendCode) || !isCount(id) || !isName(name)) return null;
   if (typeof host !== 'boolean' || host !== (id === 0) || typeof blocking !== 'boolean') return null;

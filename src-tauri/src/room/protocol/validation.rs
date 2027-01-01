@@ -4,10 +4,10 @@ use iroh::PublicKey;
 use reqwest::Url;
 
 use super::{
-    GuestMessage, GuestStatus, HostMessage, Participant, Pong, QueueItem, RoomMedia, RoomOutbound,
-    RoomStage, RoomState, Welcome, DEFAULT_GUEST_NAME, MAX_NAME_CHARS, MAX_PARTICIPANTS,
-    MAX_POSITION_SECONDS, MAX_QUEUE_ITEMS, MAX_ROOM_MAGNET_BYTES, MAX_SAFE_INTEGER,
-    PLAYBACK_SPEEDS,
+    GuestMessage, GuestStatus, HostMessage, Participant, ParticipantPhase, Pong, QueueItem,
+    RoomMedia, RoomOutbound, RoomStage, RoomState, RoomTransfer, Welcome, DEFAULT_GUEST_NAME,
+    MAX_NAME_CHARS, MAX_PARTICIPANTS, MAX_POSITION_SECONDS, MAX_QUEUE_ITEMS, MAX_ROOM_MAGNET_BYTES,
+    MAX_SAFE_INTEGER, PLAYBACK_SPEEDS,
 };
 use crate::{
     room::invite::parse_friend,
@@ -177,8 +177,18 @@ fn valid_playback(state: &RoomState) -> bool {
         && (!state.playing || (state.media.is_some() && state.stage == RoomStage::Started))
 }
 
+fn valid_transfer(phase: ParticipantPhase, transfer: &Option<RoomTransfer>) -> bool {
+    transfer.as_ref().is_none_or(|stats| {
+        matches!(phase, ParticipantPhase::Loading | ParticipantPhase::Ready)
+            && (0.0..=1_000_000.0).contains(&stats.download_mbps)
+    })
+}
+
 pub(super) fn validate_status(status: &GuestStatus) -> Result<(), String> {
     validate_count(status.epoch)?;
+    if !valid_transfer(status.phase, &status.transfer) {
+        return Err("Invalid room transfer stats".into());
+    }
     validate_progress(status.progress)
 }
 
@@ -191,6 +201,7 @@ impl Participant {
                 .as_ref()
                 .is_none_or(|code| parse_friend(code).is_ok_and(|addr| devices.insert(addr.id)))
             && validate_progress(self.progress).is_ok()
+            && valid_transfer(self.phase, &self.transfer)
     }
 }
 

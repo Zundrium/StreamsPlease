@@ -175,7 +175,9 @@ export class GuestController {
     const last = this.reported;
     const sinceLast = now - this.reportedAt;
     const changed = !last || last.epoch !== status.epoch || last.phase !== status.phase || last.confirmed !== status.confirmed;
-    const progressed = last?.progress !== status.progress && sinceLast >= STATUS_PROGRESS_INTERVAL_MS;
+    const transferChanged = last?.transfer?.peers !== status.transfer?.peers ||
+      last?.transfer?.downloadMbps !== status.transfer?.downloadMbps;
+    const progressed = (last?.progress !== status.progress || transferChanged) && sinceLast >= STATUS_PROGRESS_INTERVAL_MS;
     if (!changed && !progressed && sinceLast < STATUS_HEARTBEAT_MS) return;
     this.reported = status;
     this.reportedAt = now;

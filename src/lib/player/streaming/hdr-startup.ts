@@ -5,9 +5,9 @@ import type { TorrentStats } from '$lib/torrent/types';
 const START_LIMIT = 120_000;
 const PEER_DISCOVERY = 12_000;
 
-function noPeers(stats: TorrentStats | null) {
+export function waitingForHdrPeers(stats: TorrentStats | null) {
   return stats?.state === 'live' && stats.live?.peers === 0 && !stats.live.download_speed.mbps &&
-    !stats.finished && selectedFileProgress(stats) === 0;
+    !stats.live.fetched_bytes && !stats.finished && selectedFileProgress(stats) === 0;
 }
 
 export class HdrStartup {
@@ -22,7 +22,7 @@ export class HdrStartup {
   remaining(phase: Phase, stats: TorrentStats | null): number {
     if (phase === 'error') return 0;
     const now = Date.now();
-    if (phase === 'buffering' && noPeers(stats)) this.waitingSince ??= now;
+    if (phase === 'buffering' && waitingForHdrPeers(stats)) this.waitingSince ??= now;
     else this.waitingSince = undefined;
     const end = this.waitingSince === undefined ? this.deadline : this.waitingSince + PEER_DISCOVERY;
     return Math.max(0, Math.min(this.deadline, end) - now);

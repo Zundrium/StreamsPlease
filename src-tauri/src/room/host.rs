@@ -96,6 +96,7 @@ fn host_participant(name: &str, endpoint: &Endpoint) -> Participant {
         host: true,
         phase: ParticipantPhase::Idle,
         progress: None,
+        transfer: None,
         confirmed: false,
         blocking: false,
     }

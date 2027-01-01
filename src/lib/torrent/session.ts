@@ -4,7 +4,8 @@ import { chooseVideoFile } from '$lib/torrent/media';
 import type { AddTorrentResponse, CurrentTorrent, TorrentDetails } from '$lib/torrent/types';
 
 export type TorrentBackend = {
-  addMagnet: (magnet: string, episode?: string) => Promise<AddTorrentResponse>;
+  addMagnet: (magnet: string, episode?: string, requestId?: number) => Promise<AddTorrentResponse | null>;
+  cancelMagnet?: (requestId: number) => Promise<void>;
   release: (id: number) => Promise<void>;
 };
 
@@ -24,6 +25,7 @@ export class TorrentSession {
   private readonly backend: TorrentBackend;
   private readonly hooks: TorrentSessionHooks;
   private currentValue: CurrentTorrent | null = null;
+  private lookupId?: number;
   private readonly starts = new Generation();
   private readonly queue = new SerialQueue();
 
@@ -36,12 +38,12 @@ export class TorrentSession {
     return this.currentValue;
   }
 
-  start(magnet: string, episode?: string): Promise<TorrentStartResult> {
-    const generation = this.starts.next();
+  start(magnet: string, episode?: string, solo = false): Promise<TorrentStartResult> {
+    const generation = this.supersede();
     return this.queue.run(async () => {
       if (!this.starts.isCurrent(generation)) return SUPERSEDED;
       try {
-        return await this.replace(magnet, generation, episode);
+        return await this.replace(magnet, generation, solo, episode);
       } catch (reason) {
         if (!this.starts.isCurrent(generation)) return SUPERSEDED;
         throw reason;
@@ -50,15 +52,36 @@ export class TorrentSession {
   }
 
   stop(): Promise<void> {
-    this.starts.next();
+    this.supersede();
     return this.queue.run(() => this.clear());
   }
 
-  private async replace(magnet: string, generation: number, episode?: string): Promise<TorrentStartResult> {
+  private supersede() {
+    const id = this.lookupId;
+    this.lookupId = undefined;
+    if (id !== undefined) void this.backend.cancelMagnet?.(id).catch(() => undefined);
+    return this.starts.next();
+  }
+
+  private async lookup(magnet: string, generation: number, solo: boolean, episode?: string) {
+    this.lookupId = solo ? crypto.getRandomValues(new Uint32Array(1))[0] : undefined;
+    try {
+      while (this.starts.isCurrent(generation)) {
+        const response = await this.backend.addMagnet(magnet, episode, this.lookupId);
+        if (response) return response;
+        if (!solo) throw new Error('No peers provided the file list in time.');
+      }
+    } finally {
+      this.lookupId = undefined;
+    }
+  }
+
+  private async replace(magnet: string, generation: number, solo: boolean, episode?: string): Promise<TorrentStartResult> {
     await this.clear();
     if (!this.starts.isCurrent(generation)) return SUPERSEDED;
 
-    const response = await this.backend.addMagnet(magnet, episode);
+    const response = await this.lookup(magnet, generation, solo, episode);
+    if (!response) return SUPERSEDED;
     if (response.id === undefined) throw new Error('The torrent engine did not return a session ID.');
     if (!this.starts.isCurrent(generation)) {
       await this.release(response.id);

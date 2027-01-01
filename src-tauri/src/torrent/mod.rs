@@ -3,6 +3,7 @@ mod engine;
 mod episode;
 mod files;
 pub mod link;
+mod lookup;
 pub(crate) mod magnet;
 mod server;
 mod session;
@@ -24,6 +25,7 @@ use crate::seeding::SeedingManager;
 
 pub(crate) use bencode::map_trackers;
 pub(crate) use engine::EngineSlot;
+use lookup::{Lookup, OpenError};
 pub(crate) use magnet::{magnet_info_hash, validate_magnet, MAX_ROOM_MAGNET_BYTES};
 #[cfg(test)]
 pub(crate) use source::SourceTorrents;
@@ -35,6 +37,7 @@ const SWITCHING: &str =
 pub struct TorrentState {
     engine: Arc<EngineSlot>,
     sources: source::SourceTorrents,
+    cancelled: tokio::sync::watch::Sender<Option<u32>>,
     pieces: PieceCache,
     server: Mutex<server::StreamServer>,
     switching: tokio::sync::Mutex<()>,
@@ -82,38 +85,71 @@ pub async fn add_magnet(
     state: State<'_, TorrentState>,
     magnet: String,
     episode: Option<String>,
+    request_id: Option<u32>,
 ) -> Result<Value, String> {
     validate_magnet(&magnet)?;
     if let Some(number) = episode.as_deref() {
         episode::validate_episode(number)?;
     }
     let info_hash = magnet_info_hash(magnet.trim())?;
-    let response = state
-        .open_stream(magnet.trim(), &info_hash, episode.as_deref())
-        .await?;
-    serde_json::to_value(response).map_err(|error| error.to_string())
+    let response = state.open_stream(magnet.trim(), &info_hash, episode.as_deref(), request_id);
+    serialize_opening(response.await, request_id.is_some())
 }
 
-type Opened = Result<ApiAddTorrentResponse, String>;
+type Opened = Result<ApiAddTorrentResponse, OpenError>;
+
+fn serialize_opening(result: Opened, retry: bool) -> Result<Value, String> {
+    match result {
+        Ok(response) => serde_json::to_value(response).map_err(|error| error.to_string()),
+        Err(OpenError::Timeout(_)) if retry => Ok(Value::Null),
+        Err(error) => Err(error.message()),
+    }
+}
+
+#[tauri::command]
+pub fn cancel_magnet(state: State<'_, TorrentState>, request_id: u32) {
+    state.cancelled.send_replace(Some(request_id));
+}
 
 impl TorrentState {
-    async fn start_stream(&self, magnet: &str, hash: &str, episode: Option<&str>) -> Opened {
-        let current = self.engine.get();
-        let engine = streaming::Engine {
+    fn playback_engine<'a>(
+        &'a self,
+        current: &'a engine::TorrentEngine,
+        request_id: Option<u32>,
+    ) -> streaming::Engine<'a> {
+        streaming::Engine {
             api: &current.api,
             sources: &self.sources,
             tunnelled: current.tunnelled,
-        };
+            lookup: Lookup::new(request_id, &self.cancelled),
+        }
+    }
+
+    async fn start_stream(
+        &self,
+        magnet: &str,
+        hash: &str,
+        episode: Option<&str>,
+        request_id: Option<u32>,
+    ) -> Opened {
+        let current = self.engine.get();
+        let engine = self.playback_engine(&current, request_id);
         tokio::select! {
             biased;
-            () = current.stopped() => Err(SWITCHING.into()),
+            () = current.stopped() => Err(OpenError::Failed(SWITCHING.into())),
             result = engine.start(magnet, hash, episode) => result,
         }
     }
 
-    async fn open_stream(&self, magnet: &str, hash: &str, episode: Option<&str>) -> Opened {
+    async fn open_stream(
+        &self,
+        magnet: &str,
+        hash: &str,
+        episode: Option<&str>,
+        request_id: Option<u32>,
+    ) -> Opened {
         self.seeding.begin_stream(hash).await;
-        let result = self.start_stream(magnet, hash, episode).await;
+        let result = self.start_stream(magnet, hash, episode, request_id).await;
         match &result {
             Ok(response) => self.register_stream(hash, response).await,
             Err(_) => self.seeding.stream_failed(hash).await,

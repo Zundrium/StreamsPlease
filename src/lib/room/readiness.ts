@@ -79,18 +79,15 @@ export class ReadinessTracker {
   private confirmed = false;
 
   forPlayback(state: RoomState, local: LocalPlayback, settled: boolean, attached: boolean): GuestStatus {
-    return this.update(state.epoch, {
-      attached,
-      hasMedia: state.media !== null,
-      settled,
-      phase: local.phase,
-      seeking: local.seeking,
-      downloaded: local.downloaded,
-      bufferedAhead: local.bufferedAhead,
-      position: local.position,
-      duration: local.duration,
+    const { phase, seeking, downloaded, bufferedAhead, position, duration } = local;
+    const status = this.update(state.epoch, {
+      attached, hasMedia: state.media !== null, settled,
+      phase, seeking, downloaded, bufferedAhead, position, duration,
       bufferTarget: bufferTarget(state, local.fileBytes)
     });
+    const preparing = state.stage !== 'started' && (status.phase === 'loading' || status.phase === 'ready');
+    if (preparing && settled && local.loaded && local.transfer) status.transfer = local.transfer;
+    return status;
   }
 
   update(epoch: number, input: ReadinessInput): GuestStatus {

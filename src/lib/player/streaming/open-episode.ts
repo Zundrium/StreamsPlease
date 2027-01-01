@@ -10,6 +10,7 @@ export type EpisodeStreamDeps = {
   isActive: () => boolean;
   isReady: () => boolean;
   waitForVideo?: boolean;
+  waitForData?: () => boolean;
   markReady: () => void;
   margins: () => VideoMarginRatio | null;
   resumeAt: () => number;
@@ -58,7 +59,7 @@ async function waitForPlaybackStart(streamUrl: string, deps: EpisodeStreamDeps):
     if (verifiedPath && await hasPlaybackTime(mpv, deps) && deps.isActive()) return deps.markReady();
     if (deps.isActive()) await delay(deps.probeIntervalMs);
   }
-  if (deps.isActive()) throw startTimeout(deps.livePeers());
+  if (deps.isActive() && !deps.isReady() && !deps.waitForData?.()) throw startTimeout(deps.livePeers());
 }
 
 async function hasPlaybackTime(mpv: MpvCommands, deps: EpisodeStreamDeps) {

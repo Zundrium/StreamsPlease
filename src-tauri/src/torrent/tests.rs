@@ -71,8 +71,10 @@ impl Season {
             api: &self.api,
             sources: &self.sources,
             tunnelled: false,
+            lookup: Default::default(),
         };
-        engine.start(&self.magnet, &self.hash, episode).await
+        let result = engine.start(&self.magnet, &self.hash, episode).await;
+        result.map_err(super::OpenError::message)
     }
 }
 
@@ -265,10 +267,11 @@ async fn a_stream_that_is_loading_during_a_switch_stops_on_the_old_route() {
     let state = open_state(root.path(), &vpn).await;
     let hash = "a".repeat(40);
     let magnet = format!("magnet:?xt=urn:btih:{hash}&tr=http%3A%2F%2F127.0.0.1%3A9%2F");
-    let loading = state.open_stream(&magnet, &hash, None);
+    let loading = state.open_stream(&magnet, &hash, None, None);
     let limited = tokio::time::timeout(Duration::from_secs(20), loading);
     let (result, ()) = tokio::join!(limited, enable_vpn(&state, &vpn));
-    assert_eq!(result.unwrap().err().as_deref(), Some(SWITCHING));
+    let error = result.unwrap().err().unwrap().message();
+    assert_eq!(error, SWITCHING);
 }
 
 fn encoded(debug: &str) -> serde_json::Value {

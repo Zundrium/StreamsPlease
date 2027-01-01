@@ -15,7 +15,7 @@ let prompt: Prompt | undefined;
 let sequence = 0;
 
 export function scenario(name: string): string | null {
-  return typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get(name);
+  return typeof window === 'undefined' ? null : new URLSearchParams(window.location?.search).get(name);
 }
 
 export function previewCompare(session: string, events: RoomChannel, name: string): Promise<boolean> {

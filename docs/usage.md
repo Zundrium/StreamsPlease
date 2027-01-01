@@ -26,6 +26,16 @@ Update all linked devices together. A linked device that still runs 2.x can refu
 
 Select the account icon in the top bar. Choose **Account**, **Playback**, **Ratings**, **Providers** or **Seeding & cache** on the left to see all its controls on the right. The sidebar and form scroll independently. The application version stays at the bottom of the sidebar. On a narrow screen, tap **Account settings** to open the menu. Tap a category to return to the form or use Back to dismiss the menu.
 
+## While a video loads
+
+When you watch on your own, the player shows the release name, elapsed time and current step. If the magnet has no name, the title and a short part of its ID identify it until the file list arrives. If the player needs to request the list again, it shows the request number and keeps trying.
+
+- **Seeders listed** is the provider's estimate of how many people had the complete release. A dash means the count is unknown.
+- **Peers found** counts peers discovered for this torrent. **Connected** counts live connections, including people who have only part of the file. The number of connected peers can exceed the listed seeders.
+- **Download** is the current speed. Bytes received can increase before a complete piece is verified. The **Start buffer** counts verified data for the selected video. After the bar fills, the player may still need data from another part of the file to start or resume.
+
+You can keep waiting for a slow release or select **Try different release** at any time. The player tries the next ranked copy and keeps your place. If there are no other results, you can paste a magnet link or an HTTPS link to a torrent file for the same video.
+
 ## Watch in HDR
 
 Open **Account settings → Playback → High dynamic range**. **Prefer HDR on this device** starts on and stays local to each device. The message below the switch shows whether StreamsPlease can use HDR on the current screen.
@@ -35,7 +45,9 @@ Open **Account settings → Playback → High dynamic range**. **Prefer HDR on t
 
 With HDR available, **Series & Movies** asks general providers for HDR first and also looks for a standard copy of the same movie or episode. Anime searches stay the same. Provider order and preferred resolution apply separately to each set, so a 2160p HDR copy can take priority over a 1080p standard copy. A 4K or 10-bit label alone does not identify HDR.
 
-The app skips HDR releases that report zero seeders. If no peers connect and no data arrives, it gives peer discovery 12 seconds. If the HDR release fails or still hasn’t started after two minutes, the player switches to a standard copy when one is available. You can also choose **Use standard now** while waiting. The switch preserves your resume position. Once playback starts, a slow download won’t interrupt it. In a room, the host controls the shared release.
+The app skips HDR releases that report zero seeders. While waiting, you can choose **Try next best HDR** or **Try next best standard** when those copies are available. Each button shows the next copy’s quality and listed seed count when known. Switching keeps your resume position and pause setting.
+
+If a standard copy is available, the player switches to it automatically after 12 seconds without peers or data during peer discovery, if HDR fails, or if playback hasn’t started after two minutes. The countdown shows which condition applies. Once playback starts, a slow download won’t trigger a switch. In a room, the host controls the shared release.
 
 An **HDR** label on the details page comes from the release name. In the player, **HDR** means the video and output use high dynamic range. **HDR → SDR** means the player is converting to standard range. **HDR source** means the player can identify the video but can’t confirm the output.
 
@@ -246,7 +258,7 @@ StreamsPlease recognizes individual episodes, number ranges, season labels and c
 
 Each search uses the first 75 releases unless the configuration sets another number. If a full page leaves gaps in a finished series, StreamsPlease can search for the batch, season number and complete collection separately. Unusual file names and packs spanning multiple seasons may still be missed.
 
-Releases from an index are ordered by total seeders. If a torrent stalls or cannot start, the player shows its name, with a link when the provider has a public release page. **Try next release** moves to the next torrent for the same episode. It tries your quality first and then lower resolutions. **Watch next** keeps using the working pack when it also contains the next episode. In a watch room, the host chooses the shared release.
+Releases from an index are ordered by total seeders. [While a video loads](#while-a-video-loads), the player shows the release name, with a link when the provider has a public release page. **Try different release** tries your quality first and then lower resolutions. **Watch next** keeps using the working pack when it also contains the next episode. In a watch room, the host chooses the shared release.
 
 ## Series timeline
 
@@ -333,6 +345,8 @@ The room waits for people who are loading or buffering. The host can select **Pl
 Removing a guest disables **Join** for that person until they accept a new invitation or you open another room. Anyone with the shared room code can still use it, so choose **Lock room** to prevent all new joins. **End room** or closing the host app leaves guests with their episode loaded and paused.
 
 ### Preparing and ready check
+
+The listed seeder count applies to the shared release. During preparation, each person’s progress bar shows their connected peers and current download speed as soon as their device reports them. If someone watches on two devices, the numbers come from the device represented by the progress bar. These updates stop when playback starts. Everyone in the room needs a compatible app version.
 
 Before a video starts, the player shows how far everyone has loaded. A file up to 1.25 GB starts once everyone has ten seconds. For a larger file, everyone first loads five minutes, or ten seconds when it resumes partway. Then each person selects **Ready** and the video starts by itself. Someone who is away also has to answer. The host can select **Play anyway** to stop waiting for others. Seeking and buffering after the start do not ask again. On Android, the screen stays on while you wait in the player.
 

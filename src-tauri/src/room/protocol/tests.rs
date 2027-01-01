@@ -16,6 +16,7 @@ pub fn media() -> RoomMedia {
         anilist_id: Some(7),
         image_url: "https://s4.anilist.co/sintel.jpg".into(),
         quality: "1080".into(),
+        seeders: None,
     }
 }
 
@@ -55,6 +56,7 @@ pub fn participant(id: u32, name: &str) -> Participant {
         host: id == 0,
         phase: ParticipantPhase::Ready,
         progress: None,
+        transfer: None,
         confirmed: false,
         blocking: false,
     }
@@ -327,10 +329,54 @@ fn status_progress_is_optional_and_bounded() {
         phase: ParticipantPhase::Loading,
         progress,
         confirmed: false,
+        transfer: None,
     };
     assert!(validate_status(&status(Some(0.4))).is_ok());
     assert!(validate_status(&status(None)).is_ok());
     assert!(validate_status(&status(Some(1.5))).is_err());
+}
+
+#[test]
+fn room_counts_are_unsigned_and_transfer_fields_are_strict() {
+    let mut value = serde_json::to_value(media()).unwrap();
+    value["seeders"] = json!(0);
+    let parsed = serde_json::from_value::<RoomMedia>(value.clone()).unwrap();
+    assert_eq!(parsed.seeders, Some(0));
+    value["seeders"] = json!(-1);
+    assert!(serde_json::from_value::<RoomMedia>(value).is_err());
+    let invalid = json!({"peers": -1, "downloadMbps": 0.1});
+    assert!(serde_json::from_value::<RoomTransfer>(invalid).is_err());
+    let extra = json!({"peers": 2, "downloadMbps": 1.5, "address": "local"});
+    assert!(serde_json::from_value::<RoomTransfer>(extra).is_err());
+}
+
+fn transfer_status(speed: f64) -> GuestStatus {
+    GuestStatus {
+        epoch: 1,
+        phase: ParticipantPhase::Loading,
+        progress: None,
+        confirmed: false,
+        transfer: Some(RoomTransfer {
+            peers: 3,
+            download_mbps: speed,
+        }),
+    }
+}
+
+#[test]
+fn transfer_rates_are_checked_on_guest_updates_and_rosters() {
+    let mut person = participant(1, "Alice");
+    for speed in [0.0, 0.25, 12.5, -0.5, f64::NAN, 1_000_001.0] {
+        let valid = (0.0..=1_000_000.0).contains(&speed);
+        let status = transfer_status(speed);
+        assert_eq!(validate_status(&status).is_ok(), valid);
+        person.transfer = status.transfer;
+        let roster = std::slice::from_ref(&person);
+        assert_eq!(validate_participants(roster).is_ok(), valid);
+    }
+    person.phase = ParticipantPhase::Away;
+    person.transfer = transfer_status(1.0).transfer;
+    assert!(validate_participants(&[person]).is_err());
 }
 
 #[test]

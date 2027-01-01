@@ -351,6 +351,22 @@ async function loadLarge(room: ReturnType<typeof setup>) {
   await settle();
 }
 
+test('the host pairs each progress bar with the same device’s transfer and clears it on a new release', async () => {
+  const room = setup();
+  room.addDevice(2, 1, 'Alice');
+  await loadLarge(room);
+  const local = { peers: 3, downloadMbps: 1.2 };
+  const transfer = { peers: 8, downloadMbps: 0.75 };
+  room.player.set({ transfer: local });
+  await settle();
+  room.status(1, 1, 'ready');
+  const status = { epoch: 1, phase: 'loading' as const, progress: 0.5, confirmed: false, transfer };
+  room.host.handleEvent({ type: 'peerStatus', id: 2, status });
+  assert.deepEqual(room.host.roster.map(p => p.transfer), [local, transfer]);
+  room.host.load({ ...media(), episode: '02' }, 0);
+  assert.ok(room.host.roster.every(p => !p.transfer));
+});
+
 const confirm = (room: ReturnType<typeof setup>, id: number, epoch: number) =>
   room.host.handleEvent({ type: 'peerStatus', id, status: { epoch, phase: 'ready', progress: null, confirmed: true } });
 

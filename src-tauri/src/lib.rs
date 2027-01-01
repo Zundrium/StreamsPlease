@@ -68,6 +68,7 @@ const COMMANDS: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_han
     #[cfg(target_os = "android")]
     devices::device_scan,
     torrent::add_magnet,
+    torrent::cancel_magnet,
     torrent::link::torrent_link,
     torrent::torrent_status,
     torrent::stream_url,

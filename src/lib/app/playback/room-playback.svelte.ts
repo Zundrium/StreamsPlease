@@ -51,12 +51,14 @@ export class RoomPlayback {
   readonly local = $derived.by((): LocalPlayback => {
     const { current, phase, playback, stats, sampledAt, seekTarget } = this.engine;
     const { time, duration, paused } = playback;
+    const live = current && stats?.live;
     return {
       loaded: Boolean(current), phase, paused, position: time, sampledAt, duration,
       bufferedAhead: bufferedSecondsAhead(stats, current, duration, time),
       downloaded: this.downloaded,
       fileBytes: current?.video.length ?? 0,
-      seeking: seekTarget !== null
+      seeking: seekTarget !== null,
+      transfer: live ? { peers: live.peers, downloadMbps: live.download_speed.mbps } : undefined
     };
   });
 

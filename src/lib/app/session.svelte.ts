@@ -50,6 +50,7 @@ export class AppSession {
   readonly social = new SocialSession({ call: callBackend, channel: createRoomChannel });
 
   readonly engine: EpisodeEngine = new EpisodeEngine({
+    solo: () => this.sharing.solo,
     language: () => this.preferences.language,
     preferHdr: () => this.preferences.preferHdr,
     hdrFormats: () => this.preferences.hdrFormats(),

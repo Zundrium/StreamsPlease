@@ -39,14 +39,18 @@ function previewMagnet({ infoHash, torrentId }: Pick<SearchRelease, 'infoHash' |
 
 export const previewFilms = [
   { title: 'Example.Film.2020.2160p.HDR10', infoHash: 'c'.repeat(40) },
-  { title: 'Example.Film.2020.1080p', infoHash: 'd'.repeat(40) }
+  { title: 'Example.Film.2020.1080p', infoHash: 'd'.repeat(40) },
+  { title: 'Example.Film.2020.2160p.HDR10.HEVC', infoHash: '7'.repeat(40) },
+  { title: 'Example.Film.2020.1080p.WEB-DL', infoHash: '8'.repeat(40) }
 ];
 
 function filmSearch(query: string): SearchRelease[] {
   if (!/^Example Film(?: 2020)?(?: HDR)?$/i.test(query)) return [];
-  const films = / HDR$/i.test(query) ? previewFilms.slice(0, 1) : previewFilms.slice(1);
-  return films.map(item => ({
-    ...item, magnet: previewMagnet(item), seeders: item === previewFilms[1] ? 42 : scenario('hdrPeers') === '0' ? 0 : 5,
+  const hdr = / HDR$/i.test(query);
+  const films = previewFilms.filter(item => item.title.includes('HDR') === hdr);
+  const counts = hdr ? (scenario('hdrPeers') === '0' ? [0, 0] : [5, 3]) : [42, 18];
+  return films.slice(0, scenario('loading') ? 2 : 1).map((item, index) => ({
+    ...item, magnet: previewMagnet(item), seeders: counts[index],
     trusted: true, remake: false, publishedAt: '2026-11-26T12:00:00Z'
   }));
 }

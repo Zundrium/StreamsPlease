@@ -513,10 +513,11 @@ export class HostController {
     this.cancelSettle = null;
   }
 
-  private visibleStatus(devices: Guest[]): Pick<Participant, 'phase' | 'progress'> {
+  private visibleStatus(devices: Guest[]): Pick<Participant, 'phase' | 'progress' | 'transfer'> {
     const { status } = this.slowest(devices);
     if (status && (status.epoch === this.state.epoch || status.phase === 'away')) {
-      return { phase: status.phase, progress: status.progress };
+      const transfer = this.state.stage !== 'started' && status.transfer;
+      return { phase: status.phase, progress: status.progress, ...(transfer && { transfer }) };
     }
     return { phase: this.state.media ? 'loading' : 'idle', progress: null };
   }

@@ -4,6 +4,58 @@ import test from 'node:test';
 import { HdrDisplay } from '$lib/settings/hdr.svelte';
 import { hdrSession, preferred, standard } from './hdr-fixture.svelte.ts';
 
+const nextHdr = {
+  magnet: 'magnet:?xt=urn:btih:' + 'c'.repeat(40), quality: '2160', releaseTitle: 'Example.HDR10', hdr: true, seeders: 3
+};
+
+test('switches HDR once per click, then standard, preserving pause, position and the remaining choices', async t => {
+  const { fixture } = hdrSession(t);
+  const extra = { ...standard, magnet: 'magnet:?xt=urn:btih:' + 'd'.repeat(40), seeders: 9 };
+  await fixture.open({ ...preferred, alternates: [nextHdr, standard, extra] });
+  fixture.session.tryAnotherRelease();
+  fixture.session.tryAnotherRelease();
+  await settle();
+  assert.equal(fixture.session.shown?.magnet, nextHdr.magnet);
+  assert.equal(fixture.session.alternate?.magnet, undefined);
+  fixture.session.switchToStandard();
+  await settle();
+  assert.equal(fixture.session.shown?.magnet, standard.magnet);
+  assert.equal(fixture.session.alternate?.magnet, extra.magnet);
+  assert.deepEqual(fixture.starts.map(({ startAt, paused }) => [startAt, paused]), [[42, true], [42, true], [42, true]]);
+});
+
+test('a provider duplicate and a dead HDR copy are skipped while the standard option stays available', async t => {
+  const { fixture } = hdrSession(t);
+  const duplicate = { ...preferred, magnet: preferred.magnet + '&tr=other' };
+  await fixture.open({ ...preferred, alternates: [duplicate, { ...nextHdr, seeders: 0 }, standard] });
+  assert.equal(fixture.session.alternate, undefined);
+  assert.equal(fixture.session.standard?.magnet, standard.magnet);
+  fixture.room.role = 'guest';
+  assert.equal(fixture.session.standard, undefined);
+  assert.equal(fixture.session.loadingSolo, false);
+});
+
+test('a standard release with no listed seeders stays available as the last manual choice', async t => {
+  const { fixture } = hdrSession(t);
+  const last = { ...standard, magnet: 'magnet:?xt=urn:btih:' + 'd'.repeat(40), seeders: 0 };
+  await fixture.open({ ...preferred, hdr: false, alternates: [last, standard] });
+  assert.equal(fixture.session.alternate?.magnet, standard.magnet);
+  fixture.session.tryAnotherRelease();
+  await settle();
+  assert.equal(fixture.session.alternate?.magnet, last.magnet);
+  assert.equal(fixture.session.alternate?.seeders, 0);
+});
+
+test('data received before the first verified piece keeps the normal HDR time budget', async t => {
+  const { fixture, advance } = hdrSession(t);
+  fixture.peers = 0;
+  fixture.bytes = 0;
+  fixture.received = 64_000;
+  await fixture.open();
+  await advance(15_000);
+  assert.equal(fixture.starts.length, 1);
+});
+
 test('slow HDR startup has one two-minute budget across polling and retries, preserving pause and resume', async t => {
   const { fixture, advance } = hdrSession(t);
   await fixture.open();

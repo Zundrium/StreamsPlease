@@ -39,6 +39,57 @@ function harness(add: TorrentBackend['addMagnet'], release: TorrentBackend['rele
   return { session: new TorrentSession(backend, hooks(events)), events, released };
 }
 
+test('solo metadata waits can cross timeouts without acquiring multiple sessions', async () => {
+  const ids: (number | undefined)[] = [];
+  const { session, events } = harness(async (_magnet, _episode, id) => {
+    ids.push(id);
+    return ids.length < 3 ? null : response(7);
+  });
+  assert.equal((await session.start('slow', '03', true)).status, 'started');
+  assert.equal(typeof ids[0], 'number');
+  assert.deepEqual(ids, [ids[0], ids[0], ids[0]]);
+  assert.deepEqual(events, ['started 7']);
+});
+
+function cancellable() {
+  const started = Promise.withResolvers<number | undefined>();
+  const lookup = Promise.withResolvers<null>();
+  const cancelled: number[] = [];
+  const session = new TorrentSession({
+    addMagnet: async (name, _episode, id) => {
+      if (name !== 'slow') return response(2);
+      started.resolve(id);
+      return lookup.promise;
+    },
+    cancelMagnet: async id => { cancelled.push(id); lookup.resolve(null); },
+    release: async () => undefined
+  }, hooks([]));
+  return { session, started: started.promise, cancelled };
+}
+
+test('switching or stopping cancels an outstanding solo lookup before the queue advances', async () => {
+  for (const stop of [false, true]) {
+    const { session, started, cancelled } = cancellable();
+    const first = session.start('slow', '02', true);
+    const id = await started;
+    assert.ok(id !== undefined);
+    const next = stop ? session.stop() : session.start('next', '02', true);
+    assert.deepEqual(cancelled, [id]);
+    assert.equal((await first).status, 'superseded');
+    await next;
+    assert.equal(session.current?.id, stop ? undefined : 2);
+  }
+});
+
+test('room lookups stay bounded and genuine solo errors remain actionable', async () => {
+  const { session } = harness(async (_magnet, _episode, id) => {
+    if (id !== undefined) throw new Error('Invalid torrent');
+    return null;
+  });
+  await assert.rejects(session.start('room'), /file list/);
+  await assert.rejects(session.start('solo', '02', true), /Invalid torrent/);
+});
+
 test('switches episode selections in the same cached pack and skips larger excluded files', async () => {
   const { session, released } = harness(async (magnet, requested) => {
     assert.equal(magnet, 'pack');

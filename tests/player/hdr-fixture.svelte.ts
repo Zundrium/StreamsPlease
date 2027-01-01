@@ -31,13 +31,15 @@ class Fixture {
   view = $state('player');
   peers = 2;
   bytes = 100;
+  received = 0;
   released = 0;
 
   constructor(t: TestContext) {
     this.player = playback(t);
     this.player.status = () => ({
       state: 'live', file_bytes: this.bytes, progress_bytes: this.bytes, finished: false,
-      piece_count: 0, piece_ranges: [], live: { peers: this.peers, download_speed: { mbps: 0 } }
+      piece_count: 0, piece_ranges: [],
+      live: { peers: this.peers, seen_peers: this.peers, connecting_peers: 0, fetched_bytes: this.received, download_speed: { mbps: 0 } }
     });
     const invoke = this.player.invoke;
     this.player.invoke = async name => {

@@ -8,6 +8,7 @@ import {
   SPEED_CORRECTION_INTERVAL_MS,
   clampPosition,
   type RoomMedia,
+  type RoomTransfer,
   type RoomState
 } from '$lib/room/protocol';
 import type { Phase } from '$lib/player/types';
@@ -23,6 +24,7 @@ export type LocalPlayback = {
   downloaded: boolean;
   fileBytes: number;
   seeking: boolean;
+  transfer?: RoomTransfer;
 };
 
 export const IDLE_PLAYBACK: LocalPlayback = {

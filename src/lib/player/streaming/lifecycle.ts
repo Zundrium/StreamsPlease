@@ -3,12 +3,14 @@ import type { CurrentTorrent, TorrentStats } from '$lib/torrent/types';
 import type { Phase } from '$lib/player/types';
 
 export type StreamPhase = Extract<Phase, 'buffering' | 'ready' | 'error'>;
+export const START_BYTES = 1024 * 1024;
 
 export type StreamLifecycleOptions = {
   minStartBytes: number;
   retryDelayMs: number;
   maxFailures: number;
   watchdogMs: number;
+  waitForData?: () => boolean;
   phase: () => Phase;
   onPhase: (phase: StreamPhase, error?: string) => void;
 };
@@ -167,6 +169,7 @@ export class StreamLifecycle {
       if (!this.attempts.isCurrent(attempt) || this.options.phase() !== 'buffering' || !this.started) {
         return;
       }
+      if (this.options.waitForData?.()) return;
       this.fail('mpv kept waiting for video data from the local torrent stream.', attempt);
     }, this.options.watchdogMs);
   }

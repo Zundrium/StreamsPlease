@@ -65,6 +65,7 @@ impl TorrentState {
             seeding: start_seeding(&dir, engine.clone()),
             engine,
             sources,
+            cancelled: tokio::sync::watch::channel(None).0,
             pieces: Default::default(),
             server: Mutex::new(server),
             switching: Default::default(),

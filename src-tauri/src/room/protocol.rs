@@ -13,7 +13,7 @@ mod validation;
 pub use validation::{clean_name, is_playhead, validate_media, validate_participants};
 pub(super) use validation::{is_clean_name, is_episode, is_text};
 
-pub const ALPN: &[u8] = b"streamsplease/room/8";
+pub const ALPN: &[u8] = b"streamsplease/room/9";
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 pub const MAX_PARTICIPANTS: usize = 8;
 pub const MAX_DEVICES_PER_PERSON: usize = 3;
@@ -70,6 +70,8 @@ pub struct RoomMedia {
     pub anilist_id: Option<u64>,
     pub image_url: String,
     pub quality: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seeders: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -138,11 +140,20 @@ pub enum ParticipantPhase {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RoomTransfer {
+    pub peers: u32,
+    pub download_mbps: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GuestStatus {
     pub epoch: u64,
     pub phase: ParticipantPhase,
     pub progress: Option<f64>,
     pub confirmed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transfer: Option<RoomTransfer>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -157,6 +168,8 @@ pub struct Participant {
     pub progress: Option<f64>,
     pub confirmed: bool,
     pub blocking: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transfer: Option<RoomTransfer>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
