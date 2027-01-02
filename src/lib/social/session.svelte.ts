@@ -12,6 +12,7 @@ import type { Friend, FriendProfile, FriendStatus, SocialAction, SocialAnswer, S
 type Options = {
   call: BackendCall;
   channel: () => RoomChannel;
+  alias?: () => { name: string; rename: (name: string) => void } | undefined;
 };
 
 type Presence = Omit<FriendStatus, 'person'> | null;
@@ -56,7 +57,7 @@ function saveWaiting(id: string, waiting: WaitingFriends): boolean {
 
 export class SocialSession {
   id = $state('');
-  name = $state(loadSettings().roomDisplayName ?? '');
+  displayName = $state(loadSettings().roomDisplayName ?? '');
   startOnline = $state(loadSettings().startOnline !== false);
   shareActivity = $state(loadSettings().shareActivity === true);
   code = $state('');
@@ -80,6 +81,7 @@ export class SocialSession {
   responding = $state(false);
   profileError = $state('');
   private readonly call: BackendCall;
+  private readonly alias: Options['alias'];
   private readonly channel: RoomChannel;
   private readonly network = new Generation();
   private readonly updates = new SerialQueue();
@@ -88,8 +90,18 @@ export class SocialSession {
 
   constructor(options: Options) {
     this.call = options.call;
+    this.alias = options.alias;
     this.channel = options.channel();
     this.channel.onmessage = (value) => this.receive(value);
+  }
+
+  get name(): string {
+    const alias = this.alias?.();
+    return alias ? cleanDisplayName(alias.name) : this.displayName;
+  }
+
+  set name(name: string) {
+    this.displayName = name;
   }
 
   async init(): Promise<void> {
@@ -112,12 +124,18 @@ export class SocialSession {
     this.synced = saved?.friends ?? [];
     this.asked = saved?.asked ?? [];
     this.restored = Boolean(saved);
-    if (!this.name) this.rename('Viewer-' + this.id.slice(0, 6));
+    if (!this.displayName) this.setDisplayName('Viewer-' + this.id.slice(0, 6));
   }
 
   rename(name: string): void {
-    this.name = cleanDisplayName(name);
-    saveSettings({ roomDisplayName: this.name });
+    const alias = this.alias?.();
+    if (alias) alias.rename(name);
+    else this.setDisplayName(name);
+  }
+
+  setDisplayName(name: string): void {
+    this.displayName = cleanDisplayName(name);
+    saveSettings({ roomDisplayName: this.displayName });
   }
 
   setSharing(share: boolean): void {

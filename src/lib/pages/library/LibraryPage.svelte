@@ -41,28 +41,32 @@
     ScheduleShow,
     ShowDetails
   } from '$lib/catalog/types';
+  import type { LibraryProfile } from '$lib/library/profile-types';
   import type { LibraryEntry } from '$lib/library/types';
   import { errorMessage } from '$lib/shared/errors';
   import { localTimezone } from '$lib/shared/time';
   import { quickPlayRequest } from '$lib/player/episodes/playback-request';
   import { DetailNavigation } from '$lib/catalog/detail-navigation.svelte';
+  import ProfileAvatar from '$lib/social/components/ProfileAvatar.svelte';
   import SourceSetupNotice from '$lib/catalog/components/SourceSetupNotice.svelte';
   import { getProviderConfig } from '$lib/torrent/provider-config.svelte';
   import type { CatalogDetailsActions, SeasonSources } from '$lib/catalog/contracts';
 
   let {
     loadSeason, onSeasonLoaded, loadIndex, loadSchedule, refreshLibraryShow,
-    onBrowse, onSetProgress, continueElsewhere = false,
+    owner, onBrowse, onSetProgress, continueElsewhere = false,
     openSlug = '', onOpenConsumed = () => undefined, ...actions
   }: CatalogDetailsActions & SeasonSources & {
     onSeasonLoaded: (shows: AniListSeasonShow[]) => void;
     refreshLibraryShow: (entry: LibraryEntry, timezone: string) => Promise<ShowDetails | undefined>;
+    owner?: LibraryProfile;
     onBrowse: () => void;
     onSetProgress: (slug: string, watchedCount: number) => void;
     continueElsewhere?: boolean;
   } = $props();
 
   const FIRST_ROW = 6;
+  const ownerLabel = $derived(owner && `${owner.name}’s library`);
   const entries = $derived(actions.libraryEntries);
   const ratings = getRatings();
   const config = getProviderConfig();
@@ -372,8 +376,13 @@
 <main class="h-full min-h-0 overflow-hidden bg-(--bg) text-(--text)">
   {#if listing || listed}
     <KeptPage hidden={!listing}>
-      <section class="h-full min-h-0 overflow-y-auto" aria-label="My library">
-        <ContextToolbar class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-8">
+      <section class="h-full min-h-0 overflow-y-auto" aria-label={ownerLabel ?? 'My library'}>
+        <ContextToolbar class="grid gap-4 sm:gap-8 {owner ? 'grid-cols-[fit-content(45%)_minmax(0,1fr)] sm:grid-cols-[fit-content(30%)_minmax(0,1fr)_minmax(0,1fr)]' : 'grid-cols-1 sm:grid-cols-2'}">
+          {#if owner}
+            <p class="flex min-w-0 items-center gap-2 text-sm font-semibold" title={ownerLabel}>
+              <ProfileAvatar profile={owner} class="size-7 text-xs max-sm:hidden" /><span class="truncate">{ownerLabel}</span>
+            </p>
+          {/if}
           <div class="min-w-0 w-full max-sm:absolute max-sm:inset-x-0 max-sm:bottom-0 max-sm:[&_.progress-track]:h-0.5 sm:max-w-sm">
             {#if progress.total}
               <AnimatedProgress

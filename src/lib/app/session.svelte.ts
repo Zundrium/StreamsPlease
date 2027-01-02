@@ -6,6 +6,7 @@ import type { SourceSetup } from '$lib/catalog/contracts';
 import type { CatalogMedia } from '$lib/catalog/types';
 import { matchLibrarySeries } from '$lib/library/identity';
 import { nextUnwatchedEpisode } from '$lib/library/selectors';
+import { LibraryProfiles } from '$lib/library/profiles.svelte';
 import { LibraryStore } from '$lib/library/store.svelte';
 import type { LibraryBackupEntry } from '$lib/library/types';
 import { RatingsStore, setRatings } from '$lib/ratings/store.svelte';
@@ -47,7 +48,12 @@ export class AppSession {
   readonly catalog = createCatalogClient(undefined, { configuredAt: () => this.providers.config?.updatedAt });
   readonly library = new LibraryStore();
   readonly ratings = new RatingsStore();
-  readonly social = new SocialSession({ call: callBackend, channel: createRoomChannel });
+  readonly social: SocialSession = new SocialSession({
+    call: callBackend, channel: createRoomChannel, alias: () => this.libraryProfiles.alias
+  });
+  readonly libraryProfiles: LibraryProfiles = new LibraryProfiles({
+    library: this.library, social: this.social, onSwitch: () => this.leaveProfile()
+  });
 
   readonly engine: EpisodeEngine = new EpisodeEngine({
     solo: () => this.sharing.solo,
@@ -130,7 +136,7 @@ export class AppSession {
   readonly vpn = new VpnStore(() => void this.reopenEpisode());
   readonly providerPrompt = new ProviderPrompt(this.providers, this.vpn, callBackend);
   readonly profile: ReturnType<typeof connectProfileSync> = connectProfileSync(
-    this.library, this.ratings, this.social, this.preferences.apply, friends => this.together.applyFriends(friends), {
+    this.libraryProfiles, this.ratings, this.social, this.preferences.apply, friends => this.together.applyFriends(friends), {
       room: () => this.room.inRoom ? this.room.generation : null,
       onPause: () => {
         if (this.sharing.solo) void this.controls.pauseEpisode();
@@ -175,6 +181,18 @@ export class AppSession {
     setTogether(this.together);
     setProviderConfig(this.providers);
     setVpn(this.vpn);
+  }
+
+  private leaveProfile() {
+    void this.episodes.stop();
+    this.episodes.clear();
+    if (this.room.role !== 'solo') void this.leaveRoom();
+  }
+
+  private async leaveRoom() {
+    const { automatic } = this.room;
+    await this.together.leave();
+    if (automatic) await this.together.openRoom();
   }
 
   private async reopenEpisode() {

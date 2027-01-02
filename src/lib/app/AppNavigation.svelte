@@ -2,14 +2,16 @@
   import { BookOpen, CalendarDays, CircleUserRound, Clapperboard, DoorOpen, MonitorPlay, MonitorSmartphone, Search, ShieldCheck, Sparkles, Users } from '@lucide/svelte';
   import { Button } from '$lib/ui/button';
   import { Tabs, TabsList, TabsTrigger } from '$lib/ui/tabs';
+  import ProfileMenu from '$lib/app/ProfileMenu.svelte';
   import TransferSpeeds from '$lib/app/TransferSpeeds.svelte';
   import WindowControls from '$lib/app/WindowControls.svelte';
   import logoUrl from '$lib/assets/logo.png';
   import { isDesktop } from '$lib/backend/invoke';
+  import type { ProfileChoices } from '$lib/library/profile-types';
   import type { VpnStore } from '$lib/vpn/store.svelte';
   import type { AppView } from '$lib/app/navigation';
 
-  let { activeView, onNavigate, overVideo, visible, fullscreen, roomPeople, online, devicesOnline, vpn, onOpenDevices, onOpenVpn, onOpenRoom, onOpenFriends }: {
+  let { activeView, onNavigate, overVideo, visible, fullscreen, roomPeople, online, devicesOnline, vpn, profiles, onManageProfiles, onOpenDevices, onOpenVpn, onOpenRoom, onOpenFriends }: {
     activeView: AppView;
     onNavigate: (view: AppView) => void;
     overVideo: boolean;
@@ -19,6 +21,8 @@
     online: boolean;
     devicesOnline: number;
     vpn: VpnStore;
+    profiles: ProfileChoices;
+    onManageProfiles: () => void;
     onOpenDevices: () => void;
     onOpenVpn: () => void;
     onOpenRoom: () => void;
@@ -27,6 +31,10 @@
 
   const dragRegion = $derived(fullscreen ? undefined : '');
   const windowButtons = $derived(isDesktop() && !fullscreen);
+  const speedsClass = $derived.by(() => {
+    if (isDesktop()) return 'hidden xl:block';
+    return profiles.enabled ? 'hidden min-[28rem]:block [@media(width<42rem)_and_(height<=30rem)]:hidden' : 'hidden min-[24rem]:block';
+  });
   const vpnDot = $derived.by(() => {
     if (vpn.switching) return 'bg-amber-400';
     if (vpn.status?.connection === 'connected') return 'bg-chart-2';
@@ -47,10 +55,10 @@
   class="app-bar player-chrome flex min-w-0 items-center gap-1 px-2 transition-opacity duration-300 max-[23rem]:px-1 xl:gap-4 xl:px-4 {overVideo ? 'text-white' : 'bg-(--bg)'} {visible ? '' : 'pointer-events-none opacity-0'}"
   data-tauri-drag-region={dragRegion}
 >
-  <div class="flex shrink-0 items-center px-1 sm:px-2 {windowButtons ? 'max-[29rem]:hidden [@media(width<40rem)_and_(height<=30rem)]:hidden' : ''}" data-tauri-drag-region={dragRegion}>
+  <div class="flex shrink-0 items-center px-1 sm:px-2 {windowButtons ? 'max-[30rem]:hidden [@media(width<48rem)_and_(height<=30rem)]:hidden' : ''}" data-tauri-drag-region={dragRegion}>
     <span class="pointer-events-none flex select-none items-center gap-2.5">
       <img src={logoUrl} alt="StreamsPlease" width="192" height="125" class="h-8 w-auto" draggable="false" />
-      <span class={isDesktop() ? 'hidden xl:block' : 'hidden min-[24rem]:block'}><TransferSpeeds {visible} /></span>
+      <span class={speedsClass}><TransferSpeeds {visible} /></span>
     </span>
   </div>
   <Tabs value={activeView} onValueChange={(value) => onNavigate(value as AppView)} class="main-navigation @container min-w-0 flex-1" data-tauri-drag-region={dragRegion}>
@@ -63,7 +71,7 @@
       {/each}
     </TabsList>
   </Tabs>
-  <div class="ml-auto flex shrink-0 items-center min-[26rem]:gap-1 [&_button]:transition-colors {windowButtons ? 'max-[24rem]:[&_button]:size-9' : ''}">
+  <div class="ml-auto flex shrink-0 items-center min-[26rem]:gap-1 [&_button]:transition-colors {windowButtons ? 'max-[25rem]:[&_button]:size-9 max-[22rem]:[&_button]:size-7.5 [@media(35rem<=width<38rem)_and_(height<=30rem)]:[&_button]:size-8' : ''}">
     <Button variant="ghost" size="icon" class="shrink-0 bg-transparent" aria-label="VPN" aria-haspopup="dialog" aria-describedby="vpn-status"
       title={`VPN · ${vpn.label}`} onclick={onOpenVpn}>
       <span class="relative">
@@ -84,7 +92,7 @@
     </Button>
     <Button variant="ghost" class="shrink-0 gap-1.5 bg-transparent px-2.5" title="Room" aria-haspopup="dialog"
       aria-label={roomPeople ? `Room, ${roomPeople} ${roomPeople === 1 ? 'person' : 'people'}` : 'Room'} onclick={onOpenRoom}>
-      <DoorOpen class="size-5" />{#if roomPeople}<span class="text-sm tabular-nums max-[24rem]:hidden">{roomPeople}</span>{/if}
+      <DoorOpen class="size-5" />{#if roomPeople}<span class="text-sm tabular-nums {windowButtons ? 'max-[25rem]:hidden' : 'max-[24rem]:hidden'} [@media(35rem<=width<38rem)_and_(height<=30rem)]:hidden">{roomPeople}</span>{/if}
     </Button>
     <Button variant="ghost" size="icon" class="shrink-0 bg-transparent" aria-label={online ? 'Friends, online' : 'Friends'}
       aria-haspopup="dialog" title="Friends" onclick={onOpenFriends}>
@@ -96,6 +104,7 @@
     <Button variant="ghost" size="icon" class="shrink-0 {activeView === 'account' ? 'bg-(--text)/10 text-(--text)' : 'bg-transparent'}"
       aria-label="Account settings" title="Account settings" aria-current={activeView === 'account' ? 'page' : undefined}
       onclick={() => onNavigate('account')}><CircleUserRound class="size-5" /></Button>
+    {#if profiles.enabled}<ProfileMenu {profiles} onManage={onManageProfiles} />{/if}
   </div>
   {#if windowButtons}<WindowControls />{/if}
 </header>

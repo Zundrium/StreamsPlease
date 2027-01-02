@@ -1,6 +1,6 @@
 import { onDestroy, untrack } from 'svelte';
 import { callBackend } from '$lib/backend/invoke';
-import type { LibraryStore } from '$lib/library/store.svelte';
+import type { LibraryProfiles } from '$lib/library/profiles.svelte';
 import { createRoomChannel } from '$lib/room/transport';
 import type { RatingsStore } from '$lib/ratings/store.svelte';
 import { loadSettings, readSettings, saveSettings, SETTINGS_SAVED, type AppSettings } from '$lib/settings/preferences';
@@ -13,7 +13,7 @@ import type { Friend } from '$lib/social/types';
 import type { LinkedDevice } from '$lib/sync/types';
 
 type Stores = {
-  library: LibraryStore;
+  profiles: LibraryProfiles;
   ratings: RatingsStore;
   social: SocialSession;
   refresh: (settings: AppSettings) => void;
@@ -26,30 +26,30 @@ function different(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) !== JSON.stringify(b);
 }
 
-function snapshot({ library, ratings, social }: Stores, sync: ProfileSync): ProfileData {
+function snapshot({ profiles, ratings, social }: Stores, sync: ProfileSync): ProfileData {
   if (!ratings.ready) throw new Error('Your local ratings profile is unavailable.');
-  if (!library.valid) throw new Error('Check your local library before syncing. The profile file is unchanged.');
+  if (!profiles.valid) throw new Error('Check your local library before syncing. The profile file is unchanged.');
   const settings = readSettings();
   if (!settings) throw new Error('Cannot read local preferences. The profile file is unchanged.');
   return {
-    library: library.entries, ratings: ratings.ratings,
+    library: profiles.main, profiles: profiles.shared, ratings: ratings.ratings,
     preferences: profilePreferences(settings, ratings.prompt),
     friends: sync.link?.devices ? social.shared : undefined
   };
 }
 
-function recover({ library, ratings }: Stores, previous: ProfileDocument): void {
-  if (library.stored && ratings.stored) return;
+function recover({ profiles, ratings }: Stores, previous: ProfileDocument): void {
+  if (profiles.stored && ratings.stored && !previous.profiles) return;
   const data = materializeProfile(previous, []);
-  if (!library.stored && data.library.length) library.applyProfile(data.library);
+  profiles.recover(data.library, data.profiles);
   if (!ratings.stored && (data.ratings.length || !data.preferences.prompt)) {
     ratings.applyProfile({ prompt: data.preferences.prompt, ratings: data.ratings });
   }
 }
 
-function apply({ library, ratings, social, refresh, onFriends }: Stores, data: ProfileData, sync: ProfileSync): void {
+function apply({ profiles, ratings, social, refresh, onFriends }: Stores, data: ProfileData, sync: ProfileSync): void {
   const { prompt, ...preferences } = data.preferences;
-  if (different(data.library, library.entries)) library.applyProfile(data.library);
+  profiles.applyShared(data.library, data.profiles);
   if (prompt !== ratings.prompt || different(data.ratings, ratings.ratings)) {
     ratings.applyProfile({ prompt, ratings: data.ratings });
   }
@@ -89,10 +89,11 @@ function connectHandoff({ sync, handoff }: Services): void {
   });
 }
 
-function trackChanges({ library, ratings, social }: Stores, sync: ProfileSync): void {
+function trackChanges({ profiles, ratings, social }: Stores, sync: ProfileSync): void {
   $effect(() => {
     if (!sync.link) return;
-    library.entries;
+    profiles.main;
+    profiles.shared;
     ratings.ratings;
     ratings.prompt;
     social.shared;
@@ -144,14 +145,14 @@ function connectStores(stores: Stores, services: Services): void {
 }
 
 export function connectProfileSync(
-  library: LibraryStore,
+  profiles: LibraryProfiles,
   ratings: RatingsStore,
   social: SocialSession,
   refresh: (settings: AppSettings) => void,
   onFriends: (friends: Friend[]) => void,
   devices: Devices
 ): Services {
-  const stores = { library, ratings, social, refresh, onFriends };
+  const stores = { profiles, ratings, social, refresh, onFriends };
   const services = createServices(stores, devices);
   setProfileSync(services.sync);
   connectStores(stores, services);

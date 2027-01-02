@@ -1,5 +1,8 @@
 import { isRecord } from '$lib/shared/guards';
 import { publicImage } from '$lib/shared/public-image';
+import { parseLibraryProfile } from '$lib/library/local-storage';
+import type { LibraryProfile } from '$lib/library/profile-types';
+import type { SharedProfiles } from '$lib/library/profiles.svelte';
 import { isLibraryBackupEntry, normalizeLibraryEntry } from '$lib/library/validation';
 import { cleanRating, type PersonalRating } from '$lib/ratings/model';
 import { normalizeSettings, type AppSettings } from '$lib/settings/preferences';
@@ -24,10 +27,13 @@ export type ProfileData = {
   ratings: PersonalRating[];
   preferences: Preferences;
   friends?: Friend[];
+  profiles?: SharedProfiles;
 };
 
 export type Change<T> = { key: string; at: number; by: string; value: T };
 export type Series = Omit<LibraryEntry, 'watchedEpisodes'> & { episodes: Change<boolean>[] };
+export type ProfileRecord = Omit<LibraryProfile, 'id'> & { library: Change<Series | null>[] };
+export type ProfileList = { enabled: Change<boolean>[]; list: Change<ProfileRecord | null>[] };
 export type ProfileDocument = {
   format: typeof FORMAT;
   version: 1;
@@ -36,6 +42,7 @@ export type ProfileDocument = {
   ratings: Change<PersonalRating | null>[];
   preferences: Change<Preferences[Preference]>[];
   friends?: Change<Friend | null>[];
+  profiles?: ProfileList;
 };
 
 export function profileToken(): string {
@@ -138,6 +145,29 @@ function readFriend(key: string, value: unknown): Friend | null {
   return friend;
 }
 
+function readEnabled(key: string, value: unknown): boolean {
+  requireValid(key === 'enabled' && typeof value === 'boolean');
+  return value;
+}
+
+function readProfile(key: string, value: unknown): ProfileRecord | null {
+  requireValid(TOKEN.test(key));
+  if (value === null) return null;
+  requireValid(isRecord(value));
+  const profile = parseLibraryProfile({ id: key, name: value.name, color: value.color });
+  requireValid(profile);
+  const { name, color } = profile;
+  return { name, color, library: readChanges(value.library, MAX_RECORDS, readSeries) };
+}
+
+function readProfiles(value: unknown): ProfileList {
+  requireValid(isRecord(value));
+  return {
+    enabled: readChanges(value.enabled, 1, readEnabled),
+    list: readChanges(value.list, MAX_RECORDS, readProfile)
+  };
+}
+
 function checkSize(source: string) {
   if (new TextEncoder().encode(source).byteLength > LIMIT) throw new Error('The profile is larger than 8 MB.');
 }
@@ -160,12 +190,15 @@ export function parseProfile(source: string, expectedId: string): ProfileDocumen
     library: readChanges(file.library, MAX_RECORDS, readSeries),
     ratings: readChanges(file.ratings, MAX_RECORDS, readRating),
     preferences,
-    ...(file.friends === undefined ? {} : { friends: readChanges(file.friends, MAX_RECORDS, readFriend) })
+    ...(file.friends === undefined ? {} : { friends: readChanges(file.friends, MAX_RECORDS, readFriend) }),
+    ...(file.profiles === undefined ? {} : { profiles: readProfiles(file.profiles) })
   };
 }
 
-export function validateCounts({ library, ratings, friends }: ProfileDocument): void {
-  requireValid(library.length <= MAX_RECORDS && ratings.length <= MAX_RECORDS && (friends?.length ?? 0) <= MAX_RECORDS);
+export function validateCounts({ library, ratings, friends = [], profiles }: ProfileDocument): void {
+  const list = profiles?.list ?? [];
+  const libraries = list.map(({ value }) => value?.library ?? []);
+  requireValid([library, ratings, friends, list, ...libraries].every((rows) => rows.length <= MAX_RECORDS));
 }
 
 export function serializeProfile(document: ProfileDocument): string {

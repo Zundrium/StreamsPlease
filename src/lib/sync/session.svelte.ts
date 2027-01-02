@@ -465,7 +465,7 @@ export class ProfileSync {
     const local = captureProfile(this.base, current, remote.id, this.writer, Date.now());
     const merged = mergeProfiles(local, remote);
     const next = serializeProfile(merged);
-    this.options.apply(materializeProfile(merged, current.library));
+    this.options.apply(materializeProfile(merged, current.library, current.profiles?.list));
     return { merged, next };
   }
 

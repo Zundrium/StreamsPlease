@@ -1,6 +1,7 @@
 import { RatingIndex, type PersonalRating } from '$lib/ratings/model';
 import {
-  ratingKey, requireValid, validateCounts, type Change, type ProfileDocument, type Series
+  ratingKey, requireValid, validateCounts, type Change, type ProfileDocument, type ProfileList, type ProfileRecord,
+  type Series
 } from './profile-format';
 
 export function latestFirst<T>(a: Change<T>, b: Change<T>): number {
@@ -102,6 +103,23 @@ function mergePreferences(
   return mergeChanges(local.filter(stated), remote.filter(stated));
 }
 
+function combineRecords(latest: ProfileRecord | null, earlier: ProfileRecord | null): ProfileRecord | null {
+  if (!latest || !earlier) return null;
+  return { ...latest, library: mergeChanges(latest.library, earlier.library, combineSeries) };
+}
+
+function resolveRecord(row: Change<ProfileRecord | null>): Change<ProfileRecord | null> {
+  if (!row.value) return row;
+  return { ...row, value: { ...row.value, library: resolveSeries(mergeChanges(row.value.library, [])) } };
+}
+
+function mergeProfileLists(local?: ProfileList, remote?: ProfileList): Pick<ProfileDocument, 'profiles'> {
+  if (!local && !remote) return {};
+  const enabled = mergeChanges(local?.enabled ?? [], remote?.enabled ?? []);
+  const list = mergeChanges(local?.list ?? [], remote?.list ?? [], combineRecords).map(resolveRecord);
+  return { profiles: { enabled, list } };
+}
+
 export function mergeProfiles(local: ProfileDocument, remote: ProfileDocument): ProfileDocument {
   requireValid(local.id === remote.id);
   const library = resolveSeries(mergeChanges(local.library, remote.library, combineSeries));
@@ -109,7 +127,8 @@ export function mergeProfiles(local: ProfileDocument, remote: ProfileDocument): 
   const friends = local.friends || remote.friends ? mergeChanges(local.friends ?? [], remote.friends ?? []) : undefined;
   const document = {
     ...remote, library, ratings, preferences: mergePreferences(local.preferences, remote.preferences),
-    ...(friends ? { friends } : {})
+    ...(friends ? { friends } : {}),
+    ...mergeProfileLists(local.profiles, remote.profiles)
   };
   validateCounts(document);
   return document;

@@ -26,6 +26,18 @@ Update all linked devices together. A linked device that still runs 2.x can refu
 
 Select the account icon in the top bar. Choose **Account**, **Playback**, **Ratings**, **Providers** or **Seeding & cache** on the left to see all its controls on the right. The sidebar and form scroll independently. The application version stays at the bottom of the sidebar. On a narrow screen, tap **Account settings** to open the menu. Tap a category to return to the form or use Back to dismiss the menu.
 
+## Profiles
+
+Give everyone who shares the app their own library. Open **Account settings → Account → Profiles** and turn on **Use profiles**. The first profile is the library you already have. Enter a name under **New profile** and choose **Add profile** for each other person, up to 12 profiles in total.
+
+The round avatar at the top right shows whose library is open. Select it and choose a name to switch. With a TV remote, move to the avatar, press **OK**, choose a name and press **OK** again. **Library** also shows the name, for example **Sem’s library**. Switching stops the current video and leaves a room you share with others. Your place is saved first.
+
+- Only the library is separate, including progress and **Love**, **OK** and **Not for me** choices. Ratings, friends, providers and other settings are shared. Friends see the name of the active profile.
+- Profiles sync to your [linked devices](#link-your-devices). Each device remembers its own choice, so the TV can show one person’s library while your phone shows another.
+- **Manage profiles** in the menu opens the settings, where you can rename or remove a profile. Removing one deletes that person’s library on all linked devices. The first profile cannot be removed.
+- **Export library** and **Import library** use the active profile.
+- Turning **Use profiles** off opens the first library and keeps the others for when you turn it on again.
+
 ## While a video loads
 
 When you watch on your own, the player shows the release name, elapsed time and current step. If the magnet has no name, the title and a short part of its ID identify it until the file list arrives. If the player needs to request the list again, it shows the request number and keeps trying.

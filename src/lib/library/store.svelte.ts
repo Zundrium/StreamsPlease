@@ -13,8 +13,9 @@ import {
   setEpisodeWatched,
   toggleEpisodeWatched
 } from '$lib/library/watched';
-import { readLibraryState, saveLibrary } from '$lib/library/local-storage';
+import { readLibraryState, saveLibrary, type LibraryState } from '$lib/library/local-storage';
 import { mergeLibraryEntries } from '$lib/library/merge';
+import { MAIN_PROFILE } from '$lib/library/profile-types';
 import { setResumePoint } from '$lib/library/resume';
 import { syncLibrarySeason } from '$lib/library/metadata';
 import { hydrateLibraryBackups, type LibraryHydrationDeps } from '$lib/library/hydrate-backup';
@@ -37,6 +38,7 @@ export class LibraryStore {
   entries = $state.raw<LibraryEntry[]>([]);
   valid = true;
   stored = true;
+  profile = MAIN_PROFILE;
   private readonly save: LibraryPersistence['save'];
 
   constructor(persistence?: LibraryPersistence) {
@@ -45,11 +47,20 @@ export class LibraryStore {
       this.entries = persistence.load();
       return;
     }
-    this.save = saveLibrary;
-    const state = readLibraryState();
-    this.entries = state.entries;
-    this.valid = state.valid;
-    this.stored = state.stored;
+    this.save = (entries) => saveLibrary(entries, undefined, this.profile);
+    this.open(MAIN_PROFILE, readLibraryState());
+  }
+
+  get state(): LibraryState {
+    const { entries, valid, stored } = this;
+    return { entries, valid, stored };
+  }
+
+  open(profile: string, { entries, valid, stored }: LibraryState): void {
+    this.profile = profile;
+    this.entries = entries;
+    this.valid = valid;
+    this.stored = stored;
   }
 
   applyProfile(entries: LibraryEntry[]): void {
@@ -132,7 +143,9 @@ export class LibraryStore {
     backups: LibraryBackupEntry[],
     deps: LibraryImportDeps
   ): Promise<{ failed: string[] }> => {
+    const { profile } = this;
     const { entries, failed } = await hydrateLibraryBackups(backups, { ...deps, existing: this.entries });
+    if (profile !== this.profile) throw new Error('The profile changed during the import. Import the file again.');
     if (entries.length) this.commit(mergeLibraryEntries(this.entries, entries));
     return { failed };
   };

@@ -1,4 +1,6 @@
 import { sortEpisodeNumbers } from '$lib/library/episode-order';
+import { MAX_LIBRARY_ENTRIES } from '$lib/library/limits';
+import type { SharedProfiles } from '$lib/library/profiles.svelte';
 import type { LibraryEntry } from '$lib/library/types';
 import { cleanRating, MAX_RATINGS, RatingIndex, type PersonalRating } from '$lib/ratings/model';
 import { normalizeSettings } from '$lib/settings/preferences';
@@ -6,7 +8,7 @@ import { friendId } from '$lib/social/codes';
 import type { Friend } from '$lib/social/types';
 import {
   FORMAT, PREFERENCES, profilePreferences, ratingKey, requireValid, sanitize, seriesKey, validateCounts,
-  type Change, type ProfileData, type ProfileDocument, type Series
+  type Change, type ProfileData, type ProfileDocument, type ProfileList, type ProfileRecord, type Series
 } from './profile-format';
 import { latestFirst, mergeProfiles } from './profile-merge';
 
@@ -65,13 +67,45 @@ function captureLibrary(
   return record(previous, library, by, now, null, (a, b) => a === b);
 }
 
+function initialLibrary(rows: ProfileDocument['library']): ProfileDocument['library'] {
+  return rows.map((item) => {
+    if (!item.value) return item;
+    const at = Math.max(0, Date.parse(item.value.updatedAt) || 0);
+    return { ...item, at, value: { ...item.value, episodes: item.value.episodes.map((ep) => ({ ...ep, at })) } };
+  });
+}
+
 function initialProfile(document: ProfileDocument): ProfileDocument {
-  for (const item of document.library) {
-    if (!item.value) continue;
-    item.at = Math.max(0, Date.parse(item.value.updatedAt) || 0);
-    for (const ep of item.value.episodes) ep.at = item.at;
+  const initial = { ...document, library: initialLibrary(document.library) };
+  return mergeProfiles(initial, initial);
+}
+
+function recordProfiles(
+  previous: ProfileList['list'], profiles: SharedProfiles['list'], by: string, at: number
+): ProfileList['list'] {
+  const before = new Map(previous.map(({ key, value }) => [key, value]));
+  const current = new Map<string, ProfileRecord | null>();
+  for (const { id, name, color, library } of profiles) {
+    const old = before.get(id);
+    if (old === null) continue;
+    const rows = captureLibrary(old?.library ?? [], library, by, at);
+    current.set(id, { name, color, library: old ? rows : initialLibrary(rows) });
   }
-  return mergeProfiles(document, document);
+  const latest = new Map(current);
+  const same = (a: ProfileRecord | null, b: ProfileRecord | null) => a?.name === b?.name && a?.color === b?.color;
+  return record(previous, current, by, at, null, same).map((row) => ({ ...row, value: latest.get(row.key) ?? null }));
+}
+
+function captureProfiles(
+  previous: ProfileList | undefined, profiles: SharedProfiles | undefined, by: string, at: number
+): Pick<ProfileDocument, 'profiles'> {
+  if (!profiles || (!previous && !profiles.enabled && !profiles.list.length)) return previous ? { profiles: previous } : {};
+  const { enabled, list } = profiles;
+  const choice = new Map(enabled || previous?.enabled.length ? [['enabled', enabled]] : []);
+  return { profiles: {
+    enabled: record(previous?.enabled ?? [], choice, by, at, false),
+    list: recordProfiles(previous?.list ?? [], list, by, at)
+  } };
 }
 
 export function captureProfile(
@@ -84,7 +118,7 @@ export function captureProfile(
     format: FORMAT, version: 1, id, library,
     ratings: record(previous?.ratings ?? [], ratings, by, now, null),
     preferences: record(previous?.preferences ?? [], preferences, by, now, undefined),
-    ...recordFriends(previous?.friends, data.friends, by, now)
+    ...recordFriends(previous?.friends, data.friends, by, now), ...captureProfiles(previous?.profiles, data.profiles, by, now)
   };
   validateCounts(document);
   return previous ? document : initialProfile(document);
@@ -130,12 +164,26 @@ function materializeRatings(rows: ProfileDocument['ratings']): PersonalRating[] 
   return ratings;
 }
 
-export function materializeProfile(document: ProfileDocument, existing: LibraryEntry[]): ProfileData {
+function materializeProfiles({ enabled, list }: ProfileList, existing: SharedProfiles['list']): SharedProfiles {
+  const local = new Map(existing.map(({ id, library }) => [id, library]));
+  const profiles = list.flatMap(({ key, value }) => {
+    if (!value) return [];
+    const library = materializeLibrary(value.library, local.get(key) ?? []);
+    requireValid(library.length <= MAX_LIBRARY_ENTRIES);
+    return [{ id: key, name: value.name, color: value.color, library }];
+  });
+  return { enabled: enabled.some(({ value }) => value), list: profiles };
+}
+
+export function materializeProfile(
+  document: ProfileDocument, existing: LibraryEntry[], others: SharedProfiles['list'] = []
+): ProfileData {
   const library = materializeLibrary(document.library, existing);
   const ratings = materializeRatings(document.ratings);
-  requireValid(library.length <= 10_000 && ratings.length <= MAX_RATINGS);
+  requireValid(library.length <= MAX_LIBRARY_ENTRIES && ratings.length <= MAX_RATINGS);
   const prefs = Object.fromEntries(document.preferences.map(({ key, value }) => [key, value]));
   const preferences = profilePreferences(normalizeSettings(prefs), prefs.prompt !== false);
   const friends = document.friends?.flatMap(({ value }) => value ?? []);
-  return { library, ratings, preferences, ...(friends ? { friends } : {}) };
+  const profiles = document.profiles && materializeProfiles(document.profiles, others);
+  return { library, ratings, preferences, ...(friends ? { friends } : {}), ...(profiles ? { profiles } : {}) };
 }

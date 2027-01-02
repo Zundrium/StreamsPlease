@@ -23,7 +23,7 @@
 
   const app = new AppSession();
   const { catalog, library, releases, preferences, progress, controls, layout, trailers, episodes, engine } = app;
-  const { sharing, room, together, presence, profile, deviceJoin, openLibrary, updates } = app;
+  const { sharing, room, together, presence, profile, deviceJoin, openLibrary, updates, libraryProfiles } = app;
   const details = $derived({
     libraryEntries: library.entries,
     loadSeriesLinks: catalog.loadSeriesLinks,
@@ -44,6 +44,16 @@
   const offer = $derived(presence.offer);
   const placement = $derived(layout.placement);
   const overVideo = $derived(layout.overVideo);
+
+  let profileRequests = $state(0);
+  let openProfiles = $state(false);
+
+  async function manageProfiles() {
+    openProfiles = true;
+    profileRequests++;
+    await app.navigate('account');
+    if (app.view !== 'account') openProfiles = false;
+  }
 
   onMount(() => mountWindow(app));
 </script>
@@ -71,6 +81,8 @@
     roomPeople={room.active ? room.roster.length : 0}
     onOpenDevices={() => (together.panel = 'devices')}
     vpn={app.vpn}
+    profiles={libraryProfiles}
+    onManageProfiles={() => void manageProfiles()}
     onOpenVpn={() => (together.panel = 'vpn')}
     onOpenRoom={() => (together.panel = 'room')}
     onOpenFriends={() => (together.panel = 'friends')}
@@ -89,8 +101,9 @@
     {/if}
     <div class="relative z-10 h-full min-h-0 {trailers.state && !layout.inline ? 'invisible pointer-events-none' : ''}">
       {#if app.view === 'library'}
-        {#key app.providers.revision}
+        {#key `${app.providers.revision}:${libraryProfiles.active.id}`}
           <LibraryPage
+            owner={libraryProfiles.enabled ? libraryProfiles.active : undefined}
             {...details} {...season}
             onSeasonLoaded={library.syncSeason}
             refreshLibraryShow={releases.refreshLibraryShow}
@@ -111,7 +124,7 @@
           />
         {/key}
       {:else if app.view === 'discovery'}
-        {#key app.providers.revision}
+        {#key `${app.providers.revision}:${libraryProfiles.active.id}`}
           <DiscoveryPage
             {...season}
             archiveEnabled={preferences.archive}
@@ -133,23 +146,27 @@
           <TitlesPage {...details} loadPopular={catalog.loadPopular} loadSeasons={catalog.loadSeasons} />
         {/key}
       {:else if app.view === 'account'}
-        <AccountSettingsPage
-          appVersion={engine.runtime?.appVersion}
-          onCheckForUpdate={updates.check}
-          torrentProviders={preferences.providers}
-          onTorrentProvidersChange={preferences.setProviders}
-          display={preferences.display}
-          preferHdr={preferences.preferHdr}
-          onHdrChange={preferences.setHdr}
-          preferredQuality={preferences.quality}
-          preferredSubtitleLanguage={preferences.language}
-          libraryEntries={library.entries}
-          onQualityChange={preferences.setQuality}
-          onSubtitleLanguageChange={preferences.setLanguage}
-          onLibraryImport={app.importLibrary}
-          openProviders={app.openProviders}
-          onOpenConsumed={() => (app.openProviders = false)}
-        />
+        {#key profileRequests}
+          <AccountSettingsPage
+            appVersion={engine.runtime?.appVersion}
+            onCheckForUpdate={updates.check}
+            torrentProviders={preferences.providers}
+            onTorrentProvidersChange={preferences.setProviders}
+            display={preferences.display}
+            preferHdr={preferences.preferHdr}
+            onHdrChange={preferences.setHdr}
+            preferredQuality={preferences.quality}
+            preferredSubtitleLanguage={preferences.language}
+            libraryEntries={library.entries}
+            onQualityChange={preferences.setQuality}
+            onSubtitleLanguageChange={preferences.setLanguage}
+            onLibraryImport={app.importLibrary}
+            openProviders={app.openProviders}
+            profiles={libraryProfiles}
+            {openProfiles}
+            onOpenConsumed={() => (app.openProviders = openProfiles = false)}
+          />
+        {/key}
       {:else}
         <PlayerPage
           {engine} {episodes} {progress} {layout} {controls} {sharing} {together}

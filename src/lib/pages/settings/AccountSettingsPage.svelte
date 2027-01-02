@@ -8,6 +8,7 @@
   import type { HdrDisplay } from '$lib/settings/hdr.svelte';
   import ProfileSettings from '$lib/social/components/ProfileSettings.svelte';
   import RatingsSettings from '$lib/pages/settings/RatingsSettings.svelte';
+  import LibraryProfiles from '$lib/pages/settings/LibraryProfiles.svelte';
   import UpdateSettings from '$lib/pages/settings/UpdateSettings.svelte';
   import SeedingSettingsPanel from '$lib/pages/settings/SeedingSettingsPanel.svelte';
   import ProviderConfiguration from '$lib/pages/settings/ProviderConfiguration.svelte';
@@ -27,6 +28,7 @@
     saveSettings,
     type CatalogProviderId
   } from '$lib/settings/preferences';
+  import type { ProfileChoices } from '$lib/library/profile-types';
   import type { LibraryBackupEntry, LibraryEntry } from '$lib/library/types';
   import type { PlaybackQuality, SubtitleLanguage } from '$lib/settings/types';
   import type { ConfiguredProvider, TorrentProviderPreference } from '$lib/torrent/types';
@@ -46,6 +48,8 @@
     onSubtitleLanguageChange,
     onLibraryImport,
     openProviders = false,
+    profiles,
+    openProfiles = false,
     onOpenConsumed = () => undefined
   }: {
     appVersion?: string;
@@ -62,6 +66,8 @@
     onSubtitleLanguageChange: (language: SubtitleLanguage) => void;
     onLibraryImport: (entries: LibraryBackupEntry[]) => Promise<{ failed: string[] }>;
     openProviders?: boolean;
+    profiles: ProfileChoices;
+    openProfiles?: boolean;
     onOpenConsumed?: () => void;
   } = $props();
 
@@ -257,12 +263,16 @@
   </SettingsSection>
 {/snippet}
 
-{#snippet account()}
+{#snippet account(active: boolean)}
   <ProfileSettings />
+
+  <LibraryProfiles {profiles} {active} focus={openProfiles} />
 
   <SettingsSection
     id="library-data-title" title="Library data"
-    description="Back up show IDs and your watched progress to a compact JSON file."
+    description={profiles.enabled
+      ? `Back up show IDs and watched progress to a compact JSON file. Export and import only use ${profiles.active.name}’s library.`
+      : 'Back up show IDs and your watched progress to a compact JSON file.'}
   >
     <div class="space-y-3">
       <div class="overflow-hidden rounded-3xl bg-(--bg-elevated)">
