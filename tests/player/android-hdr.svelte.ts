@@ -2,18 +2,36 @@ import { setImmediate as settle } from 'node:timers/promises';
 import type { TestContext } from 'node:test';
 import { EpisodeEngine } from '$lib/app/playback/episode-engine.svelte';
 import { SINTEL_MAGNET, torrentHandlers } from '$lib/backend/preview/torrent';
+import { VideoLayout } from '$lib/app/playback/video-layout.svelte';
 import type { MobileAction } from '$lib/player/android/actions';
 import type { HdrFormat } from '$lib/player/hdr';
 
 class AndroidFixture {
   readonly actions: MobileAction[] = [];
   formats: HdrFormat[] = ['hdr10'];
+  visible = $state(false);
+  backdropReply: Promise<unknown> = Promise.resolve();
+  private frames: (() => void)[] = [];
   readonly engine = new EpisodeEngine({
     solo: () => true,
     language: () => 'en', preferHdr: () => true, hdrFormats: async () => this.formats,
     margins: () => null, startPaused: () => true, onClear: () => undefined,
     trailerActive: () => false, trailerEvent: () => undefined, trailerProperty: () => undefined
   });
+  readonly layout = new VideoLayout(this.engine, {
+    playerVisible: () => this.visible, trailerVisible: () => false,
+    closeTrailer: () => undefined, revealControls: () => undefined
+  });
+
+  requestFrame = (run: () => void) => this.frames.push(run);
+
+  paint() {
+    for (const run of this.frames.splice(0)) run();
+  }
+
+  backdrops() {
+    return this.actions.flatMap(action => action.type === 'backdrop' ? action.value : []);
+  }
 
   invoke(command: string, args: { action: MobileAction }) {
     switch (command) {
@@ -31,6 +49,7 @@ class AndroidFixture {
     if (action.type === 'path') return torrentHandlers.stream_url({ id: 7, fileId: 0 });
     if (action.type === 'position') return 42;
     if (action.type === 'buffering') return false;
+    if (action.type === 'backdrop') return this.backdropReply;
     if (action.type === 'load') this.event('start-file');
   }
 
@@ -65,13 +84,15 @@ function replaceGlobal(t: TestContext, key: string, value: unknown) {
 export function androidFixture(t: TestContext) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000 });
   let fixture!: AndroidFixture;
-  const invoke = async (command: string, args: { action: MobileAction }) => fixture.invoke(command, args);
-  replaceGlobal(t, 'navigator', { userAgent: 'Android' });
-  replaceGlobal(t, 'window', { __TAURI_INTERNALS__: { invoke } });
-  const dispose = $effect.root(() => { fixture = new AndroidFixture(); });
+  let dispose: () => void;
   t.after(() => {
     dispose();
     fixture.engine.dispose();
   });
+  const invoke = async (command: string, args: { action: MobileAction }) => fixture.invoke(command, args);
+  replaceGlobal(t, 'navigator', { userAgent: 'Android' });
+  const requestAnimationFrame = (run: () => void) => fixture.requestFrame(run);
+  replaceGlobal(t, 'window', { __TAURI_INTERNALS__: { invoke }, requestAnimationFrame, setTimeout, clearTimeout });
+  dispose = $effect.root(() => { fixture = new AndroidFixture(); });
   return fixture;
 }

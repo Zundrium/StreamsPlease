@@ -23,6 +23,7 @@ internal class HdrOutput(activity: Activity, host: VideoOutputHost) : VideoOutpu
         get() = video.visible
         set(value) {
             video.visible = value
+            view.setBackgroundColor(if (value) Color.BLACK else Color.TRANSPARENT)
             subtitles.alpha = if (value) 1f else 0f
         }
     var aspect = 16.0 / 9.0

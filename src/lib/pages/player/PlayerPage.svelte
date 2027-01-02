@@ -90,7 +90,7 @@
   </RoomPreparing>
 {/snippet}
 
-<main class="h-full min-h-0 {engine.live && isTauri() ? 'bg-transparent' : 'bg-black'}">
+<main class="h-full min-h-0 {engine.live && isTauri() && layout.backdrop ? 'bg-transparent' : 'bg-black'}">
   <section
     bind:this={layout.video}
     class="video-surface relative h-full min-h-0 overflow-hidden {engine.live ? 'live' : ''}"

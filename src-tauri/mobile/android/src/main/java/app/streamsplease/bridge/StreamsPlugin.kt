@@ -119,6 +119,7 @@ class StreamsPlugin(private val activity: Activity) : Plugin(activity) {
         when (args.getString("type")) {
             "background" -> activity.moveTaskToBack(true)
             "awake" -> window.keepAwake(args.getBoolean("value"))
+            "backdrop" -> window.showBackdrop(args.getBoolean("value"))
             "fullscreen" -> window.showFullscreen(args.getBoolean("value"))
             else -> {
                 val player = video ?: return invoke.reject("The Android window is unavailable.")

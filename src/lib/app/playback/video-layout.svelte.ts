@@ -11,6 +11,8 @@ type LayoutBindings = {
   revealControls: () => void;
 };
 
+const BACKDROP_TIMEOUT_MS = 250;
+
 export class VideoLayout {
   private readonly engine: EpisodeEngine;
   private readonly bindings: LayoutBindings;
@@ -21,6 +23,7 @@ export class VideoLayout {
   video = $state<HTMLElement | null>(null);
   trailer = $state<HTMLElement | null>(null);
   fullscreen = $state(false);
+  backdrop = $state(!isAndroid());
   placement = $state<InlinePlacement | null>(null);
   readonly inline = $derived.by(() => Boolean(this.bindings.trailerVisible() && this.placement && !this.fullscreen));
   readonly overVideo = $derived.by(() => this.bindings.trailerVisible() ? !this.inline : this.bindings.playerVisible());
@@ -31,6 +34,7 @@ export class VideoLayout {
     $effect(() => this.observeViewport());
     $effect(() => this.observeAnchor());
     $effect(() => this.syncVisibility());
+    $effect(() => this.syncBackdrop());
     $effect(() => {
       if (this.fullscreen && !this.bindings.playerVisible() && !this.bindings.trailerVisible()) {
         untrack(() => void this.toggleFullscreen(false));
@@ -77,6 +81,32 @@ export class VideoLayout {
     if (!isTauri() || !this.engine.mpv.ready) return;
     if (player || trailer) this.frame(() => void this.sync());
     else void this.hide().catch(() => undefined);
+  }
+
+  private syncBackdrop() {
+    if (!isAndroid()) return;
+    if (this.overVideo) return this.openBackdrop();
+    this.frame(() => this.frame(() => {
+      if (!this.overVideo) void this.paintBackdrop(false);
+    }));
+  }
+
+  private openBackdrop() {
+    let open = true;
+    const uncover = () => {
+      if (open) this.backdrop = true;
+    };
+    const timer = window.setTimeout(uncover, BACKDROP_TIMEOUT_MS);
+    void this.paintBackdrop(true).then(uncover);
+    return () => {
+      open = false;
+      window.clearTimeout(timer);
+      this.backdrop = false;
+    };
+  }
+
+  private async paintBackdrop(value: boolean) {
+    await callBackend('mobile_player', { action: { type: 'backdrop', value } }).catch(() => undefined);
   }
 
   setAnchor(anchor: HTMLElement | null) {

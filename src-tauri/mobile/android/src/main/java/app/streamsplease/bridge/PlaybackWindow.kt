@@ -18,7 +18,7 @@ internal class PlaybackWindow(private val activity: Activity) {
     fun attach(webView: WebView) {
         webView.setBackgroundColor(Color.TRANSPARENT)
         val root = activity.findViewById<ViewGroup>(android.R.id.content)
-        root.setBackgroundColor(Color.rgb(17, 17, 17))
+        showBackdrop(false)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, window ->
             val padded = paddedInsets()
             val inset = window.getInsets(padded)
@@ -27,6 +27,11 @@ internal class PlaybackWindow(private val activity: Activity) {
             WindowInsetsCompat.Builder(window).setInsets(padded, Insets.NONE).build()
         }
         ViewCompat.requestApplyInsets(root)
+    }
+
+    fun showBackdrop(player: Boolean) {
+        val color = if (player) Color.BLACK else Color.rgb(17, 17, 17)
+        activity.findViewById<ViewGroup>(android.R.id.content).setBackgroundColor(color)
     }
 
     private fun paddedInsets(): Int {

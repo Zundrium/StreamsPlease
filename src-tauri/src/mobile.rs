@@ -50,6 +50,9 @@ pub enum MobileAction {
     Awake {
         value: bool,
     },
+    Backdrop {
+        value: bool,
+    },
     Fullscreen {
         value: bool,
     },
@@ -127,7 +130,8 @@ fn validate(action: &MobileAction, port: u16) -> Result<(), String> {
         Seek { seconds } => (0.0..=604_800.0).contains(seconds),
         Viewport { .. } => valid_viewport(action),
         Destroy | Stop | Path | Position | Buffering | Background => true,
-        Pause { .. } | Mute { .. } | Awake { .. } | Fullscreen { .. } => true,
+        Pause { .. } | Mute { .. } | Awake { .. } => true,
+        Backdrop { .. } | Fullscreen { .. } => true,
         _ => valid_settings(action),
     };
     valid

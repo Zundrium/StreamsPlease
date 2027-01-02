@@ -541,9 +541,7 @@ body {
 }
 
 .video-surface {
-  background:
-    radial-gradient(circle at 50% 30%, rgba(255, 255, 255, 0.08), transparent 38%),
-    #090909;
+  background: #000000;
 }
 
 .video-surface.live {
