@@ -23,7 +23,7 @@
   const standard = $derived(episodes.standard);
   const primary = 'bg-white text-black hover:bg-white/90';
   const secondary = 'bg-white/12 text-white hover:bg-white/20 hover:text-white';
-  const button = 'h-auto min-h-11 gap-2.5 px-5 py-2.5 motion-reduce:transition-none';
+  const button = 'h-auto min-h-11 gap-2.5 px-5 py-2.5 motion-reduce:transition-none in-data-television:min-h-9 in-data-television:gap-2 in-data-television:px-4 in-data-television:py-1.5';
 
   onDestroy(() => checks.next());
 
@@ -66,7 +66,7 @@
     <ArrowRightLeft class="size-4 @max-[27rem]:hidden" />
     <span>
       {label}
-      {#if info}<span class="mt-0.5 block text-xs font-normal opacity-75">{info}</span>{/if}
+      {#if info}<span class="mt-0.5 block text-xs font-normal opacity-75 in-data-television:mt-0 in-data-television:leading-tight">{info}</span>{/if}
     </span>
   </Button>
 {/snippet}

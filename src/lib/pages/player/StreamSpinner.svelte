@@ -108,4 +108,6 @@
   @container (height < 29rem) {
     .streams { --diameter: 4.25rem; }
   }
+
+  :global([data-television]) .streams { --diameter: 3.25rem; }
 </style>

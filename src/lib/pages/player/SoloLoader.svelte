@@ -83,7 +83,7 @@
         </div>
       </dl>
       <div class="buffer">
-        <Progress class="h-1.5 bg-white/12 [&_[data-slot=progress-indicator]]:bg-emerald-300 motion-reduce:[&_*]:transition-none"
+        <Progress class="h-1.5 in-data-television:h-1 bg-white/12 [&_[data-slot=progress-indicator]]:bg-emerald-300 motion-reduce:[&_*]:transition-none"
           value={buffer.bytes} max={buffer.target || 1} aria-label="Startup buffer" aria-valuetext={buffer.label} />
         <div class="mt-2 flex flex-wrap items-center justify-between gap-1 text-xs tabular-nums text-white/70">
           {#if current}
@@ -181,5 +181,17 @@
     .actions { grid-column: span 2; margin-top: 0; gap: .375rem; }
     dl { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: .5rem; }
     dl > div:nth-child(3)::before { display: none; }
+  }
+
+  :global([data-television]) .content { --gap: .5rem; max-width: 35rem; }
+  :global([data-television]) h2 { font-size: 1.125rem; margin-bottom: 0; }
+  :global([data-television]) .telemetry { max-width: 30rem; }
+  :global([data-television]) dd { font-size: 1rem; }
+  :global([data-television]) dl > div { gap: 0; }
+  :global([data-television]) .buffer { font-size: var(--text-xs); }
+
+  @container (height < 23rem) and (width >= 30rem) {
+    :global([data-television]) .content { max-width: 42rem; }
+    :global([data-television]) dl { row-gap: .375rem; }
   }
 </style>

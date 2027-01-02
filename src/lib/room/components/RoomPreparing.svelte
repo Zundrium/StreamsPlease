@@ -62,10 +62,10 @@
     {#if checking || room.canPlayAnyway}
       <div class="actions mt-6 flex shrink-0 flex-wrap justify-center gap-2">
         {#if checking}
-          <Button disabled={room.selfPhase !== 'ready' || self?.confirmed} onclick={room.confirm}>{self?.confirmed ? 'You are ready' : 'Ready'}</Button>
+          <Button class="in-data-television:h-9" disabled={room.selfPhase !== 'ready' || self?.confirmed} onclick={room.confirm}>{self?.confirmed ? 'You are ready' : 'Ready'}</Button>
         {/if}
         {#if room.canPlayAnyway}
-          <Button variant="ghost" class="bg-white/10 text-white hover:bg-white/20 hover:text-white" onclick={room.playAnyway}>Play anyway</Button>
+          <Button variant="ghost" class="bg-white/10 text-white hover:bg-white/20 hover:text-white in-data-television:h-9" onclick={room.playAnyway}>Play anyway</Button>
         {/if}
       </div>
     {/if}
@@ -81,4 +81,9 @@
     li { gap: .125rem; }
     p { margin-top: .125rem; }
   }
+
+  :global([data-television]) section { max-width: 27rem; }
+  :global([data-television]) h2 { font-size: 1.125rem; line-height: 1.4; }
+  :global([data-television]) :is(ul, .actions) { margin-top: .625rem; gap: .5rem; }
+  :global([data-television]) p { margin-top: .125rem; }
 </style>
