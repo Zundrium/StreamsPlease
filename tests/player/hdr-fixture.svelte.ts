@@ -57,7 +57,8 @@ class Fixture {
       engine: this.player.engine, preferences: this.preferences, room: this.room, trailers: this.player.trailers,
       get sharing() { return self.sharing; }, get view() { return self.view; },
       navigate: async (view: string) => { this.view = view; },
-      progress: { reset: noop, flush: noop, offerRating: noop },
+      progress: { reset: noop, restart: noop, flush: noop, offerRating: noop },
+      releases: { loadShow: async () => { throw new Error('offline'); } },
       together: { syncCurrentEpisode: noop, social: { notify: (message: string) => this.notices.push(message) } }
     } as unknown as ConstructorParameters<typeof EpisodeSession>[0];
   }

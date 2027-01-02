@@ -14,7 +14,7 @@ import type { TorrentLink } from '$lib/torrent/types';
 import { catalogPage, catalogPageId } from '$lib/torrent/providers';
 
 type Services = Pick<AppSession, 'sharing' | 'engine' | 'trailers' | 'progress' | 'view' | 'navigate' |
-  'room' | 'together' | 'catalog' | 'library' | 'ratings' | 'preferences' | 'releases' | 'layout' | 'openSlug'>;
+  'room' | 'together' | 'library' | 'ratings' | 'preferences' | 'releases' | 'layout' | 'openSlug'>;
 
 export class EpisodeSession {
   startPaused = false;
@@ -133,6 +133,7 @@ export class EpisodeSession {
   private begin(episode: Episode, startAt: number, origin: AppView, paused: boolean) {
     this.startPaused = paused;
     this.origin = origin;
+    if (!this.shown || episodePlaybackKey(this.shown) !== episodePlaybackKey(episode)) this.app.progress.restart();
     if (this.playing && episodePlaybackKey(this.playing) !== episodePlaybackKey(episode)) this.app.progress.offerRating();
     this.clear();
     this.opening = episode;
@@ -226,7 +227,7 @@ export class EpisodeSession {
     if (!preferences.enabled.length) return this.loadDetails(episode, isCurrent);
     const plan = await planNextEpisode(episode, {
       timezone: localTimezone(), preferredQuality: preferences.quality, libraryEntries: () => library.entries,
-      loadShow: releases.loadShow, isCurrent, onSeries: details => (progress.details = details)
+      loadShow: releases.loadShow, isCurrent, onSeries: details => progress.loaded(episode, details)
     });
     if (!plan) return;
     this.fromLibrary = plan.fromLibrary;
@@ -234,14 +235,10 @@ export class EpisodeSession {
   }
 
   private async loadDetails(episode: Episode, isCurrent: () => boolean) {
-    const { progress, ratings, catalog } = this.app;
-    if (!episode.anilistId || progress.entry?.episodeCount || !ratings.prompt) return;
-    const media = await catalog.loadMedia(episode.anilistId).catch(() => undefined);
-    if (!media || !isCurrent()) return;
-    progress.details = {
-      slug: episode.slug, title: episode.title, metadata_id: media.id, mal_id: media.idMal,
-      episode_count: media.episodes, status: media.status
-    };
+    const { progress, releases } = this.app;
+    if (progress.entry?.episodeCount) return;
+    const details = await releases.loadShow(episode.slug, localTimezone(), episode.anilistId).catch(() => undefined);
+    if (details && isCurrent()) progress.loaded(episode, details);
   }
 
   returnToDetails = () => {

@@ -7,6 +7,7 @@ import {
 import { matchLibrarySeries, matchLibraryShow, type LibraryIdentity } from '$lib/library/identity';
 import { librarySection } from '$lib/library/selectors';
 import {
+  finishEpisode,
   markSeriesWatched,
   setEpisodeProgress,
   setEpisodeWatched,
@@ -95,6 +96,10 @@ export class LibraryStore {
 
   setEpisodeWatched = (identity: LibraryIdentity, episode: string, watched: boolean): LibraryEntry | undefined => {
     return this.commitProgress(identity, setEpisodeWatched(this.entries, identity, episode, watched));
+  };
+
+  finishEpisode = (identity: LibraryIdentity, episode: string): LibraryEntry | undefined => {
+    return this.commitProgress(identity, finishEpisode(this.entries, identity, episode));
   };
 
   toggleEpisodeWatched = (slug: string, episode: string): LibraryEntry | undefined => {

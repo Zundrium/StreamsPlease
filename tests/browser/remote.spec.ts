@@ -207,7 +207,7 @@ test('the player pauses, seeks and shares its controls with the D-pad', async ({
   await expect(button(page, 'Play playback')).toBeFocused();
   await openAndCloseQueue(page);
   await press(page, 'Escape');
-  await expect(button(page, 'Add to library')).toBeVisible();
+  await expect(button(page, 'Remove from library')).toBeVisible();
 });
 
 async function openAndCloseAudioTracks(page: Page) {
@@ -229,7 +229,7 @@ test('track menus and the timeline work from the remote and Back hides the contr
   await press(page, 'Escape');
   await expect(focused(page)).toHaveCount(0);
   await press(page, 'Escape');
-  await expect(button(page, 'Add to library')).toBeVisible();
+  await expect(button(page, 'Remove from library')).toBeVisible();
 });
 
 test('the remote adjusts volume immediately after OK and closes only the slider with Back', async ({ page }) => {

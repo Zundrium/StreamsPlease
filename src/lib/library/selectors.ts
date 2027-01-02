@@ -2,6 +2,7 @@ import { airingBadge } from '$lib/catalog/airing';
 import type { LibraryEntry } from '$lib/library/types';
 import { MAX_EPISODES_PER_ENTRY } from '$lib/library/limits';
 import { sortEpisodeNumbers } from '$lib/library/episode-order';
+import { activeResumePoint } from '$lib/library/resume';
 
 export function watchedCount(entry: LibraryEntry): number {
   const available = new Set(entry.availableEpisodes);
@@ -44,19 +45,18 @@ export function canMarkSeriesWatched(status: string | undefined, count: number |
 
 export type LibrarySection = 'watching' | 'backlog' | 'completed';
 
+function missesEpisodes({ status, episodeCount, watchedEpisodes }: LibraryEntry): boolean {
+  return status === 'FINISHED' && !!episodeCount && watchedEpisodes.length < episodeCount;
+}
+
 export function librarySection(entry: LibraryEntry): LibrarySection | undefined {
   if (!entry.following) {
     return entry.discoveryVerdict === 'love' || entry.discoveryVerdict === 'maybe'
       ? 'backlog'
       : undefined;
   }
-  if (!entry.watchedEpisodes.length) return 'backlog';
-  if (
-    !isSeriesComplete(entry) ||
-    (entry.status === 'FINISHED' && entry.episodeCount && entry.watchedEpisodes.length < entry.episodeCount)
-  ) {
-    return 'watching';
-  }
+  if (!entry.watchedEpisodes.length) return activeResumePoint(entry.resumePoint, []) ? 'watching' : 'backlog';
+  if (!isSeriesComplete(entry) || missesEpisodes(entry)) return 'watching';
   return nextUnwatchedEpisode(entry) ? 'watching' : 'completed';
 }
 

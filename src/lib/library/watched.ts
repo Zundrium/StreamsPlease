@@ -12,7 +12,7 @@ import {
 } from '$lib/library/identity';
 import { deepEqual } from '$lib/shared/equality';
 import { sortEpisodeNumbers } from '$lib/library/episode-order';
-import { activeResumePoint } from '$lib/library/resume';
+import { activeResumePoint, hasEpisode, savedEpisode } from '$lib/library/resume';
 import { canMarkSeriesWatched, librarySection } from '$lib/library/selectors';
 import { pageSlug } from '$lib/library/validation';
 import { entryFromShow } from '$lib/library/metadata';
@@ -24,11 +24,31 @@ export function setEpisodeWatched(
   const { index } = matchLibrarySeries(entries, identity.anilistId, identity.slug);
   if (index < 0) return entries;
   const entry = entries[index];
-  if (entry.watchedEpisodes.includes(episode) === watched) return entries;
-  const watchedEpisodes = watched
-    ? [...entry.watchedEpisodes, episode]
-    : entry.watchedEpisodes.filter(value => value !== episode);
-  return replaceAt(entries, index, withWatchedEpisodes(entry, watchedEpisodes, now));
+  const label = savedEpisode(entry, episode);
+  const unchanged = watched ? entry.watchedEpisodes.includes(label) : !hasEpisode(entry.watchedEpisodes, label);
+  if (unchanged) return entries;
+  const others = entry.watchedEpisodes.filter(value => !hasEpisode([label], value));
+  return replaceAt(entries, index, withWatchedEpisodes(entry, watched ? [...others, label] : others, now));
+}
+
+function episodesThrough(entry: LibraryEntry, episode: string) {
+  const label = savedEpisode(entry, episode);
+  const last = Number(episodeNumberKey(label));
+  const earlier = entry.availableEpisodes.filter(value => Number(episodeNumberKey(value)) < last);
+  return new Map([...earlier, label].map(value => [episodeNumberKey(value), value]));
+}
+
+export function finishEpisode(
+  entries: LibraryEntry[], identity: LibraryIdentity, episode: string, now = new Date().toISOString()
+): LibraryEntry[] {
+  const { index, entry } = matchLibrarySeries(entries, identity.anilistId, identity.slug);
+  if (!entry) return entries;
+  const finished = episodesThrough(entry, episode);
+  const others = entry.watchedEpisodes.filter(value => !finished.has(episodeNumberKey(value)));
+  const watchedEpisodes = sortEpisodeNumbers([...others, ...finished.values()]);
+  const unchanged = watchedEpisodes.length === entry.watchedEpisodes.length &&
+    watchedEpisodes.every(value => entry.watchedEpisodes.includes(value));
+  return unchanged ? entries : replaceAt(entries, index, withWatchedEpisodes(entry, watchedEpisodes, now));
 }
 
 function verifiedIndex(entries: LibraryEntry[], details: ShowDetails, show: ScheduleShow) {
@@ -105,7 +125,7 @@ export function toggleEpisodeWatched(
 ): LibraryEntry[] {
   const { index } = matchLibrarySeries(entries, identity.anilistId, identity.slug);
   if (index < 0) return entries;
-  return setEpisodeWatched(entries, identity, episode, !entries[index].watchedEpisodes.includes(episode), now);
+  return setEpisodeWatched(entries, identity, episode, !hasEpisode(entries[index].watchedEpisodes, episode), now);
 }
 
 export function setEpisodeProgress(

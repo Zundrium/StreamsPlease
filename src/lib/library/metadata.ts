@@ -10,6 +10,7 @@ import type {
 import type { DiscoveryVerdict, LibraryEntry } from '$lib/library/types';
 import { deepEqual } from '$lib/shared/equality';
 import { unique, sortEpisodeNumbers } from '$lib/library/episode-order';
+import { episodeNumberKey } from '$lib/catalog/episode-metadata';
 import { isSeriesComplete } from '$lib/library/selectors';
 import { optionalString, optionalScore, optionalId, myAnimeListId } from '$lib/library/validation';
 
@@ -85,8 +86,8 @@ function seriesArtwork(details: ShowDetails, show: ScheduleShow, previous?: Libr
 }
 
 function episodeSchedule(details: ShowDetails, previous: LibraryEntry | undefined, now: string) {
-  const fallback = details.providerWarnings?.length ? previous?.availableEpisodes ?? [] : [];
   const labels = Object.values(details.episode ?? {}).map(release => release.episode);
+  const fallback = details.providerWarnings?.length || !labels.length ? previous?.availableEpisodes ?? [] : [];
   const availableEpisodes = sortEpisodeNumbers(unique([...fallback, ...labels]));
   const airing = airingFields(previous, availableEpisodes, {
     status: details.status,
@@ -103,10 +104,19 @@ function savedChoices(previous: LibraryEntry | undefined, now: string) {
     libraryDismissed: previous?.libraryDismissed,
     discoveryVerdict: previous?.discoveryVerdict,
     checkedAt: previous?.checkedAt,
-    watchedEpisodes: previous?.watchedEpisodes ?? [],
-    resumePoint: previous?.resumePoint,
     addedAt: previous?.addedAt ?? now,
     updatedAt: now
+  };
+}
+
+function savedProgress(previous: LibraryEntry | undefined, availableEpisodes: string[]) {
+  const known = new Set(availableEpisodes);
+  const labels = new Map(availableEpisodes.map(label => [episodeNumberKey(label), label]));
+  const current = (label: string) => known.has(label) ? label : labels.get(episodeNumberKey(label)) ?? label;
+  const point = previous?.resumePoint;
+  return {
+    watchedEpisodes: unique((previous?.watchedEpisodes ?? []).map(current)),
+    resumePoint: point && { ...point, episode: current(point.episode) }
   };
 }
 
@@ -114,13 +124,15 @@ export function entryFromShow(
   details: ShowDetails, show: ScheduleShow, day?: DayName,
   previous?: LibraryEntry, now = new Date().toISOString()
 ): LibraryEntry {
+  const schedule = episodeSchedule(details, previous, now);
   return {
     ...seriesIdentity(details, show, previous),
     ...seriesArtwork(details, show, previous),
     ...savedChoices(previous, now),
     day: day ?? previous?.day,
     airingTime: show.time || previous?.airingTime,
-    ...episodeSchedule(details, previous, now)
+    ...schedule,
+    ...savedProgress(previous, schedule.availableEpisodes)
   };
 }
 

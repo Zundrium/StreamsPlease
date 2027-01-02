@@ -6,7 +6,7 @@ import { deepEqual } from '$lib/shared/equality';
 import { optionalId, pageSlug } from '$lib/library/validation';
 import { entryFromShow, entryFromDiscovery } from '$lib/library/metadata';
 
-type SharedSeries = Pick<LibraryEntry, 'slug' | 'anilistId' | 'title' | 'imageUrl'> & { episode?: string };
+type SharedSeries = Pick<LibraryEntry, 'slug' | 'anilistId' | 'title' | 'imageUrl'> & { episode?: string; movie?: boolean };
 
 export function syncLibraryShow(
   entries: LibraryEntry[], details: ShowDetails, show: ScheduleShow,
@@ -32,7 +32,8 @@ function newSharedEntry(
   }
   return {
     slug, title, imageUrl, anilistId, following: true, watchedEpisodes: [],
-    availableEpisodes: series.episode ? [series.episode] : [], addedAt: now, updatedAt: now
+    availableEpisodes: series.episode ? [series.episode] : [], addedAt: now, updatedAt: now,
+    ...(series.movie ? { episodeCount: 1 } : {})
   };
 }
 
