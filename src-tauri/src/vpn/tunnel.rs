@@ -41,14 +41,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(10);
 const LINGER: Duration = Duration::from_secs(10);
 // One round trip carries at most one buffer, so these sizes cap the speed of each peer. Unused parts take no memory.
-#[cfg(desktop)]
 const RECEIVE_BUFFER: usize = 3840 * 1024;
-#[cfg(not(desktop))]
-const RECEIVE_BUFFER: usize = 1920 * 1024;
-#[cfg(desktop)]
 const SEND_BUFFER: usize = 256 * 1024;
-#[cfg(not(desktop))]
-const SEND_BUFFER: usize = 64 * 1024;
 const LINK_BUFFER: usize = 4 * 1024 * 1024;
 const DATAGRAM_BUFFER: usize = 8 * 1024;
 const MAX_DATAGRAM: usize = 65_535;

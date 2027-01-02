@@ -614,7 +614,7 @@ async fn measure(round_trip: u64, buffer: usize, idle: u16) {
 #[ignore = "takes minutes and needs an optimized build"]
 async fn measures_the_speed_of_one_peer() {
     for round_trip in [50, 100, 200] {
-        for kilobytes in [128, 1024, 1920, 3840] {
+        for kilobytes in [128, 1024, 3840] {
             measure(round_trip, kilobytes * 1024, 0).await;
         }
     }
