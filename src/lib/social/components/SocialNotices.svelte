@@ -1,5 +1,6 @@
 <script lang="ts">
   import { AlertCircle, Check, X } from '@lucide/svelte';
+  import { isTelevision } from '$lib/backend/invoke';
   import { Button } from '$lib/ui/button';
   import { Card } from '$lib/ui/card';
   import { Spinner } from '$lib/ui/spinner';
@@ -16,6 +17,7 @@
     if (inline) return 'shrink-0 border-t border-(--text)/10 pt-2 empty:hidden';
     const floating = 'fixed z-90 max-h-[calc(100vh-6rem)] w-84 max-w-[calc(100vw-2.5rem)]';
     if (together.panel) return floating + ' right-4 top-5 lg:max-w-[calc(50vw-18rem)]';
+    if (centered && isTelevision() && !request) return floating + ' right-[calc(var(--safe-x)+4.5rem)] top-[calc(var(--safe-y)+4rem)]';
     if (centered) return floating + ' left-1/2 top-38 -translate-x-1/2 roomy:top-20';
     return floating + (switching ? ' left-1/2 top-20 -translate-x-1/2' : ' right-5 top-20');
   });
@@ -81,7 +83,9 @@
         <Check class="size-4 shrink-0 text-chart-2" />
       {/if}
       <span class="min-w-0 flex-1 break-words">{social.notice.text}</span>
-      <Button variant="ghost" size="icon" class="size-7" aria-label="Dismiss notification" onclick={() => (social.notice = null)}><X class="size-3.5" /></Button>
+      {#if !isTelevision() || social.notice.error}
+        <Button variant="ghost" size="icon" class="size-7" aria-label="Dismiss notification" onclick={() => (social.notice = null)}><X class="size-3.5" /></Button>
+      {/if}
     </Card>
   {:else if together.waiting && !together.panel && !centered}
     <Button variant="surface"

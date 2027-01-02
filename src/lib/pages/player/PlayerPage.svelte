@@ -31,6 +31,7 @@
   const shownEpisode = $derived(episodes.shown);
   const loading = $derived(episodes.loadingSolo && !sharing.preparing);
   const soloTV = $derived(isTelevision() && sharing.solo && !sharing.idle);
+  const tvPreparing = $derived(isTelevision() && sharing.preparing);
   const chromeVisible = $derived(sharing.preparing || controls.visible);
   const playback = $derived(engine.playback);
   const playerJoinOffer = $derived(presence.joinOffer);
@@ -81,6 +82,14 @@
   </Button>
 {/snippet}
 
+{#snippet roomProgress()}
+  <RoomPreparing fileBytes={current?.video.length ?? 0}>
+    {#if sharing.host && (episodes.alternate || episodes.standard)}
+      <div class="@container mt-3 shrink-0"><ReleaseActions {episodes} /></div>
+    {/if}
+  </RoomPreparing>
+{/snippet}
+
 <main class="h-full min-h-0 {engine.live && isTauri() ? 'bg-transparent' : 'bg-black'}">
   <section
     bind:this={layout.video}
@@ -94,16 +103,20 @@
       <Button data-remote-skip variant="ghost" class="absolute inset-0 z-0 h-auto w-full rounded-none bg-transparent hover:bg-transparent" aria-label={playback.paused ? 'Play' : 'Pause'} onclick={controls.press}></Button>
     {/if}
 
-    {#if loading && shownEpisode}
+    {#if (loading && shownEpisode) || tvPreparing}
       <div class="player-vignette absolute inset-0 bg-black/45" aria-hidden="true"></div>
       <div class="player-chrome absolute inset-x-0 top-(--bar-height) bottom-(--chrome-bottom) z-20 flex flex-col text-white">
         <div class="player-panels loading-header flex items-start justify-between gap-2 px-4 py-2 sm:gap-6 roomy:px-6 roomy:py-4">
           {@render nowPlaying()}
           {@render queueButton()}
         </div>
-        {#key shownEpisode.magnet}
-          <SoloLoader {engine} {episodes} episode={shownEpisode} />
-        {/key}
+        {#if tvPreparing}
+          <div class="flex min-h-0 flex-1 px-(--safe-x)">{@render roomProgress()}</div>
+        {:else if shownEpisode}
+          {#key shownEpisode.magnet}
+            <SoloLoader {engine} {episodes} episode={shownEpisode} />
+          {/key}
+        {/if}
       </div>
     {:else}
       <div class="player-chrome pointer-events-none absolute inset-0 z-10 text-white transition-opacity duration-300 {chromeVisible ? 'opacity-100' : 'opacity-0'}" inert={!chromeVisible}>
@@ -125,11 +138,7 @@
 
           <div class="flex min-h-0 min-w-0 {sharing.idle || sharing.preparing ? 'flex-1' : 'max-roomy:hidden'}">
             {#if sharing.preparing}
-              <RoomPreparing fileBytes={current?.video.length ?? 0}>
-                {#if sharing.host && (episodes.alternate || episodes.standard)}
-                  <div class="@container mt-3 shrink-0"><ReleaseActions {episodes} /></div>
-                {/if}
-              </RoomPreparing>
+              {@render roomProgress()}
             {:else if sharing.idle}
               <div class="no-scrollbar pointer-events-auto flex max-h-full w-full overflow-y-auto">
                 <div class="m-auto flex w-full max-w-md flex-col items-center gap-4 py-4">
@@ -156,7 +165,7 @@
       {#if !sharing.preparing}<EpisodeStatus {engine} {episodes} {sharing} {livePeers} {downloadSpeedLabel} />{/if}
     {/if}
 
-    {#if current && !loading}
+    {#if current && !loading && !tvPreparing}
       {#if playback.paused && engine.phase === 'ready' && !sharing.waitingLabel && !sharing.preparing}
         <Button data-remote-skip size="icon" class="absolute left-1/2 top-1/2 z-10 size-16 -translate-x-1/2 -translate-y-1/2 shadow-xl transition-opacity duration-300 {controls.visible ? 'opacity-100' : 'pointer-events-none opacity-0'}" aria-label="Play" onclick={() => void controls.toggle()}><Play class="size-7" fill="currentColor" /></Button>
       {/if}

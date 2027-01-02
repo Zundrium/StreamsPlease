@@ -1,9 +1,10 @@
 import type { Page } from '@playwright/test';
 import { button, expect, test, view } from './preview';
 
-async function episode(page: Page) {
+async function episode(page: Page, tv = false) {
   await view(page, 'Search');
   const search = page.getByLabel('Search anime', { exact: true });
+  if (tv) await search.press('Enter');
   await search.fill('Fool Night');
   await search.press('Enter');
   await button(page, 'Open Fool Night').click();
@@ -39,4 +40,20 @@ test('room progress includes each viewer’s own transfer and the shared seed es
   await expect(rows.filter({ hasText: 'Mika' })).toContainText(/peers?.*KiB\/s/);
   await expect(button(page, 'Play anyway')).toBeInViewport({ ratio: 1 });
   await expect(button(page, 'Try different release')).toHaveCount(0);
+});
+
+test('TV room preparation keeps all three progress rows and the queue in reach', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 540 });
+  await page.goto('/?tv&social=visitors&loading=demo');
+  await view(page, 'Player');
+  await expect(button(page, 'Room, 3 people')).toBeVisible();
+  await episode(page, true);
+  const rows = page.getByRole('list', { name: 'Everyone’s progress' });
+  await expect(rows.getByRole('progressbar')).toHaveCount(3);
+  await expect(button(page, 'Open queue')).toBeVisible();
+  for (const [width, height] of [[960, 540], [1280, 720], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => rows.evaluate(list => list.scrollHeight - list.clientHeight)).toBe(0);
+    await expect(button(page, 'Play anyway')).toBeInViewport({ ratio: 1 });
+  }
 });
