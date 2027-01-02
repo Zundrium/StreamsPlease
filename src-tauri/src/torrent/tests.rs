@@ -7,7 +7,7 @@ use librqbit::{
     AddTorrent, AddTorrentOptions, Api, Session, SessionOptions,
 };
 
-use tokio::net::TcpListener;
+use tokio::{io::AsyncWriteExt, net::TcpListener};
 
 use super::{
     engine::{EngineSlot, TorrentEngine},
@@ -205,6 +205,32 @@ async fn a_blocked_vpn_keeps_the_engine_from_reaching_peers_directly() {
     assert!(proxy.is_some());
     assert!(!reaches_peer(proxy).await);
     assert!(reaches_peer(None).await);
+}
+
+async fn keeps_quiet_connection(peer: &TcpListener, hash: &str) -> bool {
+    let (mut stream, _) = peer.accept().await.unwrap();
+    let hash: Id20 = hash.parse().unwrap();
+    let protocol = b"\x13BitTorrent protocol\0\0\0\0\0\0\0\0";
+    let handshake = [&protocol[..], &hash.0, &[b'p'; 20]].concat();
+    stream.write_all(&handshake).await.unwrap();
+    let mut ignored = tokio::io::sink();
+    let closing = tokio::io::copy(&mut stream, &mut ignored);
+    let waited = tokio::time::timeout(Duration::from_secs(12), closing).await;
+    waited.is_err()
+}
+
+#[tokio::test]
+async fn a_quiet_peer_stays_connected() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("source");
+    let (hash, bytes) = create_season(&source, &[(1, 20000)], |_| "1.mkv".into()).await;
+    let media = root.path().join("media");
+    std::fs::create_dir_all(&media).unwrap();
+    let api = restore_api(root.path(), &media, None).await.unwrap();
+    let peer = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    add_with_peer(&api, &hash, bytes, peer.local_addr().unwrap()).await;
+    assert!(keeps_quiet_connection(&peer, &hash).await);
+    api.session().stop().await;
 }
 
 fn direct_engine(api: &Api) -> Arc<EngineSlot> {

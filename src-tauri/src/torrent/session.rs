@@ -23,6 +23,8 @@ use crate::{
 };
 
 const PROXIED_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+// Peers send a sign of life every two minutes, so a shorter wait drops seeders that are only quiet.
+const QUIET_PEER_TIMEOUT: Duration = Duration::from_secs(130);
 
 type Opened = Result<TorrentState, String>;
 type Parts = (TorrentEngine, StreamServer);
@@ -156,8 +158,9 @@ impl SessionFiles {
         SessionOptions {
             disable_dht: tunnelled,
             socks_proxy_url: self.proxy.clone(),
-            peer_opts: tunnelled.then(|| PeerConnectionOptions {
-                connect_timeout: Some(PROXIED_CONNECT_TIMEOUT),
+            peer_opts: Some(PeerConnectionOptions {
+                connect_timeout: tunnelled.then_some(PROXIED_CONNECT_TIMEOUT),
+                read_write_timeout: Some(QUIET_PEER_TIMEOUT),
                 ..Default::default()
             }),
             ..Default::default()

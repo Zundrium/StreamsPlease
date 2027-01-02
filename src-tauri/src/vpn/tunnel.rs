@@ -40,11 +40,11 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(10);
 const LINGER: Duration = Duration::from_secs(10);
-// One round trip carries at most one buffer, so these sizes cap the speed of each peer. TVs have little memory.
+// One round trip carries at most one buffer, so these sizes cap the speed of each peer. Unused parts take no memory.
 #[cfg(desktop)]
-const RECEIVE_BUFFER: usize = 1024 * 1024;
+const RECEIVE_BUFFER: usize = 3840 * 1024;
 #[cfg(not(desktop))]
-const RECEIVE_BUFFER: usize = 128 * 1024;
+const RECEIVE_BUFFER: usize = 1920 * 1024;
 #[cfg(desktop)]
 const SEND_BUFFER: usize = 256 * 1024;
 #[cfg(not(desktop))]
@@ -115,6 +115,7 @@ pub(super) struct Stack {
     pub(super) interface: Interface,
     pub(super) sockets: SocketSet<'static>,
     pub(super) dns: SocketHandle,
+    pub(super) receive_buffer: usize,
     packets: Packets,
     closing: Vec<(SocketHandle, Instant)>,
     next_port: u16,
@@ -151,13 +152,13 @@ fn add_route(interface: &mut Interface, gateway: IpAddr) {
 impl Stack {
     fn new(config: &TunnelConfig) -> Self {
         let mut packets = Packets::new(config.mtu);
-        let servers: Vec<IpAddress> = config.dns.iter().map(|ip| (*ip).into()).collect();
         let mut sockets = SocketSet::new(Vec::new());
-        let dns = sockets.add(dns::Socket::new(&servers, Vec::new()));
+        let dns = sockets.add(dns_socket(config));
         Self {
             interface: open_interface(config, &mut packets),
             sockets,
             dns,
+            receive_buffer: RECEIVE_BUFFER,
             packets,
             closing: Vec::new(),
             next_port: FIRST_PORT + (random_seed() % 16_000) as u16,
@@ -199,7 +200,7 @@ impl Stack {
         if address.is_ipv6() && !self.ipv6 {
             return Err(io::ErrorKind::NetworkUnreachable.into());
         }
-        let mut socket = tcp_socket();
+        let mut socket = tcp_socket(self.receive_buffer);
         let port = self.port();
         socket
             .connect(self.interface.context(), address, port)
@@ -231,9 +232,14 @@ impl Stack {
     }
 }
 
-fn tcp_socket() -> tcp::Socket<'static> {
+fn dns_socket(config: &TunnelConfig) -> dns::Socket<'static> {
+    let servers: Vec<IpAddress> = config.dns.iter().map(|ip| (*ip).into()).collect();
+    dns::Socket::new(&servers, Vec::new())
+}
+
+fn tcp_socket(receive_buffer: usize) -> tcp::Socket<'static> {
     let mut socket = tcp::Socket::new(
-        tcp::SocketBuffer::new(vec![0; RECEIVE_BUFFER]),
+        tcp::SocketBuffer::new(vec![0; receive_buffer]),
         tcp::SocketBuffer::new(vec![0; SEND_BUFFER]),
     );
     socket.set_congestion_control(tcp::CongestionControl::Cubic);

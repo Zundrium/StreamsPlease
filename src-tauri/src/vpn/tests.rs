@@ -1,11 +1,23 @@
-use std::{net::SocketAddr, path::Path, time::Duration};
+use std::{
+    collections::VecDeque,
+    future::poll_fn,
+    net::SocketAddr,
+    path::Path,
+    sync::Arc,
+    task::Poll,
+    time::{Duration, Instant},
+};
 
 use boringtun::{
     noise::{Tunn, TunnResult},
     x25519::{PublicKey, StaticSecret},
 };
 use serde_json::{json, Value};
-use smoltcp::wire::{IpProtocol, Ipv4Packet, Ipv4Repr, TcpControl, TcpPacket, TcpRepr, UdpPacket};
+use smoltcp::{
+    iface::SocketHandle,
+    socket::tcp,
+    wire::{IpProtocol, Ipv4Packet, Ipv4Repr, TcpControl, TcpPacket, TcpRepr, UdpPacket},
+};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpStream, UdpSocket},
@@ -17,6 +29,7 @@ use super::{
     proxy::Gateway,
     store::VpnState,
     trackers::{announce_answer, announce_request},
+    tunnel::{Tunnel, TunnelStream},
     *,
 };
 
@@ -461,4 +474,152 @@ fn an_unreadable_saved_torrent_is_only_dropped_for_the_vpn() {
     assert!(damaged.exists());
     route_saved(directory.path(), true).unwrap();
     assert!(!damaged.exists());
+}
+
+struct DelayedLink {
+    ends: [std::net::UdpSocket; 2],
+    clients: [Option<SocketAddr>; 2],
+    queues: [VecDeque<(Instant, Vec<u8>)>; 2],
+    delay: Duration,
+}
+
+impl DelayedLink {
+    fn start(round_trip: Duration) -> [String; 2] {
+        let ends = [Self::end(), Self::end()];
+        let addresses = [&ends[0], &ends[1]].map(|end| end.local_addr().unwrap().to_string());
+        let link = Self {
+            ends,
+            clients: [None; 2],
+            queues: Default::default(),
+            delay: round_trip / 2,
+        };
+        std::thread::spawn(move || link.run());
+        addresses
+    }
+
+    fn end() -> std::net::UdpSocket {
+        let end = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        end.set_nonblocking(true).unwrap();
+        let buffer = socket2::SockRef::from(&end).set_recv_buffer_size(16 << 20);
+        buffer.unwrap();
+        end
+    }
+
+    fn run(mut self) {
+        let mut datagram = vec![0; 65_535];
+        loop {
+            for side in 0..2 {
+                self.receive(side, &mut datagram);
+                self.deliver(side);
+            }
+            std::thread::sleep(Duration::from_micros(100));
+        }
+    }
+
+    fn receive(&mut self, side: usize, datagram: &mut [u8]) {
+        while let Ok((size, client)) = self.ends[side].recv_from(datagram) {
+            self.clients[side] = Some(client);
+            let due = Instant::now() + self.delay;
+            self.queues[1 - side].push_back((due, datagram[..size].to_vec()));
+        }
+    }
+
+    fn deliver(&mut self, side: usize) {
+        let queue = &mut self.queues[side];
+        let now = Instant::now();
+        let due = queue.iter().take_while(|(due, _)| *due <= now).count();
+        for (_, datagram) in queue.drain(..due) {
+            if let Some(client) = self.clients[side] {
+                let _ = self.ends[side].send_to(&datagram, client);
+            }
+        }
+    }
+}
+
+struct Swarm {
+    seeder: Arc<Tunnel>,
+    leecher: Arc<Tunnel>,
+}
+
+impl Swarm {
+    fn start(round_trip: Duration) -> Self {
+        let [near, far] = DelayedLink::start(round_trip);
+        let mut seeder = TunnelConfig::parse(&document(&far)).unwrap();
+        seeder.private_key = SERVER_KEY;
+        seeder.public_key = *PublicKey::from(&StaticSecret::from(CLIENT_KEY)).as_bytes();
+        seeder.addresses = vec![(SITE.into(), 24)];
+        Self {
+            seeder: Tunnel::start(seeder),
+            leecher: Tunnel::start(TunnelConfig::parse(&document(&near)).unwrap()),
+        }
+    }
+
+    async fn connect(&self, port: u16) -> (TunnelStream, SocketHandle) {
+        let buffer = |size| tcp::SocketBuffer::new(vec![0; size]);
+        let mut socket = tcp::Socket::new(buffer(4096), buffer(8 << 20));
+        socket.listen(port).unwrap();
+        let handle = self.seeder.lock().sockets.add(socket);
+        let connecting = self.leecher.connect((SITE, port).into());
+        (connecting.await.unwrap(), handle)
+    }
+
+    async fn speed(&self) -> f64 {
+        let (mut stream, handle) = self.connect(6881).await;
+        let seeding = tokio::spawn(Self::seed(self.seeder.clone(), handle));
+        received(&mut stream, Duration::from_secs(2)).await;
+        let speed = received(&mut stream, Duration::from_secs(6)).await;
+        seeding.abort();
+        speed
+    }
+
+    async fn seed(seeder: Arc<Tunnel>, handle: SocketHandle) {
+        poll_fn(|cx| {
+            let mut stack = seeder.lock();
+            let socket = stack.sockets.get_mut::<tcp::Socket>(handle);
+            while socket.can_send() {
+                socket.send_slice(&[1; 65_536]).unwrap();
+            }
+            socket.register_send_waker(cx.waker());
+            seeder.wake();
+            Poll::<()>::Pending
+        })
+        .await
+    }
+}
+
+async fn received(stream: &mut TunnelStream, period: Duration) -> f64 {
+    let (started, mut bytes) = (Instant::now(), 0);
+    let mut chunk = [0; 8192];
+    while started.elapsed() < period {
+        bytes += stream.read(&mut chunk).await.unwrap();
+    }
+    bytes as f64 / started.elapsed().as_secs_f64() / f64::from(1 << 20)
+}
+
+async fn measure(round_trip: u64, buffer: usize, idle: u16) {
+    let swarm = Swarm::start(Duration::from_millis(round_trip));
+    swarm.leecher.lock().receive_buffer = buffer;
+    let mut quiet = Vec::new();
+    for port in 0..idle {
+        quiet.push(swarm.connect(7000 + port).await);
+    }
+    let speed = swarm.speed().await;
+    let kilobytes = buffer / 1024;
+    println!("{round_trip} ms, {kilobytes} KiB, {idle} idle: {speed:.1} MiB/s");
+    swarm.seeder.stop();
+    swarm.leecher.stop();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "takes minutes and needs an optimized build"]
+async fn measures_the_speed_of_one_peer() {
+    for round_trip in [50, 100, 200] {
+        for kilobytes in [128, 1024, 1920, 3840] {
+            measure(round_trip, kilobytes * 1024, 0).await;
+        }
+    }
+    for round_trip in [0, 50] {
+        measure(round_trip, 1 << 20, 0).await;
+        measure(round_trip, 1 << 20, 100).await;
+    }
 }
