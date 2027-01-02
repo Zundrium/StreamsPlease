@@ -125,6 +125,10 @@ function pieceSpan(stats: TorrentStats, pieceLength: number, fileStart: number, 
   };
 }
 
+export function videoDownloaded(stats: TorrentStats | null, torrent: CurrentTorrent | null): boolean {
+  return Boolean(torrent && stats && (stats.finished || (stats.file_bytes ?? 0) >= torrent.video.length));
+}
+
 export function bufferedSecondsAhead(
   torrentStats: TorrentStats | null,
   torrent: CurrentTorrent | null,

@@ -29,6 +29,14 @@ export function anotherRelease(request: EpisodePlaybackRequest) {
   if (next) return withRelease(request, next, choices.filter(source => source !== next));
 }
 
+export function lowerRelease(request: EpisodePlaybackRequest) {
+  const choices = alternatives(request);
+  const lower = choices.filter(source => Number(source.quality) > 0 && Number(source.quality) < Number(request.quality))
+    .sort((left, right) => Number(right.quality) - Number(left.quality));
+  const next = lower.find(source => source.seeders !== 0) ?? lower[0];
+  if (next) return withRelease(request, next, choices.filter(source => source !== next));
+}
+
 export function standardRelease(request: EpisodePlaybackRequest, quality: PlaybackQuality) {
   if (!request.hdr) return;
   const choices = alternatives(request).filter(source => !source.hdr);

@@ -4,7 +4,7 @@ import type { AppView } from '$lib/app/navigation';
 import { Generation } from '$lib/async/generation';
 import { titlePage } from '$lib/catalog/normalize';
 import { episodePlaybackKey, planNextEpisode } from '$lib/player/episodes/next-episode';
-import { anotherRelease, standardRelease, withRelease } from '$lib/player/episodes/playback-request';
+import { anotherRelease, lowerRelease, standardRelease, withRelease } from '$lib/player/episodes/playback-request';
 import { hdrFormat } from '$lib/player/hdr';
 import { nextEpisodeAvailable } from '$lib/player/episodes/segments';
 import type { EpisodePlaybackRequest as Episode } from '$lib/player/types';
@@ -42,6 +42,7 @@ export class EpisodeSession {
     return this.app.sharing.solo && !!this.shown && (phase === 'connecting' || (phase === 'buffering' && !frameShown));
   });
   readonly alternate = $derived(this.retryEpisode && anotherRelease(this.retryEpisode));
+  readonly lower = $derived(this.retryEpisode && lowerRelease(this.retryEpisode));
   readonly standard = $derived.by(() =>
     this.retryEpisode ? standardRelease(this.retryEpisode, this.app.preferences.quality) : undefined
   );
@@ -160,6 +161,10 @@ export class EpisodeSession {
 
   tryAnotherRelease = () => {
     if (this.alternate) this.changeRelease(this.alternate);
+  };
+
+  switchToLower = () => {
+    if (this.lower) this.changeRelease(this.lower);
   };
 
   switchToStandard = () => {

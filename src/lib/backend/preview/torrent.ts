@@ -2,6 +2,7 @@ import { catalogPreviewMode } from '$lib/backend/preview/catalog-fixtures';
 import { previewFilms, previewPackHash, unavailablePackHash } from '$lib/backend/preview/releases';
 import { scenario } from '$lib/backend/preview/nearby';
 import { loadingSample } from '$lib/backend/preview/loading';
+import { PREVIEW_DURATION, slowDownload } from '$lib/backend/preview/playback';
 import type { TorrentDetails } from '$lib/torrent/types';
 import type { PreviewHandlers } from '$lib/backend/preview/types';
 
@@ -83,10 +84,18 @@ function liveStats(fetched_bytes: number) {
   };
 }
 
+function slowStats(elapsed: number, total: number) {
+  const slow = slowDownload();
+  if (!slow) return;
+  const verified = total * slow.seconds / PREVIEW_DURATION + elapsed * slow.mbps * 2 ** 20;
+  const download_speed = { mbps: slow.mbps, human_readable: `${slow.mbps.toFixed(2)} MiB/s` };
+  return { verified, live: { ...liveStats(verified), download_speed, peers: 2 } };
+}
+
 function status(fileId: number) {
   const elapsed = (Date.now() - mockStartedAt) / 1000;
   const total = mockFiles[mockFileId].length;
-  const sample = loadingSample(elapsed, scenario('loading'));
+  const sample = slowStats(elapsed, total) ?? loadingSample(elapsed, scenario('loading'));
   const bytes = mockFiles === previewLinkFiles ? elapsed * 90_000_000 : 92_000_000 + elapsed * 3_800_000;
   const progress = Math.min(total, sample?.verified ?? bytes);
   return {

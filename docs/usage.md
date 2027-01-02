@@ -49,6 +49,12 @@ When you watch on your own, the player shows the release name, elapsed time and 
 
 You can keep waiting for a slow release or select **Try different release** at any time. The player tries the next ranked copy and keeps your place. If there are no other results, you can paste a magnet link or an HTTPS link to a torrent file for the same video.
 
+### When a download is too slow
+
+A badge appears in the player if the download can't keep up with the video. It shows how many minutes are ready to play. **Yellow** means less than 10 minutes, **orange** less than 5 and **red** less than 1 or that playback has stopped. Yellow fades with the controls, while orange and red stay visible. **Download stalled** means no data is arriving. The app first checks the speed for about 30 seconds, so a short dip shows nothing. The badge goes away when the download catches up or has enough to reach the end.
+
+If playback keeps buffering for more than 12 seconds, you can choose another release without leaving the player. When the download is already known to be too slow, the choices appear as soon as playback stops. **Try lower quality** opens a smaller copy when one is available. Your position and pause setting stay the same. The app keeps trying the current release until you choose. In a room, the release can't be changed after playback starts.
+
 ## Watch in HDR
 
 Open **Account settings → Playback → High dynamic range**. **Prefer HDR on this device** starts on and stays local to each device. The message below the switch shows whether StreamsPlease can use HDR on the current screen.

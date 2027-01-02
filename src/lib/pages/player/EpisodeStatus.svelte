@@ -15,17 +15,23 @@
   const retryEpisode = $derived(episodes.retryEpisode);
   const openingEpisode = $derived(episodes.opening);
   const phase = $derived(engine.phase);
-  const waitingForPeers = $derived(
-    phase === 'buffering' && engine.stats !== null && Date.now() - engine.stream.bufferingStartedAt > 12_000 &&
-    livePeers === 0 && !engine.stats.live?.download_speed.mbps
+  const waitingLong = $derived(
+    phase === 'buffering' && engine.stats !== null && Date.now() - engine.stream.bufferingStartedAt > 12_000
   );
+  const waitingForPeers = $derived(waitingLong && livePeers === 0 && !engine.stats?.live?.download_speed.mbps);
+  const knownSlow = $derived(phase === 'buffering' && Boolean(engine.buffer?.slow));
+  const canSwitch = $derived((waitingLong || knownSlow) && engine.frameShown && retryEpisode !== null);
+  const bufferingDetail = $derived.by(() => {
+    if (canSwitch) return 'The app keeps trying. You can wait or choose another release and keep your place.';
+    return waitingForPeers ? 'Waiting for the first video pieces' : 'Preparing smooth playback';
+  });
 </script>
 
 {#snippet retryActions()}
-  <div class="pointer-events-auto mt-4 flex w-full flex-col items-center gap-4">
+  <div class="pointer-events-auto mt-4 flex w-full flex-col items-center gap-4" data-remote-float>
     {#if retryEpisode}
-      <ReleaseLabel episode={retryEpisode} {current} />
-      <ReleaseActions {episodes} retry />
+      <div class="status-extra"><ReleaseLabel episode={retryEpisode} {current} /></div>
+      <ReleaseActions {episodes} retry lowerQuality={engine.frameShown} />
     {:else if current}
       <Button variant="ghost" size="sm" class="bg-white/12 text-white hover:bg-white/20 hover:text-white" onclick={() => void episodes.retry()}>
         Try again
@@ -47,9 +53,9 @@
     </div>
   </div>
 {:else if current && phase === 'buffering'}
-  <PlayerStatus title="Buffering" detail={waitingForPeers ? 'Waiting for the first video pieces' : 'Preparing smooth playback'}>
-    <p class="mt-4 text-xs tabular-nums text-white/70">{livePeers} {livePeers === 1 ? 'peer' : 'peers'} · ↓ {downloadSpeedLabel}</p>
-    {#if waitingForPeers}{@render retryActions()}{/if}
+  <PlayerStatus title="Buffering" detail={bufferingDetail} choices={canSwitch}>
+    <p class="status-extra mt-4 text-xs tabular-nums text-white/70">{livePeers} {livePeers === 1 ? 'peer' : 'peers'} · ↓ {downloadSpeedLabel}</p>
+    {#if waitingForPeers || canSwitch}{@render retryActions()}{/if}
   </PlayerStatus>
 {:else if current && sharing.waitingLabel}
   <PlayerStatus title={sharing.waitingLabel} detail="The room plays when everyone has loaded">

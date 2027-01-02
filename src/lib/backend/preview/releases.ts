@@ -49,7 +49,7 @@ function filmSearch(query: string): SearchRelease[] {
   const hdr = / HDR$/i.test(query);
   const films = previewFilms.filter(item => item.title.includes('HDR') === hdr);
   const counts = hdr ? (scenario('hdrPeers') === '0' ? [0, 0] : [5, 3]) : [42, 18];
-  const multiple = scenario('loading') || scenario('hdrPeers') === 'offline';
+  const multiple = scenario('loading') || scenario('ready') || scenario('hdrPeers') === 'offline';
   return films.slice(0, multiple ? 2 : 1).map((item, index) => ({
     ...item, magnet: previewMagnet(item), seeders: counts[index],
     trusted: true, remake: false, publishedAt: '2026-11-26T12:00:00Z'

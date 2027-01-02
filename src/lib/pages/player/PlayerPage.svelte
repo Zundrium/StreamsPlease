@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fade } from 'svelte/transition';
+  import { prefersReducedMotion } from 'svelte/motion';
   import { Check, FileVideo2, Play, Users } from '@lucide/svelte';
   import type { AppSession } from '$lib/app/session.svelte';
   import { isTauri, isTelevision } from '$lib/backend/invoke';
@@ -14,6 +16,7 @@
   import RoomPreparing from '$lib/room/components/RoomPreparing.svelte';
   import RoomQueue from '$lib/room/components/RoomQueue.svelte';
   import RoomStart from '$lib/room/components/RoomStart.svelte';
+  import BufferBadge from '$lib/pages/player/BufferBadge.svelte';
   import EpisodeStatus from '$lib/pages/player/EpisodeStatus.svelte';
   import SoloLoader from '$lib/pages/player/SoloLoader.svelte';
   import ReleaseActions from '$lib/pages/player/ReleaseActions.svelte';
@@ -27,6 +30,12 @@
   }: Pick<AppSession, 'engine' | 'episodes' | 'progress' | 'layout' | 'controls' | 'sharing' |
     'together' | 'library' | 'presence' | 'profile' | 'deviceJoin' | 'openLibrary'> = $props();
 
+  const CHROME_FADE_MS = 300;
+  const BUFFER_ANNOUNCEMENTS = {
+    yellow: 'Slow download, less than 10 minutes ready',
+    orange: 'Slow download, less than 5 minutes ready',
+    red: 'Slow download, playback can stop at any moment'
+  };
   const current = $derived(engine.current);
   const dynamicRange = $derived(isTauri() ? engine.dynamicRange : episodes.playing?.hdr ? 'HDR' : '');
   const shownEpisode = $derived(episodes.shown);
@@ -44,6 +53,9 @@
     engine.stats?.live?.download_speed.human_readable ??
     (downloadSpeed > 0 ? `${downloadSpeed.toFixed(2)} MiB/s` : '0 B/s')
   );
+  const buffer = $derived(sharing.preparing ? null : engine.buffer);
+  const bufferLevel = $derived(buffer?.level);
+  const bufferAnnouncement = $derived(bufferLevel ? BUFFER_ANNOUNCEMENTS[bufferLevel] : '');
   const badge = new Held(() => !controls.visible, () => ({ peers: livePeers, speed: downloadSpeedLabel }));
   const bitrateLabel = $derived(
     engine.tracks.find(track => track.type === 'video')?.codec?.toUpperCase() ??
@@ -150,7 +162,12 @@
           </div>
 
           <div class="{sharing.idle || sharing.preparing ? 'hidden roomy:flex' : 'flex'} pointer-events-auto max-h-full min-h-0 shrink-0 flex-col gap-4 self-start">
-            {#if current && !sharing.preparing}{@render streamStatus()}{/if}
+            {#if current && !sharing.preparing}
+              <div class="flex flex-col gap-2">
+                {@render streamStatus()}
+                {#if buffer}<BufferBadge warning={buffer} />{/if}
+              </div>
+            {/if}
             {#if playerJoinOffer}
               {@const { device } = playerJoinOffer}
               {@const joining = profile.handoff.asking?.id === device.id}
@@ -163,6 +180,12 @@
           </div>
         </div>
       </div>
+      {#if buffer && buffer.level !== 'yellow' && !chromeVisible}
+        <div class="player-chrome player-panels pointer-events-none absolute inset-x-0 top-(--bar-height) z-10 flex justify-end px-4 py-3 roomy:px-6 roomy:py-4" aria-hidden="true"
+          in:fade={{ delay: CHROME_FADE_MS, duration: prefersReducedMotion.current ? 0 : 150 }}>
+          <BufferBadge warning={buffer} />
+        </div>
+      {/if}
       {#if !sharing.preparing}<EpisodeStatus {engine} {episodes} {sharing} {livePeers} {downloadSpeedLabel} />{/if}
     {/if}
 
@@ -214,6 +237,7 @@
         />
       </div>
     {/if}
+    <p class="sr-only" role="status" aria-label="Download warning">{bufferAnnouncement}</p>
   </section>
 </main>
 

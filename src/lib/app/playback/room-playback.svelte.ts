@@ -2,7 +2,7 @@ import { callBackend, isAndroid } from '$lib/backend/invoke';
 import { END_OF_FILE_SECONDS } from '$lib/room/protocol';
 import type { LocalPlayback, PlaybackPort } from '$lib/room/playback-plan';
 import type { RoomSession } from '$lib/room/session.svelte';
-import { bufferedSecondsAhead } from '$lib/torrent/media';
+import { bufferedSecondsAhead, videoDownloaded } from '$lib/torrent/media';
 import type { EpisodeEngine } from '$lib/app/playback/episode-engine.svelte';
 
 export function roomPort(engine: EpisodeEngine, load: PlaybackPort['load'], stop: PlaybackPort['stop']): PlaybackPort {
@@ -45,10 +45,7 @@ export class RoomPlayback {
     return phase === 'ready' && playback.paused && playback.duration > 0 &&
       playback.time >= playback.duration - END_OF_FILE_SECONDS;
   });
-  readonly downloaded = $derived.by(() => {
-    const { current, stats } = this.engine;
-    return Boolean(current && stats && (stats.finished || (stats.file_bytes ?? 0) >= current.video.length));
-  });
+  readonly downloaded = $derived.by(() => videoDownloaded(this.engine.stats, this.engine.current));
   private readonly transfer = $derived.by(() => {
     if (!this.preparingMedia || !this.engine.current) return;
     const live = this.engine.stats?.live;

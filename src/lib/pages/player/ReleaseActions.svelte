@@ -10,7 +10,9 @@
   import { Button } from '$lib/ui/button';
   import { Input } from '$lib/ui/input';
 
-  let { episodes, retry = false }: { episodes: EpisodeSession; retry?: boolean } = $props();
+  let { episodes, retry = false, lowerQuality = false }: {
+    episodes: EpisodeSession; retry?: boolean; lowerQuality?: boolean;
+  } = $props();
 
   let input = $state<HTMLInputElement | null>(null);
   let toggle = $state<HTMLButtonElement | null>(null);
@@ -21,6 +23,14 @@
   const checks = new Generation();
   const next = $derived(episodes.alternate);
   const standard = $derived(episodes.standard);
+  const lower = $derived(lowerQuality ? episodes.lower : undefined);
+  const nextLabel = $derived.by(() => {
+    if (next && next.magnet === lower?.magnet) return 'Try lower quality';
+    return next?.hdr ? 'Try next best HDR' : 'Try different release';
+  });
+  const standardLabel = $derived(standard && standard.magnet === lower?.magnet
+    ? 'Try lower quality without HDR' : 'Try next best standard');
+  const separateLower = $derived(lower && lower.magnet !== next?.magnet && lower.magnet !== standard?.magnet ? lower : undefined);
   const primary = 'bg-white text-black hover:bg-white/90';
   const secondary = 'bg-white/12 text-white hover:bg-white/20 hover:text-white';
   const button = 'h-auto min-h-11 gap-2.5 px-5 py-2.5 motion-reduce:transition-none in-data-television:min-h-9 in-data-television:gap-2 in-data-television:px-4 in-data-television:py-1.5';
@@ -78,10 +88,13 @@
     </Button>
   {/if}
   {#if next}
-    {@render choice(next.hdr ? 'Try next best HDR' : 'Try different release', next, episodes.tryAnotherRelease, primary)}
+    {@render choice(nextLabel, next, episodes.tryAnotherRelease, primary)}
+  {/if}
+  {#if separateLower}
+    {@render choice('Try lower quality', separateLower, episodes.switchToLower, secondary)}
   {/if}
   {#if standard}
-    {@render choice('Try next best standard', standard, episodes.switchToStandard, next ? secondary : primary)}
+    {@render choice(standardLabel, standard, episodes.switchToStandard, next ? secondary : primary)}
   {:else if !next && !expanded}
     <Button bind:ref={toggle} class="{button} {secondary}" onclick={() => showLink(true)} disabled={episodes.switching}>
       <ArrowRightLeft class="size-4" /> Try different release
