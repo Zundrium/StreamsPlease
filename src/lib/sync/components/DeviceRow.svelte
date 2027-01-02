@@ -2,6 +2,7 @@
   import { DoorOpen, MonitorSmartphone, Pause, Play, Unlink } from '@lucide/svelte';
   import type { Presence } from '$lib/app/presence.svelte';
   import { canJoinRoom, continueLabel, type DeviceHandoff } from '$lib/sync/handoff.svelte';
+  import { syncTime } from '$lib/sync/device-status.svelte';
   import { getProfileSync } from '$lib/sync/session.svelte';
   import type { LinkedDevice } from '$lib/sync/types';
   import { Button } from '$lib/ui/button';
@@ -16,12 +17,15 @@
   const join = $derived(playback && canJoinRoom(playback));
   const offer = $derived(handoff.offers.find(offer => offer.device.id === device.id));
   let removing = $state(false);
-
-  function syncTime(at: number) {
-    const date = new Date(at);
-    if (date.toDateString() !== new Date().toDateString()) return date.toLocaleString();
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  }
+  const label = $derived.by(() => {
+    switch (status?.state) {
+      case 'current': return 'Up to date at ' + syncTime(status.at);
+      case 'syncing': return 'Syncing…';
+      case 'waiting': return 'Changes waiting';
+      case 'failed': return 'Last sync failed';
+      default: return 'Waiting for first sync';
+    }
+  });
 </script>
 
 <li class="grid min-w-0 gap-3 rounded-2xl bg-(--text)/5 p-3">
@@ -38,14 +42,8 @@
         <p class="text-xs leading-5 text-(--text)/75 wrap-anywhere">Profile: {signal.profile.name || 'Main profile'}</p>
       {/if}
       <p class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-5 text-(--text)/65">
-        <span class={online ? 'font-medium text-(--text)' : ''}>
-          {online ? 'Online' : signal.state === 'checking' ? 'Checking…' : 'Offline'}
-        </span>
-        {#if status?.at}
-          <span class="tabular-nums">· Synced {syncTime(status.at)}</span>
-        {:else if !status?.error}
-          <span>· Waiting for first sync</span>
-        {/if}
+        <span class="font-medium text-(--text) tabular-nums">{label}</span>
+        <span>· {online ? 'Online' : signal.state === 'checking' ? 'Checking…' : 'Offline'}</span>
       </p>
     </div>
     {#if !removing}

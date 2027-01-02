@@ -52,10 +52,40 @@ test('the list distinguishes online, idle and offline devices with independent s
   await expect(playing).toContainText('Playing');
   await expect(playing).toContainText('Sintel · E03');
   await expect(idle).toContainText('Online');
-  await expect(idle).toContainText('Synced');
+  await expect(idle).toContainText('Up to date at');
   await expect(idle).not.toContainText('Playing');
-  await expect(device(page, 'Travel phone')).toContainText('Offline');
+  await expect(device(page, 'Travel phone')).toContainText('Waiting for first sync · Offline');
   await expect(button(page, 'Sync now')).toBeEnabled();
+});
+
+async function changeQuality(page: Page) {
+  await page.evaluate(() => {
+    const key = 'streamsplease.settings.v1';
+    const settings = JSON.parse(localStorage.getItem(key) ?? '{}');
+    localStorage.setItem(key, JSON.stringify({ ...settings, preferredQuality: '480' }));
+  });
+  await button(page, 'Sync now').click();
+}
+
+test('the panel says which devices still wait and why', async ({ page }) => {
+  await page.goto('/?devices=demo&sync=left');
+  await open(page);
+  const summary = dialog(page).getByText(/^All devices were up to date at /);
+  await expect(summary).toBeVisible();
+  await expect(device(page, 'Travel phone')).toContainText(/Up to date at .+ · Offline/);
+  await expect(dialog(page)).toContainText('episodes you watch on different devices all count');
+  await changeQuality(page);
+  await expect(device(page, 'Travel phone')).toContainText('Changes waiting · Offline');
+  await expect(dialog(page).getByText('Not up to date yet: Travel phone')).toBeVisible();
+  await expect(device(page, 'Living room PC')).toContainText('Up to date at');
+});
+
+test('a failed sync names the device and the reason', async ({ page }) => {
+  await page.goto('/?devices=demo&sync=failed');
+  await open(page);
+  await expect(device(page, 'Kitchen tablet')).toContainText('Last sync failed · Online');
+  await expect(device(page, 'Kitchen tablet')).toContainText('cannot be read');
+  await expect(dialog(page).getByText('Not up to date yet: Kitchen tablet and Travel phone')).toBeVisible();
 });
 
 test('removing a device needs confirmation and updates the online count', async ({ page }) => {

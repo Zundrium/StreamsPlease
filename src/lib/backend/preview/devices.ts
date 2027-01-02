@@ -17,6 +17,7 @@ const demoPlayback: DevicePlayback = {
   media: { magnet: SINTEL_MAGNET, title: 'Sintel', episode: '03', slug: 'sintel', imageUrl: '', quality: '1080' },
   playing: true, position: 754, duration: 1_420, speed: 1, room: false
 };
+let demoAway = false;
 let demoInRoom = false;
 const demoStarted = Date.now();
 let demoPausedAt = 0;
@@ -95,6 +96,13 @@ function previewReport(device: string): DeviceReport {
   } };
 }
 
+function previewGroup(device: string): null {
+  if (device === 'preview-offline' && (demoAway || scenario('sync') !== 'left')) {
+    throw new Error('Open StreamsPlease on Travel phone to sync again.');
+  }
+  return null;
+}
+
 export const deviceHandlers = {
   profile_status: previewStatus,
   profile_select: ({ initial }) => {
@@ -108,7 +116,8 @@ export const deviceHandlers = {
     return demoLink;
   },
   profile_read: ({ id, device }) => {
-    if (device === 'preview-offline') throw new Error('Open StreamsPlease on Travel phone to sync again.');
+    if (device === 'preview-idle' && scenario('sync') === 'failed') throw new Error('The profile on Kitchen tablet cannot be read.');
+    if (device === 'preview-offline') demoAway = true;
     if (demoLink?.id !== id) throw new Error('The preview profile is disconnected.');
     return { contents: demoProfile, revision: String(demoRevision) };
   },
@@ -146,7 +155,7 @@ export const deviceHandlers = {
     if (!demoLink) clearTimeout(demoPairing);
     return demoLink;
   },
-  device_group: () => null,
+  device_group: ({ device }) => previewGroup(device),
   device_playing: ({ device }) => previewReport(device),
   device_pause: () => { demoPausedAt ||= Date.now(); },
   device_join: ({ device }) => {

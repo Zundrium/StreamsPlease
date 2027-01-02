@@ -50,7 +50,7 @@ async function joinGroup(host, guest) {
   await acceptProfiles(host, guest);
   await expect(linked(guest).getByRole('listitem')).toHaveCount(2);
   const joined = linked(guest).getByRole('listitem').last();
-  await expect(joined).toContainText('Synced', { timeout: 60_000 });
+  await expect(joined).toContainText('Up to date', { timeout: 60_000 });
   await expect(button(guest, 'Sync now')).toBeEnabled({ timeout: 60_000 });
   await expect(linked(host).getByRole('listitem')).toHaveCount(1);
 }
@@ -61,7 +61,7 @@ async function acceptProfiles(host, guest) {
   await button(guest, 'Codes match').click();
   for (const page of [guest, host]) {
     await expect(linked(page)).toBeVisible({ timeout: 30_000 });
-    await expect(linked(page)).toContainText('Synced', { timeout: 30_000 });
+    await expect(linked(page)).toContainText('Up to date', { timeout: 30_000 });
     await expect(linked(page)).toContainText('Online', { timeout: 15_000 });
   }
 }

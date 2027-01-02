@@ -6,6 +6,7 @@
   import DeviceRow from '$lib/sync/components/DeviceRow.svelte';
   import FileSync from '$lib/sync/components/FileSync.svelte';
   import { HANDOFF_HEARTBEAT_MS, type DeviceHandoff } from '$lib/sync/handoff.svelte';
+  import { syncSummary } from '$lib/sync/device-status.svelte';
   import { getProfileSync } from '$lib/sync/session.svelte';
   import { Button } from '$lib/ui/button';
   import { Spinner } from '$lib/ui/spinner';
@@ -14,6 +15,9 @@
   const sync = getProfileSync();
   const devices = $derived(sync.link?.devices);
   const disabled = $derived(!sync.ready || sync.busy);
+  const summary = $derived(syncSummary((devices ?? []).map(({ id, name }) => ({
+    name, status: sync.devices[id], offline: handoff.presence(id).state === 'offline'
+  }))));
   let disconnecting = $state(false);
 
   function refresh() {
@@ -41,6 +45,12 @@
   {/if}
 
   {#if devices}
+    <div class="grid gap-1">
+      {#if !sync.error}<p class="text-base font-semibold wrap-anywhere" role="status">{summary}</p>{/if}
+      <p class="text-xs leading-5 text-(--text)/70">
+        Changes from all devices are combined, so episodes you watch on different devices all count. If you change the same item on two devices, the latest change wins.
+      </p>
+    </div>
     <div class="flex items-center justify-between gap-2">
       <h3 class="font-semibold">Linked devices</h3>
       <p class="text-xs text-(--text)/65 tabular-nums" role="status">{handoff.onlineCount} of {devices.length} online</p>

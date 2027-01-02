@@ -6,6 +6,7 @@ import { errorMessage } from '$lib/shared/errors';
 import type { RoomChannel } from '$lib/room/protocol';
 import { NearbySession } from '$lib/nearby/session.svelte';
 import type { NearbyTarget } from '$lib/nearby/types';
+import { DeviceStatus, profileCopy, type ProfileCopy } from '$lib/sync/device-status.svelte';
 import type { DevicePairing, LinkedDevice, ProfileLink } from '$lib/sync/types';
 import type { SyncJournal } from '$lib/sync/journal';
 import {
@@ -14,12 +15,12 @@ import {
 } from '$lib/sync/profile';
 
 const CHANGE_DELAY = 1_200;
+const REVIEW_DELAY = 500;
 const DEVICE_INTERVAL = 15_000;
 const RENEW_AFTER = 0.8;
 const RENEW_RETRY = 10_000;
 const REMOVED = 'This device was removed from your linked devices. Link it again to sync.';
 
-type DeviceStatus = { at?: number; error?: string };
 type Options = {
   call: BackendCall;
   channel: () => RoomChannel;
@@ -54,7 +55,9 @@ export class ProfileSync {
   private renewal?: ReturnType<typeof setTimeout>;
   listening = $state(false);
   private saved?: string;
+  private copied?: ProfileCopy;
   private timer?: ReturnType<typeof setTimeout>;
+  private reviewing?: ReturnType<typeof setTimeout>;
   private closed = false;
   private queued = false;
 
@@ -82,6 +85,7 @@ export class ProfileSync {
         this.error = errorMessage(reason);
       } finally {
         this.busy = false;
+        this.review();
       }
     });
   }
@@ -90,7 +94,7 @@ export class ProfileSync {
     return this.run(async () => {
       try {
         this.unreadable = true;
-        this.link = await this.options.call('profile_status');
+        this.setLink(await this.options.call('profile_status'));
         this.unreadable = false;
         if (this.link) await this.exchangeAll(this.link);
       } finally {
@@ -122,10 +126,12 @@ export class ProfileSync {
     await this.exchangeAll(link);
   }
 
-  private setLink(link: ProfileLink): void {
+  private setLink(link: ProfileLink | null): void {
     this.link = link;
-    const known = link.devices?.filter(({ id }) => id in this.devices) ?? [];
-    this.devices = Object.fromEntries(known.map(({ id }) => [id, this.devices[id]]));
+    const previous = this.devices;
+    const linked = link?.devices ?? [];
+    this.devices = Object.fromEntries(linked.map(({ id }) => [id, previous[id] ?? new DeviceStatus()]));
+    for (const [id, status] of Object.entries(previous)) if (!this.isLinked(id)) status.dispose();
   }
 
   private added(link: ProfileLink | null): LinkedDevice | undefined {
@@ -350,13 +356,13 @@ export class ProfileSync {
 
   private async forget(id: string | undefined): Promise<void> {
     this.cancelTimer();
-    this.link = null;
+    this.setLink(null);
     this.unreadable = false;
     this.endOffer();
-    this.devices = {};
     this.base = undefined;
     this.offered = undefined;
     this.saved = undefined;
+    this.copied = undefined;
     this.lastSync = 0;
     void this.pairAgain();
     if (id) await this.options.journal.remove(id);
@@ -365,8 +371,34 @@ export class ProfileSync {
   changed(): void {
     if (!this.link || this.closed) return;
     this.cancelTimer();
+    this.reviewing ??= setTimeout(() => this.reviewChange(), REVIEW_DELAY);
     const next = this.link.devices ? this.lastSync + DEVICE_INTERVAL - Date.now() : 0;
     this.timer = setTimeout(() => { void this.sync(false); }, Math.max(CHANGE_DELAY, next));
+  }
+
+  private copy(document: ProfileDocument): ProfileCopy {
+    return (this.copied = profileCopy(document, this.copied));
+  }
+
+  private localCopy(): ProfileCopy | undefined {
+    if (!this.link?.devices || !this.base || this.closed) return;
+    try {
+      return this.copy(captureProfile(this.base, this.options.snapshot(), this.link.id, this.writer, Date.now()));
+    } catch {
+      return undefined; // The sync itself reports why the profile cannot be read.
+    }
+  }
+
+  private review(): void {
+    const local = this.localCopy();
+    if (local) for (const status of Object.values(this.devices)) status.compare(local);
+  }
+
+  // During a sync the other device may have sent the change, so only an edit made here counts.
+  private reviewChange(): void {
+    this.reviewing = undefined;
+    const known = this.busy && this.base && this.copy(this.base);
+    if (!known || this.localCopy() !== known) this.review();
   }
 
   sync(retry = true): Promise<void> {
@@ -428,23 +460,24 @@ export class ProfileSync {
       if (link) this.regroup(link);
       return true;
     } catch (reason) {
-      const status = { at: this.devices[device]?.at, error: errorMessage(reason) };
-      this.devices = { ...this.devices, [device]: status };
+      this.devices[device]?.fail(reason, false);
       return false;
     }
   }
 
   private async exchangeDevice(profile: string, id: string): Promise<void> {
-    const known = this.devices[id];
-    let status: DeviceStatus;
+    const status = this.devices[id];
+    status.begin();
     try {
       await this.exchange(profile, id);
+      if (this.closed || !this.base) return;
       this.lastSync = Date.now();
-      status = { at: this.lastSync };
+      status.finish(this.copy(this.base));
     } catch (reason) {
-      status = { at: known?.at, error: errorMessage(reason) };
+      status.fail(reason, true);
     }
-    this.devices = { ...this.devices, [id]: status };
+    const local = this.localCopy();
+    if (local) this.devices[id]?.compare(local);
   }
 
   private async restore(id: string): Promise<void> {
@@ -494,6 +527,8 @@ export class ProfileSync {
     this.closed = true;
     void this.stopPairing();
     this.cancelTimer();
+    clearTimeout(this.reviewing);
+    for (const status of Object.values(this.devices)) status.dispose();
   }
 }
 

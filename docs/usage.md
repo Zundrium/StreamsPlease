@@ -85,7 +85,7 @@ A linked device can copy the VPN after you confirm it. This copies the private k
 
 ## Link your devices
 
-Select **My devices** in the top bar, the phone and monitor icon beside **Room**. A green dot means at least one linked device is online. The panel shows each device’s availability, current video and last successful sync in this session. Choose **Continue here**, **Open paused** or **Join here too** on a device with available playback.
+Select **My devices** in the top bar, the phone and monitor icon beside **Room**. A green dot means at least one linked device is online. The panel shows each device’s availability, current video and sync status. Choose **Continue here**, **Open paused** or **Join here too** on a device with available playback.
 
 Linked devices sync your library, progress, ratings, viewing preferences and friends directly. You need no account.
 
@@ -98,6 +98,16 @@ The two profiles merge. When a preference or score differs, the device that offe
 If the new device has no provider configuration and the other one does, StreamsPlease asks to [copy it](#copy-the-configuration-to-another-device).
 
 **Online** means the device answered recently, even if it is idle. **Checking…** appears while the app waits for an up-to-date reply. **Offline** means the last check failed. Open StreamsPlease on the other device and choose **Sync now** to check again.
+
+The line at the top says whether all devices are up to date, or which ones are not yet. Each device shows its own status:
+
+- **Up to date at** a time means that device had everything from this one at that moment, and nothing changed here since. An offline device can have changes of its own that this device has not seen yet.
+- **Syncing…** appears when an exchange takes longer than a moment.
+- **Changes waiting** means this device has changes that the other one has not received yet. They are sent the next time both are online. While you watch, your position only counts when it stays behind for 30 seconds.
+- **Waiting for first sync** means the two have not synced since StreamsPlease opened on this device.
+- **Last sync failed** shows the reason below it. StreamsPlease tries again by itself, or choose **Sync now**.
+
+Changes from all devices are combined, so episodes you watch on different devices all count. If you change the same item on two devices, the latest change wins.
 
 ### Link devices with a QR code
 

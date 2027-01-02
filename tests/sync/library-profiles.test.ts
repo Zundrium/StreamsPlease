@@ -80,6 +80,22 @@ test('linking shares the profiles and their libraries but not which one is activ
   dispose(devices);
 });
 
+test('switching the library profile leaves nothing waiting', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const devices = await linked();
+  const { desktop, phone, alex } = devices;
+  await sync(phone, desktop, phone);
+  phone.local.use().profiles.select(alex);
+  phone.sync.changed();
+  t.mock.timers.tick(500);
+  assert.equal(phone.sync.devices.desktop.state, 'current');
+  watch('01')(phone.local.library);
+  phone.sync.changed();
+  t.mock.timers.tick(500);
+  assert.equal(phone.sync.devices.desktop.state, 'waiting');
+  dispose(devices);
+});
+
 async function editBoth({ desktop, phone, alex }: Linked) {
   desktop.local.edit(alex, watch('01'));
   await sync(desktop);
