@@ -1,6 +1,9 @@
 import type { BackendCall } from '$lib/backend/command-contract';
 import { isRecord } from '$lib/shared/guards';
+import { cleanProfileName } from '$lib/library/local-storage';
+import { MAIN_PROFILE } from '$lib/library/profile-types';
 import { WATCHED_PROGRESS_RATIO } from '$lib/library/resume';
+import { errorMessage } from '$lib/shared/errors';
 import {
   cleanDisplayName,
   isPlaybackSpeed,
@@ -10,7 +13,7 @@ import {
   type SetTimer
 } from '$lib/room/protocol';
 import { isSameEpisode } from '$lib/room/queue';
-import type { DevicePlayback, LinkedDevice } from '$lib/sync/types';
+import type { DevicePlayback, DeviceProfile, LinkedDevice } from '$lib/sync/types';
 
 export const HANDOFF_HEARTBEAT_MS = 15_000;
 export const HANDOFF_SILENCE_MS = 45_000;
@@ -20,16 +23,20 @@ export const ANSWER_RETRY_MS = 2_000;
 const ANSWER_RETRIES = 2;
 const JUMP_SECONDS = 3;
 
-type Report = { playback: DevicePlayback; at: number };
-type Signal = { playback: DevicePlayback | null; at: number };
+type Moment = { playback: DevicePlayback; at: number };
+type Report = Moment & { profile: DeviceProfile };
+type Signal = { playback: DevicePlayback | null; profile: DeviceProfile; at: number };
 export type DevicePresence = {
   state: 'online' | 'offline' | 'checking';
   playback: DevicePlayback | null;
+  profile?: DeviceProfile;
 };
-export type JoinFailure = 'declined' | 'unreachable';
+export type JoinFailure = 'declined' | 'unreachable' | 'outdated';
 export type HandoffOptions = {
   call: BackendCall;
   room: () => number | null;
+  profile: () => DeviceProfile;
+  onInvite: () => void;
   onPause: () => void;
   onError: (message: string) => void;
   onReport: (device: string, playback: DevicePlayback | null) => void;
@@ -47,6 +54,7 @@ export type HandoffOffer = {
   duration: number;
   room: boolean;
   roomName?: string;
+  profile?: DeviceProfile;
 };
 
 const startTimer: SetTimer = (callback, ms) => {
@@ -67,11 +75,24 @@ export function parseDevicePlayback(value: unknown): DevicePlayback | null {
   return { media, playing, position, duration, speed, room, ...(roomName ? { roomName } : {}) };
 }
 
+export function parseDeviceProfile(value: unknown): DeviceProfile | null {
+  if (value === undefined || value === null) return { id: MAIN_PROFILE, name: '' };
+  if (!isRecord(value) || typeof value.id !== 'string' || typeof value.name !== 'string') return null;
+  const { id, name } = value;
+  return (id === MAIN_PROFILE || /^[0-9a-f]{32}$/.test(id)) && cleanProfileName(name) === name ? { id, name } : null;
+}
+
+export function continueLabel(offer: Pick<HandoffOffer, 'room' | 'roomName' | 'playing' | 'profile' | 'device'>): string {
+  if (offer.profile) return `Join ${offer.profile.name || offer.device.name}`;
+  if (canJoinRoom(offer)) return 'Join here too';
+  return offer.playing ? 'Continue here' : 'Open paused';
+}
+
 export function canJoinRoom(offer: Pick<HandoffOffer, 'room' | 'roomName'>): boolean {
   return offer.room || Boolean(offer.roomName);
 }
 
-function positionAt({ playback, at }: Report, now: number): number {
+function positionAt({ playback, at }: Moment, now: number): number {
   if (!playback.playing) return playback.position;
   const position = playback.position + (Math.max(0, now - at) / 1_000) * playback.speed;
   return Math.min(position, Math.max(playback.duration, playback.position));
@@ -89,8 +110,10 @@ export class DeviceHandoff {
   private readonly setTimer: SetTimer;
   private readonly sending = new Set<string>();
   private readonly outdated = new Set<string>();
-  private own: Report | null = null;
-  private announced: Report | null = null;
+  private own: Moment | null = null;
+  private announced: Moment | null = null;
+  private announcedAs: DeviceProfile;
+  private askedAs = '';
   private readonly hidden = new Map<string, { media: RoomMedia; paused: boolean; position: number; room: boolean; roomName?: string }>();
   private closed = false;
 
@@ -99,22 +122,46 @@ export class DeviceHandoff {
     this.clock = options.now ?? Date.now;
     this.setTimer = options.setTimer ?? startTimer;
     this.now = this.clock();
+    this.announcedAs = this.profile;
+  }
+
+  get profile(): DeviceProfile {
+    const { id, name } = this.options.profile();
+    return { id, name };
   }
 
   get offers(): HandoffOffer[] {
     const offers = this.devices.flatMap((device) => {
       const report = this.reports[device.id];
-      if (!report) return [];
-      const playing = report.playback.playing && this.now - report.at < HANDOFF_SILENCE_MS;
-      const { room, roomName } = report.playback;
-      if (canJoinRoom(report.playback) && report.playback.playing && !playing) return [];
-      const position = playing ? positionAt(report, this.now) : report.playback.position;
-      if (!canJoinRoom(report.playback) && !playing && position > 0 && position >= report.playback.duration * WATCHED_PROGRESS_RATIO) return [];
-      const label = roomName ? { roomName } : {};
-      return [{ device, media: report.playback.media, playing, position, duration: report.playback.duration, room, ...label, at: report.at }];
+      const offer = report && this.offerFrom(device, report);
+      return offer && !this.sharesRoom(offer) ? [{ ...offer, at: report.at }] : [];
     });
-    offers.sort((left, right) => Number(right.playing) - Number(left.playing) || right.at - left.at);
+    offers.sort((left, right) => Number(Boolean(left.profile)) - Number(Boolean(right.profile)) ||
+      Number(right.playing) - Number(left.playing) || right.at - left.at);
     return offers.map(({ at: _at, ...offer }) => offer);
+  }
+
+  private offerFrom(device: LinkedDevice, report: Report): HandoffOffer | null {
+    const { media, duration, room, roomName } = report.playback;
+    const other = this.other(report.profile);
+    const joinable = canJoinRoom(report.playback);
+    const playing = report.playback.playing && this.now - report.at < HANDOFF_SILENCE_MS;
+    if (joinable ? report.playback.playing && !playing : other.profile) return null;
+    const position = playing ? positionAt(report, this.now) : report.playback.position;
+    if (!joinable && !playing && position > 0 && position >= duration * WATCHED_PROGRESS_RATIO) return null;
+    return { device, media, playing, position, duration, room, ...(roomName ? { roomName } : {}), ...other };
+  }
+
+  private other(profile: DeviceProfile): { profile?: DeviceProfile } {
+    return profile.id === this.profile.id ? {} : { profile };
+  }
+
+  private sharesRoom({ profile, roomName }: HandoffOffer): boolean {
+    if (!profile || !roomName) return false;
+    return this.devices.some(({ id }) => {
+      const signal = this.signals[id];
+      return signal?.playback?.roomName === roomName && !this.other(signal.profile).profile;
+    });
   }
 
   get offer(): HandoffOffer | null {
@@ -128,7 +175,7 @@ export class DeviceHandoff {
     if (!signal || this.now - signal.at > DEVICE_REFRESH_MS + HANDOFF_HEARTBEAT_MS) {
       return { state: 'checking', playback: null };
     }
-    return { state: 'online', playback: signal.playback };
+    return { state: 'online', playback: signal.playback, ...this.other(signal.profile) };
   }
 
   get onlineCount(): number {
@@ -159,33 +206,49 @@ export class DeviceHandoff {
     this.own = playback && { playback, at: now };
     if (playback?.playing) this.hidePaused(playback.media);
     const last = this.announced;
-    if (!playback && !last) return;
-    const changed = !playback || !last || playback.playing !== last.playback.playing ||
-      playback.roomName !== last.playback.roomName || playback.speed !== last.playback.speed ||
-      playback.room !== last.playback.room || playback.media.magnet !== last.playback.media.magnet ||
-      !isSameEpisode(playback.media, last.playback.media) ||
-      Math.abs(playback.position - positionAt(last, now)) > JUMP_SECONDS;
-    if (!changed && (!playback.playing || now - last.at < HANDOFF_HEARTBEAT_MS)) return;
+    const switched = this.switchProfile();
+    if (!playback && !last && !switched) return;
+    const changed = switched || this.hasChanged(now);
+    if (!changed && (!playback?.playing || (last && now - last.at < HANDOFF_HEARTBEAT_MS))) return;
     this.announced = this.own;
     for (const { id } of this.devices) if (changed || this.signals[id] !== null) void this.announce(id);
   }
 
+  private hasChanged(now: number): boolean {
+    const playback = this.own?.playback;
+    const last = this.announced;
+    return !playback || !last || playback.playing !== last.playback.playing ||
+      playback.roomName !== last.playback.roomName || playback.speed !== last.playback.speed ||
+      playback.room !== last.playback.room || playback.media.magnet !== last.playback.media.magnet ||
+      !isSameEpisode(playback.media, last.playback.media) ||
+      Math.abs(playback.position - positionAt(last, now)) > JUMP_SECONDS;
+  }
+
+  private switchProfile(): boolean {
+    const { announcedAs, profile } = this;
+    this.announcedAs = profile;
+    if (announcedAs.id === profile.id) return announcedAs.name !== profile.name;
+    this.hidden.clear();
+    this.endAsking();
+    return true;
+  }
+
   handleEvent(event: Record<string, unknown>): void {
-    if (event.type === 'pause') this.options.onPause();
-    if (event.type === 'joinAsked') void this.answer(event.device);
+    if (event.type === 'pause' && parseDeviceProfile(event.profile)?.id === this.profile.id) this.options.onPause();
+    if (event.type === 'joinAsked') void this.answer(event.device, event.profile);
     if (event.type === 'joinAnswered') this.receiveAnswer(event.device, event.invite);
     if (event.type !== 'playing' || typeof event.device !== 'string') return;
-    this.receive(event.device, event.playback);
+    this.receive(event.device, event);
   }
 
   take(device?: string): HandoffOffer | null {
     this.tick();
     const offer = device ? this.offers.find(offer => offer.device.id === device) : this.offer;
-    if (!offer) return null;
+    if (!offer || offer.profile) return null;
     const wasPlaying = this.reports[offer.device.id].playback.playing;
     this.dismiss(offer.device.id);
     if (wasPlaying) {
-      this.options.call('device_pause', { device: offer.device.id }).catch(() => {
+      this.options.call('device_pause', { device: offer.device.id, profile: this.profile }).catch(() => {
         if (offer.playing) this.options.onError(`${offer.device.name} could not be paused. Pause it there.`);
       });
     }
@@ -193,14 +256,16 @@ export class DeviceHandoff {
   }
 
   async askToJoin(device: LinkedDevice): Promise<void> {
-    if (this.asking?.id === device.id) return;
+    if (this.asking?.id === device.id && this.askedAs === this.profile.id) return;
     this.endAsking();
     this.asking = device;
+    this.askedAs = this.profile.id;
     this.cancelAsking = this.setTimer(() => this.failJoin(device, 'unreachable'), JOIN_REQUEST_MS);
     try {
-      await this.options.call('device_join', { device: device.id });
-    } catch {
-      if (this.asking === device) this.failJoin(device, 'unreachable');
+      await this.options.call('device_join', { device: device.id, profile: this.profile });
+    } catch (reason) {
+      const outdated = errorMessage(reason).includes('newer StreamsPlease version');
+      if (this.asking === device) this.failJoin(device, outdated ? 'outdated' : 'unreachable');
     }
   }
 
@@ -208,12 +273,20 @@ export class DeviceHandoff {
     this.endAsking();
   }
 
-  // Linking the device was the consent, so it gets the pass without another question.
-  private async answer(id: unknown): Promise<void> {
+  private async invitation(asker: DeviceProfile): Promise<string | null> {
+    const guest = asker.id === this.profile.id ? null : asker.id;
+    const invite = await this.options.call('room_pass', { guest }).catch(() => null);
+    if (guest && invite) this.options.onInvite();
+    return invite;
+  }
+
+  // Linking the device was the consent, so it gets an invitation without another question.
+  private async answer(id: unknown, profile: unknown): Promise<void> {
     const device = this.devices.find((known) => known.id === id);
-    if (!device || this.closed) return;
+    const asker = parseDeviceProfile(profile);
+    if (!device || !asker || this.closed) return;
     const room = this.options.room();
-    const invite = room === null ? null : await this.options.call('room_pass').catch(() => null);
+    const invite = room === null ? null : await this.invitation(asker);
     const send = () => this.options.call('device_answer', { device: device.id, invite }).then(() => true, () => false);
     if (await send() || room === null) return;
     for (let retry = 0; retry < ANSWER_RETRIES; retry += 1) {
@@ -226,6 +299,7 @@ export class DeviceHandoff {
   private receiveAnswer(id: unknown, invite: unknown): void {
     const device = this.asking;
     if (!device || device.id !== id || this.closed) return;
+    if (this.askedAs !== this.profile.id) return this.endAsking();
     if (typeof invite !== 'string') return this.failJoin(device, 'declined');
     this.endAsking();
     this.options.onJoin(device, invite);
@@ -279,12 +353,17 @@ export class DeviceHandoff {
     return true;
   }
 
-  private receive(device: string, value: unknown): void {
+  private receive(device: string, report: Record<string, unknown>): void {
     if (this.closed || !this.devices.some(({ id }) => id === device)) return;
     this.tick();
-    const playback = parseDevicePlayback(value);
-    if (!playback && value !== null) return;
-    this.signals = { ...this.signals, [device]: { playback, at: this.now } };
+    const playback = parseDevicePlayback(report.playback);
+    const profile = parseDeviceProfile(report.profile);
+    if (!profile || (!playback && report.playback !== null)) return;
+    this.signals = { ...this.signals, [device]: { playback, profile, at: this.now } };
+    this.show(device, playback, profile);
+  }
+
+  private show(device: string, playback: DevicePlayback | null, profile: DeviceProfile): void {
     this.options.onReport(device, playback);
     if (playback && this.stillHidden(device, playback)) return;
     this.hidden.delete(device);
@@ -292,7 +371,7 @@ export class DeviceHandoff {
       this.forget(device);
       return;
     }
-    this.reports = { ...this.reports, [device]: { playback, at: this.now } };
+    this.reports = { ...this.reports, [device]: { playback, profile, at: this.now } };
   }
 
   private markUnreachable(device: string): void {
@@ -317,7 +396,7 @@ export class DeviceHandoff {
     const previous = this.signals[device];
     const playback = this.own && { ...this.own.playback, position: positionAt(this.own, this.clock()) };
     try {
-      const reply = await this.options.call('device_playing', { device, playback });
+      const reply = await this.options.call('device_playing', { device, playback, profile: this.profile });
       if (this.signals[device] === previous) this.receive(device, reply);
     } catch {
       if (this.signals[device] === previous) this.markUnreachable(device);

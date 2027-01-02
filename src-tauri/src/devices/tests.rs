@@ -17,6 +17,7 @@ use tokio::time::timeout;
 
 mod group;
 mod pairing;
+mod profile;
 mod providers;
 mod vpn;
 
@@ -250,13 +251,20 @@ fn a_playing_episode_moves_on_with_time_but_not_past_its_end() {
     );
 }
 
+fn report(playback: Playback) -> Report {
+    Report {
+        playback: Some(playback),
+        profile: None,
+    }
+}
+
 async fn share_position(phone: &Machine, desktop: &mut Machine) {
     let peer = phone.peer().await;
-    let answer = phone.devices.tell(&peer, Some(playback(90.0))).await;
-    assert_eq!(answer.unwrap(), None);
+    let answer = phone.devices.tell(&peer, report(playback(90.0))).await;
+    assert_eq!(answer.unwrap(), Report::default());
     let playing = DeviceEvent::Playing {
         device: desktop.peer().await,
-        playback: Some(playback(90.0)),
+        report: report(playback(90.0)),
     };
     assert_eq!(desktop.event().await, playing);
 }
@@ -266,22 +274,20 @@ async fn linked_devices_share_what_they_play_and_can_pause_each_other() {
     let (mut desktop, mut phone) = linked(&Peers::default()).await;
     let peer = desktop.peer().await;
     share_position(&phone, &mut desktop).await;
-    let answer = desktop.devices.tell(&peer, None).await.unwrap();
-    assert_eq!(answer, Some(playback(90.0)));
-    assert!(matches!(
-        phone.event().await,
-        DeviceEvent::Playing { playback: None, .. }
-    ));
-    let pause = desktop.devices.request(&peer, Request::Pause {}).await;
-    pause.unwrap();
-    assert_eq!(phone.event().await, DeviceEvent::Pause);
+    let answer = desktop.devices.tell(&peer, Report::default()).await;
+    assert_eq!(answer.unwrap(), report(playback(90.0)));
+    let heard = phone.event().await;
+    assert!(matches!(heard, DeviceEvent::Playing { report, .. } if report == Report::default()));
+    let pause = Request::Pause(Asker::default());
+    desktop.devices.request(&peer, pause).await.unwrap();
+    assert_eq!(phone.event().await, DeviceEvent::Pause(Asker::default()));
 }
 
 #[tokio::test]
 async fn invalid_playback_is_not_delivered_to_a_linked_device() {
     let (mut desktop, phone) = linked(&Peers::default()).await;
     let peer = phone.peer().await;
-    let broken = phone.devices.tell(&peer, Some(playback(-1.0))).await;
+    let broken = phone.devices.tell(&peer, report(playback(-1.0))).await;
     assert!(broken.is_err());
     assert!(desktop.events.try_recv().is_err());
 }
@@ -293,19 +299,23 @@ async fn a_removed_device_cannot_request_a_pause() {
     let to_phone = desktop.peer().await;
     let removed = desktop.devices.remove(to_phone).await.unwrap();
     assert!(removed.is_none());
-    let pause = phone.devices.request(&to_desktop, Request::Pause {}).await;
-    assert!(pause.is_err());
+    let pause = Request::Pause(Asker::default());
+    assert!(phone.devices.request(&to_desktop, pause).await.is_err());
 }
 
 async fn ask_to_join(phone: &Machine, desktop: &mut Machine) {
     let peer = phone.peer().await;
     phone
         .devices
-        .request(&peer, Request::Join {})
+        .request(&peer, Request::Join(Asker::default()))
         .await
         .unwrap();
     let device = desktop.peer().await;
-    assert_eq!(desktop.event().await, DeviceEvent::JoinAsked { device });
+    let asker = Asker::default();
+    assert_eq!(
+        desktop.event().await,
+        DeviceEvent::JoinAsked { device, asker }
+    );
 }
 
 #[tokio::test]
@@ -421,9 +431,9 @@ fn the_qr_code_contains_the_whole_device_code() {
 
 fn private_requests() -> [Request; 6] {
     [
-        Request::Playing { playback: None },
-        Request::Join {},
-        Request::Pause {},
+        Request::Playing(Report::default()),
+        Request::Join(Asker::default()),
+        Request::Pause(Asker::default()),
         Request::ProviderOffer {},
         Request::ProviderUrl {},
         Request::Read {

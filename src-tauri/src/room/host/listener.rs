@@ -12,6 +12,7 @@ use tokio::{
 use super::{peers::Joining, HostRoom};
 use crate::room::{
     identity::Friend,
+    linked::LINKED_ALPN,
     protocol::{read_frame, Timing},
     social::{Opening, Request, Social},
     transport::Stream,
@@ -62,6 +63,9 @@ impl Listener {
         let Ok(Ok(connection)) = timeout(self.timing.hello, incoming).await else {
             return;
         };
+        if connection.alpn() == LINKED_ALPN {
+            return self.sponsor(connection).await;
+        }
         let attempt = timeout(self.timing.hello, read_opening(&connection)).await;
         let Ok(Some((stream, opening))) = attempt else {
             connection.close(0u32.into(), b"hello");
@@ -69,6 +73,13 @@ impl Listener {
         };
         let pending = Pending::new(stream, address, permit);
         self.dispatch(pending, opening).await;
+    }
+
+    async fn sponsor(self, connection: Connection) {
+        match self.host {
+            Some(host) => host.sponsor(connection).await,
+            None => connection.close(0u32.into(), b"hello"),
+        }
     }
 
     async fn dispatch(self, pending: Pending, opening: Opening) {

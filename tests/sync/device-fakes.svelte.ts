@@ -9,7 +9,8 @@ import { SocialSession } from '$lib/social/session.svelte';
 import { WatchTogether } from '$lib/social/together.svelte';
 import { DeviceHandoff } from '$lib/sync/handoff.svelte';
 import { DeviceJoin } from '$lib/sync/device-join.svelte';
-import type { DevicePlayback } from '$lib/sync/types';
+import { MAIN_PROFILE } from '$lib/library/profile-types';
+import type { DeviceProfile, DeviceReport } from '$lib/sync/types';
 import type { Friend } from '$lib/social/types';
 import { fakeBackend } from './fake-backend.ts';
 import { FakeNetwork, FakeRoomTransport } from './fake-network.ts';
@@ -34,6 +35,8 @@ export class FakeDevice {
   local = $state.raw<LocalPlayback>(IDLE_PLAYBACK);
   playing = $state.raw<RoomMedia | null>(null);
   opening = $state.raw<RoomMedia | null>(null);
+  profile = $state.raw<DeviceProfile>({ id: MAIN_PROFILE, name: 'Sem' });
+  old = false;
   inPlayer = $state(false);
   hidden = $state(false);
   trailer = $state(false);
@@ -49,7 +52,7 @@ export class FakeDevice {
   private readonly network: FakeNetwork;
   private readonly clockOffset: number;
   private readonly stopEffects: () => void;
-  private readonly heard = new Map<string, DevicePlayback | null>();
+  private readonly heard = new Map<string, DeviceReport>();
   private loading = 0;
   private speed = 1;
 
@@ -59,7 +62,7 @@ export class FakeDevice {
     this.clockOffset = options.clockOffset ?? 0;
     this.room = this.createRoom();
     const call = this.backend(options.friends ?? []);
-    this.social = new SocialSession({ call, channel: () => ({ onmessage: () => undefined }) });
+    this.social = new SocialSession({ call, channel: () => ({ onmessage: () => undefined }), alias: () => this.alias });
     this.social.name = person.name;
     this.together = this.createTogether();
     this.handoff = this.createHandoff(call);
@@ -120,6 +123,7 @@ export class FakeDevice {
     return new DeviceHandoff({
       call, now: this.now, setTimer: this.network.time.setTimer,
       room: () => this.room.inRoom ? this.room.generation : null,
+      profile: () => this.profile, onInvite: () => this.together.shareCode(),
       onPause: () => { if (this.solo) this.set({ paused: true }); },
       onError: (message) => this.social.notify(message, true),
       onReport: (device, playback) => this.join.reported(device, playback),
@@ -154,6 +158,22 @@ export class FakeDevice {
   get position(): number {
     if (this.local.paused || this.local.phase !== 'ready') return this.local.position;
     return this.local.position + ((this.now() - this.local.sampledAt) / 1_000) * this.speed;
+  }
+
+  private get alias() {
+    return this.profile.id === MAIN_PROFILE ? undefined : { name: this.profile.name, rename: () => undefined };
+  }
+
+  switchProfile(profile: DeviceProfile): void {
+    this.clear();
+    if (this.room.role !== 'solo') void this.reopenRoom();
+    this.profile = profile;
+  }
+
+  private async reopenRoom(): Promise<void> {
+    const { automatic } = this.room;
+    await this.together.leave();
+    if (automatic) await this.together.openRoom();
   }
 
   link(...devices: FakeDevice[]): void {
@@ -253,35 +273,43 @@ export class FakeDevice {
     return device;
   }
 
-  private exchangePlayback(id: string, playback: DevicePlayback | null): DevicePlayback | null {
-    const device = this.other(id);
-    device.heard.set(this.id, playback);
-    device.handoff.handleEvent({ type: 'playing', device: this.id, playback });
-    return this.heard.get(id) ?? null;
+  private sent(profile: DeviceProfile): { profile?: DeviceProfile } {
+    return this.old ? {} : { profile };
   }
 
-  private askToJoin(id: string) {
+  private exchangeReports(id: string, { playback, profile }: Required<DeviceReport>): DeviceReport {
+    const device = this.other(id);
+    const report = { playback, ...this.sent(profile) };
+    device.heard.set(this.id, report);
+    device.handoff.handleEvent({ type: 'playing', device: this.id, ...report });
+    return this.heard.get(id) ?? { playback: null };
+  }
+
+  private askToJoin(id: string, profile: DeviceProfile) {
     this.asks += 1;
     if (this.askFails) throw new Error('Not reachable');
-    this.other(id).handoff.handleEvent({ type: 'joinAsked', device: this.id });
+    this.other(id).handoff.handleEvent({ type: 'joinAsked', device: this.id, ...this.sent(profile) });
   }
 
-  private roomPass() {
+  private roomPass(guest: string | null) {
     const found = this.network.roomOf(this);
     if (!found) throw new Error('You are not in a room.');
-    return previewInvite(found.room.host.person).split('#')[0] + '#' + (found.peer?.pass ?? found.room.pass);
+    return previewInvite(found.room.host.person).split('#')[0] + '#' + (guest ? this.network.ticket(found.room, guest) : found.peer?.pass ?? found.room.pass);
   }
 
   private backend(friends: Friend[]): BackendCall {
     return fakeBackend({
       social_profile: () => ({ id: this.id, friends }),
       social_update: () => undefined,
-      device_playing: ({ device, playback }) => this.exchangePlayback(device, playback),
-      device_join: ({ device }) => this.askToJoin(device),
+      device_playing: ({ device, ...report }) => this.exchangeReports(device, report),
+      device_pause: ({ device, profile }) => {
+        this.other(device).handoff.handleEvent({ type: 'pause', ...this.sent(profile) });
+      },
+      device_join: ({ device, profile }) => this.askToJoin(device, profile),
       device_answer: ({ device, invite }) => {
         this.other(device).handoff.handleEvent({ type: 'joinAnswered', device: this.id, invite });
       },
-      room_pass: () => this.roomPass()
+      room_pass: ({ guest }) => this.roomPass(guest)
     });
   }
 

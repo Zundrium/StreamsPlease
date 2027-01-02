@@ -8,7 +8,10 @@ import type { FakeDevice } from './device-fakes.svelte.ts';
 const LATENCY_MS = 20;
 
 type Peer = { id: number; person: number; device: FakeDevice; pass: string };
-type HostedRoom = { host: FakeDevice; pass: string; peers: Peer[]; cache: Map<string, RoomEvent>; lastId: number };
+type HostedRoom = {
+  host: FakeDevice; pass: string; peers: Peer[]; cache: Map<string, RoomEvent>; lastId: number;
+  tickets: Map<string, string>; parties: Map<string, number>;
+};
 
 export class FakeNetwork {
   readonly time: FakeTime;
@@ -24,6 +27,13 @@ export class FakeNetwork {
   newPass(): string {
     this.passes += 1;
     return 'ybndrfg8ejkmcpqxot1uwisza345h769'[this.passes].repeat(52);
+  }
+
+  ticket(room: HostedRoom, party: string): string {
+    const known = [...room.tickets].find(([, other]) => other === party)?.[0];
+    const ticket = known ?? this.newPass();
+    room.tickets.set(ticket, party);
+    return ticket;
   }
 
   roomOf(device: FakeDevice): { room: HostedRoom; peer: Peer | undefined } | undefined {
@@ -74,7 +84,9 @@ export class FakeRoomTransport implements RoomSessionTransport {
     this.network.leave(this.device);
     await this.network.hosting;
     const { host, pass } = { host: this.device, pass: this.network.newPass() };
-    this.network.rooms.set(host.id, { host, pass, peers: [], cache: new Map(), lastId: 0 });
+    this.network.rooms.set(host.id, {
+      host, pass, peers: [], cache: new Map(), lastId: 0, tickets: new Map(), parties: new Map()
+    });
     return { invite: previewInvite(this.device.person) };
   }
 
@@ -90,13 +102,20 @@ export class FakeRoomTransport implements RoomSessionTransport {
     return this.admit(room, invite.split('#')[1], name);
   }
 
-  private admit(room: HostedRoom, pass: string, name: string) {
-    const owner = room.pass === pass ? 0 : room.peers.find((peer) => peer.pass === pass)?.person;
+  private seat(room: HostedRoom, pass: string): Peer {
+    const party = room.tickets.get(pass) ?? '';
+    const sharing = room.peers.find((peer) => peer.pass === pass || peer.person === room.parties.get(party));
+    const owner = room.pass === pass ? 0 : sharing?.person;
     room.lastId += 1;
-    const peer: Peer = {
+    if (party) room.parties.set(party, owner ?? room.lastId);
+    return {
       id: room.lastId, person: owner ?? room.lastId, device: this.device,
-      pass: owner === undefined ? this.network.newPass() : pass
+      pass: owner === 0 ? room.pass : sharing?.pass ?? this.network.newPass()
     };
+  }
+
+  private admit(room: HostedRoom, pass: string, name: string) {
+    const peer = this.seat(room, pass);
     room.peers.push(peer);
     this.network.toHost(room, { type: 'peerJoined', id: peer.id, person: peer.person, name, friendCode: this.device.person.code });
     this.network.toPeer(room, peer, { type: 'link', status: 'connected' });

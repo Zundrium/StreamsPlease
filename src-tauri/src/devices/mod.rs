@@ -21,6 +21,7 @@ mod client;
 mod group;
 pub mod local;
 mod pairing;
+mod profile;
 mod protocol;
 mod server;
 mod store;
@@ -28,7 +29,9 @@ mod store;
 mod tests;
 
 use pairing::Pairing;
-use protocol::{Network, Playback, Reply, Request};
+pub(crate) use profile::is_profile_id;
+use profile::ActiveProfile;
+use protocol::{Asker, Network, Playback, Reply, Report, Request};
 pub use store::Device;
 use store::Store;
 
@@ -60,11 +63,14 @@ pub enum DeviceEvent {
     Removed,
     Playing {
         device: String,
-        playback: Option<Playback>,
+        #[serde(flatten)]
+        report: Report,
     },
-    Pause,
+    Pause(Asker),
     JoinAsked {
         device: String,
+        #[serde(flatten)]
+        asker: Asker,
     },
     JoinAnswered {
         device: String,
@@ -114,7 +120,7 @@ pub struct Devices {
     events: SyncMutex<Option<EventSink>>,
     strangers: Semaphore,
     closing: Notify,
-    playing: SyncMutex<Option<(Playback, Instant)>>,
+    reported: SyncMutex<Option<(Report, Instant)>>,
 }
 
 async fn blocking<T: Send + 'static>(
@@ -144,7 +150,7 @@ impl Devices {
             events: SyncMutex::default(),
             strangers: Semaphore::new(MAX_STRANGERS),
             closing: Notify::new(),
-            playing: SyncMutex::default(),
+            reported: SyncMutex::default(),
         }
     }
 
@@ -353,18 +359,29 @@ pub async fn device_playing(
     devices: State<'_, Arc<Devices>>,
     device: String,
     playback: Option<Playback>,
-) -> Result<Option<Playback>, String> {
-    devices.tell(&device, playback).await
+    profile: Option<ActiveProfile>,
+) -> Result<Report, String> {
+    devices.tell(&device, Report { playback, profile }).await
 }
 
 #[tauri::command]
-pub async fn device_pause(devices: State<'_, Arc<Devices>>, device: String) -> Result<(), String> {
-    devices.request(&device, Request::Pause {}).await
+pub async fn device_pause(
+    devices: State<'_, Arc<Devices>>,
+    device: String,
+    profile: Option<ActiveProfile>,
+) -> Result<(), String> {
+    let asker = Asker { profile }.checked()?;
+    devices.request(&device, Request::Pause(asker)).await
 }
 
 #[tauri::command]
-pub async fn device_join(devices: State<'_, Arc<Devices>>, device: String) -> Result<(), String> {
-    devices.request(&device, Request::Join {}).await
+pub async fn device_join(
+    devices: State<'_, Arc<Devices>>,
+    device: String,
+    profile: Option<ActiveProfile>,
+) -> Result<(), String> {
+    let asker = Asker { profile }.checked()?;
+    devices.request(&device, Request::Join(asker)).await
 }
 
 #[tauri::command]

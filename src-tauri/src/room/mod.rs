@@ -10,21 +10,25 @@ mod guest;
 mod host;
 mod identity;
 mod invite;
+mod linked;
 mod protocol;
 mod social;
 mod transport;
 
 pub use invite::{new_ticket, parse_invite};
 pub use protocol::{clean_name, is_playhead, validate_media, RoomMedia};
-pub(crate) use protocol::{read_frame, write_frame};
+pub(crate) use protocol::{is_text, read_frame, write_frame};
 pub(crate) use transport::Stream;
 
+use crate::devices::{is_profile_id, Devices};
 use guest::GuestSession;
 use host::HostSession;
+use linked::{party, LINKED_ALPN};
 use protocol::{EventSink, RoomEvent, RoomOutbound, Timing};
 use social::Social;
 
 const NOT_IN_A_ROOM: &str = "You are not in a room.";
+const NOT_LINKED: &str = "This device is not linked.";
 const HOST_ONLY: &str = "Only the host can do this.";
 const SUPERSEDED: &str = "The room was left before it was ready.";
 
@@ -115,6 +119,15 @@ impl RoomService {
         Err(SUPERSEDED.into())
     }
 
+    async fn linked_invite(&self, party: String) -> Result<String, String> {
+        let sponsor = match &*self.session.lock().await {
+            Some(Session::Host(host)) => return host.linked_invite(party),
+            Some(Session::Guest(guest)) => guest.sponsor(),
+            Some(Session::Lobby(_)) | None => return Err(NOT_IN_A_ROOM.into()),
+        };
+        sponsor.invite(party).await
+    }
+
     async fn is_hosting(&self, endpoint_id: iroh::PublicKey) -> bool {
         matches!(
             &*self.session.lock().await,
@@ -145,7 +158,7 @@ fn event_sink(channel: Channel<RoomEvent>) -> EventSink {
 async fn bind_endpoint(social: Option<&Social>) -> Result<Endpoint, String> {
     let mut builder = Endpoint::builder(presets::Minimal)
         .relay_mode(RelayMode::Default)
-        .alpns(vec![protocol::ALPN.to_vec()]);
+        .alpns(vec![protocol::ALPN.to_vec(), LINKED_ALPN.to_vec()]);
     if let Some(social) = social {
         builder = builder.secret_key(social.identity.key.clone());
     }
@@ -270,9 +283,20 @@ pub async fn room_lock(service: State<'_, RoomService>, locked: bool) -> Result<
 }
 
 #[tauri::command]
-pub async fn room_pass(service: State<'_, RoomService>) -> Result<String, String> {
-    let session = service.session.lock().await;
-    session.as_ref().ok_or(NOT_IN_A_ROOM)?.device_invite()
+pub async fn room_pass(
+    service: State<'_, RoomService>,
+    devices: State<'_, Arc<Devices>>,
+    guest: Option<String>,
+) -> Result<String, String> {
+    let Some(profile) = guest else {
+        let session = service.session.lock().await;
+        return session.as_ref().ok_or(NOT_IN_A_ROOM)?.device_invite();
+    };
+    if !is_profile_id(&profile) {
+        return Err("The library profile is invalid.".into());
+    }
+    let group = devices.link().await?.ok_or(NOT_LINKED)?;
+    service.linked_invite(party(&group.id, &profile)).await
 }
 
 #[tauri::command]

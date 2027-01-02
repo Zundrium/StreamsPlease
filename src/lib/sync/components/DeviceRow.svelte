@@ -1,7 +1,7 @@
 <script lang="ts">
   import { DoorOpen, MonitorSmartphone, Pause, Play, Unlink } from '@lucide/svelte';
   import type { Presence } from '$lib/app/presence.svelte';
-  import { canJoinRoom, type DeviceHandoff } from '$lib/sync/handoff.svelte';
+  import { canJoinRoom, continueLabel, type DeviceHandoff } from '$lib/sync/handoff.svelte';
   import { getProfileSync } from '$lib/sync/session.svelte';
   import type { LinkedDevice } from '$lib/sync/types';
   import { Button } from '$lib/ui/button';
@@ -14,8 +14,7 @@
   const playback = $derived(signal.playback);
   const online = $derived(signal.state === 'online');
   const join = $derived(playback && canJoinRoom(playback));
-  const offered = $derived(handoff.offers.some(offer => offer.device.id === device.id));
-  const action = $derived(join ? 'Join here too' : playback?.playing ? 'Continue here' : 'Open paused');
+  const offer = $derived(handoff.offers.find(offer => offer.device.id === device.id));
   let removing = $state(false);
 
   function syncTime(at: number) {
@@ -35,6 +34,9 @@
     </span>
     <div class="min-w-0 flex-1">
       <p class="font-semibold wrap-anywhere">{device.name}</p>
+      {#if signal.profile}
+        <p class="text-xs leading-5 text-(--text)/75 wrap-anywhere">Profile: {signal.profile.name || 'Main profile'}</p>
+      {/if}
       <p class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-5 text-(--text)/65">
         <span class={online ? 'font-medium text-(--text)' : ''}>
           {online ? 'Online' : signal.state === 'checking' ? 'Checking…' : 'Offline'}
@@ -78,11 +80,11 @@
             {playback.media.title}{playback.media.episode ? ' · E' + playback.media.episode : ''}
           </p>
         </div>
-        {#if offered && presence.canJoin}
-          <Button size="sm" class="gap-1.5" disabled={Boolean(handoff.asking)} onclick={() => void presence.continueFrom(device.id)}>
+        {#if offer && presence.canJoin}
+          <Button size="sm" class="max-w-full gap-1.5" disabled={Boolean(handoff.asking)} onclick={() => void presence.continueFrom(device.id)}>
             {#if handoff.asking?.id === device.id}<Spinner class="size-3.5" />
             {:else if join}<DoorOpen class="size-3.5" />{/if}
-            {action}
+            <span class="min-w-0 truncate">{continueLabel(offer)}</span>
           </Button>
         {/if}
       </div>

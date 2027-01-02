@@ -12,6 +12,8 @@ use super::{
     *,
 };
 
+mod linked;
+
 const PATIENCE: Duration = Duration::from_secs(10);
 
 pub(super) fn relay_address(id: PublicKey) -> EndpointAddr {
@@ -114,7 +116,7 @@ struct Room {
 }
 
 async fn host_room() -> Room {
-    let endpoint = loopback_endpoint(vec![ALPN.to_vec()]).await;
+    let endpoint = loopback_endpoint(vec![ALPN.to_vec(), LINKED_ALPN.to_vec()]).await;
     let addr = EndpointAddr::new(endpoint.id()).with_ip_addr(endpoint.bound_sockets()[0]);
     let (sink, events) = Events::sink();
     let host = HostSession::serve(

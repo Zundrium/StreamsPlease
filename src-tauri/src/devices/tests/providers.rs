@@ -259,6 +259,6 @@ async fn the_previous_version_still_syncs_and_receives_requests() {
     assert_eq!(reply["contents"], profile('a', "start"));
     answer_all(older, vec![json!({ "type": "received" })]);
     let peer = desktop.peer().await;
-    let pause = desktop.devices.request(&peer, Request::Pause {}).await;
-    pause.unwrap();
+    let pause = Request::Pause(Asker::default());
+    desktop.devices.request(&peer, pause).await.unwrap();
 }

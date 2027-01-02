@@ -14,7 +14,7 @@ use crate::{
     torrent::{link::network::is_public_host, magnet_info_hash, validate_magnet},
 };
 
-fn is_ticket(ticket: &str) -> bool {
+pub(in crate::room) fn is_ticket(ticket: &str) -> bool {
     PublicKey::from_z32(ticket).is_ok()
 }
 
@@ -37,7 +37,7 @@ pub(in crate::room) fn is_clean_name(name: &str) -> bool {
     clean_name(name) == name
 }
 
-pub(in crate::room) fn is_text(value: &str, max_units: usize) -> bool {
+pub(crate) fn is_text(value: &str, max_units: usize) -> bool {
     value.encode_utf16().count() <= max_units && !value.chars().any(unsafe_character)
 }
 

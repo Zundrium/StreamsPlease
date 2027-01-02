@@ -13,7 +13,7 @@ use super::{
     blocking,
     group::{check, Member},
     pairing::Registration,
-    protocol::{answer, receive, Playback, Reply, Request, HELLO_TIMEOUT},
+    protocol::{answer, receive, Reply, Report, Request, HELLO_TIMEOUT},
     store::Store,
     DeviceEvent, Devices, Response, MAX_CONNECTIONS, NOT_LINKED,
 };
@@ -135,7 +135,7 @@ impl Devices {
             Request::Devices { devices } => self.share_group(peer, store, devices).await,
             Request::Read { known } => read_profile(store, known).await,
             Request::Write { expected, contents } => write_profile(store, expected, contents).await,
-            Request::Playing { playback } => self.report(peer.to_z32(), playback),
+            Request::Playing(report) => self.exchange(peer.to_z32(), report),
             request if request.is_provider() || request.is_vpn() => self.share_setup(&request),
             _ => acknowledge(peer, request),
         }
@@ -187,25 +187,22 @@ impl Devices {
         }
     }
 
-    fn report(&self, device: String, playback: Option<Playback>) -> Result<Response, String> {
-        Playback::validate_optional(&playback)?;
-        let playing = self.playing.lock().ok().and_then(|current| current.clone());
-        let reply = Reply::Playing {
-            playback: playing.map(|(playback, reported)| playback.after(reported.elapsed())),
-        };
-        Ok((reply, Some(DeviceEvent::Playing { device, playback })))
+    fn exchange(&self, device: String, report: Report) -> Result<Response, String> {
+        report.validate()?;
+        let reported = self.reported.lock().ok().and_then(|own| own.clone());
+        let own = reported.map(|(own, at)| own.after(at.elapsed()));
+        let reply = Reply::Playing(own.unwrap_or_default());
+        Ok((reply, Some(DeviceEvent::Playing { device, report })))
     }
 }
 
 fn acknowledge(peer: PublicKey, request: Request) -> Result<Response, String> {
     let device = peer.to_z32();
     let event = match request {
-        Request::Pause {} => DeviceEvent::Pause,
-        Request::Join {} => DeviceEvent::JoinAsked { device },
+        Request::Pause(asker) => DeviceEvent::Pause(asker.checked()?),
+        Request::Join(asker) => asker.asked(device)?,
         Request::Answer { invite } => {
-            if let Some(invite) = &invite {
-                parse_invite(invite)?;
-            }
+            invite.as_deref().map(parse_invite).transpose()?;
             DeviceEvent::JoinAnswered { device, invite }
         }
         _ => return Err(NOT_LINKED.into()),

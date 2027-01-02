@@ -6,7 +6,7 @@ use super::{
     blocking,
     group::{check, Member},
     link,
-    protocol::{Playback, Reply, Request, OUTDATED},
+    protocol::{Reply, Report, Request, OUTDATED},
     store::Store,
     DeviceEvent, Devices, ProfileLink, NOT_LINKED, REMOVED, UNEXPECTED, UNKNOWN, UNLINKED,
 };
@@ -105,15 +105,15 @@ impl Devices {
     pub(super) async fn tell(
         self: &Arc<Self>,
         device: &str,
-        playback: Option<Playback>,
-    ) -> Result<Option<Playback>, String> {
-        Playback::validate_optional(&playback)?;
+        report: Report,
+    ) -> Result<Report, String> {
+        report.validate()?;
         let store = self.linked().await?;
-        if let Ok(mut playing) = self.playing.lock() {
-            *playing = playback.clone().map(|playback| (playback, Instant::now()));
+        if let Ok(mut reported) = self.reported.lock() {
+            *reported = Some((report.clone(), Instant::now()));
         }
-        let request = Request::Playing { playback };
-        self.ask(&store, device, &request).await?.playback()
+        let request = Request::Playing(report);
+        self.ask(&store, device, &request).await?.report()
     }
 
     pub(super) async fn request(
@@ -256,11 +256,11 @@ impl Reply {
         }
     }
 
-    fn playback(self) -> Result<Option<Playback>, String> {
+    fn report(self) -> Result<Report, String> {
         match self {
-            Self::Playing { playback } => {
-                Playback::validate_optional(&playback)?;
-                Ok(playback)
+            Self::Playing(report) => {
+                report.validate()?;
+                Ok(report)
             }
             Self::Unlinked {} => Err(UNLINKED.into()),
             _ => Err(UNEXPECTED.into()),

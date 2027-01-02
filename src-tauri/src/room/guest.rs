@@ -13,6 +13,7 @@ use super::{
     bind_endpoint, bind_online,
     host::listen_social,
     invite::{encode_invite, friend_code, parse_friend, RoomInvite},
+    linked::Sponsor,
     protocol::{
         clean_name, read_frame, write_frame, CloseReason, EventSink, GuestMessage, HostMessage,
         LinkStatus, Participant, RoomEvent, RoomOutbound, Timing, TokenBucket, Welcome, ALPN,
@@ -30,6 +31,7 @@ pub struct GuestSession {
     link: Arc<GuestLink>,
     task: JoinHandle<()>,
     farewell: Duration,
+    patience: Duration,
 }
 
 pub struct Joined {
@@ -80,6 +82,7 @@ impl OpenError {
             }
             Self::Refused(CloseReason::Full) => "The room is full.",
             Self::Refused(CloseReason::Locked) => "The host locked the room.",
+            Self::Refused(CloseReason::Removed) => "The host removed you from this room.",
             Self::Refused(_) => "The room has ended.",
             Self::Invalid => {
                 "The host sent an unexpected reply. Both sides need the same StreamsPlease version."
@@ -132,6 +135,7 @@ impl GuestSession {
             host: follower.invite.addr.clone(),
             link: follower.link.clone(),
             farewell: follower.timing.farewell,
+            patience: follower.timing.online,
             task: tokio::spawn(follower.run(opened)),
         }
     }
@@ -146,6 +150,15 @@ impl GuestSession {
 
     pub fn device_invite(&self) -> Result<String, String> {
         encode_invite(&self.host, &self.pass())
+    }
+
+    pub fn sponsor(&self) -> Sponsor {
+        Sponsor {
+            endpoint: self.endpoint.clone(),
+            host: self.host.clone(),
+            pass: self.pass(),
+            patience: self.patience,
+        }
     }
 
     pub fn send(&self, message: RoomOutbound) -> Result<(), String> {

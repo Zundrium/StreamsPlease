@@ -3,7 +3,7 @@
   import { AppSession } from '$lib/app/session.svelte';
   import { mountWindow } from '$lib/app/window-events';
   import AppNavigation from '$lib/app/AppNavigation.svelte';
-  import { canJoinRoom } from '$lib/sync/handoff.svelte';
+  import { canJoinRoom, continueLabel } from '$lib/sync/handoff.svelte';
   import ContinueBar from '$lib/app/ContinueBar.svelte';
   import DiscoveryPage from '$lib/pages/discovery/DiscoveryPage.svelte';
   import LibraryPage from '$lib/pages/library/LibraryPage.svelte';
@@ -188,7 +188,7 @@
         imageUrl={offer.media.imageUrl}
         position={offer.position}
         duration={offer.duration}
-        actionLabel={join ? 'Join here too' : offer.playing ? 'Continue here' : 'Open paused'}
+        actionLabel={continueLabel(offer)}
         busy={presence.asking}
         onContinue={presence.continueHere}
         onDismiss={() => deviceJoin.dismiss(offer.device.id)}

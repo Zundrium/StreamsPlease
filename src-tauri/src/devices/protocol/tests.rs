@@ -1,6 +1,13 @@
 use super::*;
 use crate::devices::tests::playback;
 
+fn report(position: f64) -> Report {
+    Report {
+        playback: Some(playback(position)),
+        profile: None,
+    }
+}
+
 async fn answer_legacy(server: Endpoint) {
     let incoming = server.accept().await.unwrap();
     let connection = incoming.await.unwrap();
@@ -9,9 +16,7 @@ async fn answer_legacy(server: Endpoint) {
     let value = serde_json::to_value(request).unwrap();
     assert_eq!(value["playback"]["position"], 120.0);
     assert!(value["playback"].get("roomName").is_none());
-    let reply = Reply::Playing {
-        playback: Some(playback(130.0)),
-    };
+    let reply = Reply::Playing(report(130.0));
     answer(&connection, send, reply).await;
 }
 
@@ -32,9 +37,7 @@ async fn older_devices_exchange_paused_positions_without_room_names() {
     let (network, client, server) = legacy_pair().await;
     let id = server.id();
     let task = tokio::spawn(answer_legacy(server));
-    let request = Request::Playing {
-        playback: Some(playback(120.0)),
-    };
+    let request = Request::Playing(report(120.0));
     let reply = network.ask(&client, id, &request).await.unwrap();
     let value = serde_json::to_value(reply).unwrap();
     assert_eq!(value["playback"]["position"], 130.0);

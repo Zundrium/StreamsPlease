@@ -34,6 +34,7 @@ The round avatar at the top right shows whose library is open. Select it and cho
 
 - Only the library is separate, including progress and **Love**, **OK** and **Not for me** choices. Ratings, friends, providers and other settings are shared. Friends see the name of the active profile.
 - Profiles sync to your [linked devices](#link-your-devices). Each device remembers its own choice, so the TV can show one person’s library while your phone shows another.
+- Linked devices on different profiles join a room as separate people. Start a video on one device, then choose **Join** with that person’s name on the other. Devices on the same profile still count as one person. Update all linked devices first.
 - **Manage profiles** in the menu opens the settings, where you can rename or remove a profile. Removing one deletes that person’s library on all linked devices. The first profile cannot be removed.
 - **Export library** and **Import library** use the active profile.
 - Turning **Use profiles** off opens the first library and keeps the others for when you turn it on again.

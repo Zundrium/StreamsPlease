@@ -5,6 +5,7 @@
   import { posterUrl } from '$lib/catalog/presentation';
   import { libraryEntryMatches } from '$lib/library/identity';
   import { Held } from '$lib/player/controls/held.svelte';
+  import { continueLabel } from '$lib/sync/handoff.svelte';
   import { torrentPieceRanges } from '$lib/torrent/media';
   import { Button } from '$lib/ui/button';
   import { Spinner } from '$lib/ui/spinner';
@@ -153,9 +154,9 @@
             {#if playerJoinOffer}
               {@const { device } = playerJoinOffer}
               {@const joining = profile.handoff.asking?.id === device.id}
-              <Button size="sm" class="w-fit shrink-0 gap-1.5" aria-label={`Join here too, in the room on ${device.name}`} disabled={joining} onclick={() => deviceJoin.joinNow(device)}>
+              <Button size="sm" class="w-fit shrink-0 gap-1.5" aria-label={`${continueLabel(playerJoinOffer)}, in the room on ${device.name}`} disabled={joining} onclick={() => deviceJoin.joinNow(device)}>
                 {#if joining}<Spinner class="size-3.5 border-(--bg)/20 border-t-(--bg)" />{:else}<Users class="size-3.5" />{/if}
-                Join here too
+                {continueLabel(playerJoinOffer)}
               </Button>
             {/if}
             {#if !soloTV}<RoomOverlay class="hidden roomy:flex" starting={sharing.idle} preparing={sharing.preparing} />{/if}

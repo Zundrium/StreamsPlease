@@ -138,6 +138,8 @@ export class AppSession {
   readonly profile: ReturnType<typeof connectProfileSync> = connectProfileSync(
     this.libraryProfiles, this.ratings, this.social, this.preferences.apply, friends => this.together.applyFriends(friends), {
       room: () => this.room.inRoom ? this.room.generation : null,
+      profile: () => this.libraryProfiles.active,
+      onInvite: () => this.together.shareCode(),
       onPause: () => {
         if (this.sharing.solo) void this.controls.pauseEpisode();
       },

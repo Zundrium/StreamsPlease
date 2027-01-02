@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { BackendArgs } from '$lib/backend/command-contract';
-import { ANSWER_RETRY_MS, canJoinRoom, DEVICE_REFRESH_MS, DeviceHandoff, HANDOFF_HEARTBEAT_MS, HANDOFF_SILENCE_MS, JOIN_REQUEST_MS, parseDevicePlayback } from '$lib/sync/handoff.svelte';
-import type { DevicePlayback } from '$lib/sync/types';
+import { ANSWER_RETRY_MS, canJoinRoom, continueLabel, DEVICE_REFRESH_MS, DeviceHandoff, HANDOFF_HEARTBEAT_MS, HANDOFF_SILENCE_MS, JOIN_REQUEST_MS, parseDevicePlayback, parseDeviceProfile } from '$lib/sync/handoff.svelte';
+import type { DevicePlayback, DeviceProfile } from '$lib/sync/types';
 import { FakeTime, media, settle } from '../room/room-fakes.ts';
 import { fakeBackend } from './fake-backend.ts';
 
 const phone = { id: 'phone', name: 'Phone' };
+const sem: DeviceProfile = { id: 'main', name: 'Sem' };
+const anna: DeviceProfile = { id: 'a'.repeat(32), name: 'Anna' };
 
 function playing(patch: Partial<DevicePlayback> = {}): DevicePlayback {
   return { media: media('03'), playing: true, position: 100, duration: 1_400, speed: 1, room: false, ...patch };
@@ -25,6 +27,7 @@ test('a named room can be joined manually without triggering an automatic join',
 
 class HandoffFixture {
   readonly sent: Array<DevicePlayback | null> = [];
+  readonly sentAs: DeviceProfile[] = [];
   readonly pauses: string[] = [];
   readonly answers: BackendArgs<'device_answer'>[] = [];
   readonly joined: string[] = [];
@@ -33,7 +36,7 @@ class HandoffFixture {
   readonly failures: string[] = [];
   readonly reports: Array<boolean | null> = [];
   readonly state = {
-    now: 1_000_000, offline: false, room: null as number | null,
+    profile: sem, theirs: undefined as DeviceProfile | undefined, invited: 0, now: 1_000_000, offline: false, room: null as number | null,
     passFails: false, answerFails: 0, answer: null as DevicePlayback | null, gate: Promise.resolve(), paused: 0
   };
 
@@ -43,10 +46,11 @@ class HandoffFixture {
   }
 
   private readonly call = fakeBackend({
-    device_playing: async ({ playback }) => {
+    device_playing: async ({ playback, profile }) => {
       this.sent.push(playback);
+      this.sentAs.push(profile);
       await this.reachable();
-      return this.state.answer;
+      return { playback: this.state.answer, profile: this.state.theirs };
     },
     device_pause: async ({ device }) => {
       this.pauses.push(device);
@@ -58,10 +62,10 @@ class HandoffFixture {
       await this.reachable();
       if (this.state.answerFails-- > 0) throw new Error('Not reachable');
     },
-    room_pass: async () => {
+    room_pass: async ({ guest }) => {
       await this.reachable();
       if (this.state.passFails) throw new Error('No relay');
-      return 'pass';
+      return guest ? 'ticket for ' + guest : 'pass';
     }
   });
 
@@ -71,14 +75,17 @@ class HandoffFixture {
     onPause: () => { this.state.paused += 1; },
     onError: (message) => this.errors.push(message),
     room: () => this.state.room,
+    profile: () => this.state.profile,
+    onInvite: () => { this.state.invited += 1; },
     onReport: (_device, playback) => this.reports.push(playback && playback.room),
     onJoin: (_device, invite) => this.joined.push(invite),
     onJoinFailed: (_device, failure) => this.failures.push(failure),
     setTimer: this.time.setTimer
   });
 
-  readonly hearFrom = (device: string, playback: unknown) => this.handoff.handleEvent({ type: 'playing', device, playback });
-  readonly hear = (playback: unknown) => this.hearFrom('phone', playback);
+  readonly hearFrom = (device: string, playback: unknown, profile?: unknown) =>
+    this.handoff.handleEvent({ type: 'playing', device, playback, profile });
+  readonly hear = (playback: unknown, profile?: unknown) => this.hearFrom('phone', playback, profile);
   readonly position = () => this.handoff.offer?.position;
 
   readonly report = async (playback: DevicePlayback | null) => {
@@ -86,8 +93,8 @@ class HandoffFixture {
     await settle();
   };
 
-  readonly ask = async (device: string) => {
-    this.handoff.handleEvent({ type: 'joinAsked', device });
+  readonly ask = async (device: string, profile?: unknown) => {
+    this.handoff.handleEvent({ type: 'joinAsked', device, profile });
     await settle();
     return this.answers.splice(0);
   };
@@ -438,4 +445,78 @@ test('asking another device replaces a request whose offer disappeared', async (
   handoff.handleEvent({ type: 'joinAnswered', device: 'tablet', invite: 'pass' });
   assert.deepEqual(joined, ['pass']);
   handoff.dispose();
+});
+
+test('a profile switch is told at once while nothing plays, and only once', async () => {
+  const { handoff, state, sentAs, report } = await connected();
+  assert.deepEqual(sentAs, [sem]);
+  await report(null);
+  state.profile = anna;
+  await report(null);
+  await report(null);
+  assert.deepEqual(sentAs, [sem, anna]);
+  state.profile = { ...anna, name: 'Anna B' };
+  await report(null);
+  assert.equal(sentAs.at(-1)?.name, 'Anna B');
+  handoff.dispose();
+});
+
+test('a device without a profile counts as main and an invalid one is ignored', async () => {
+  const { handoff, state, hear } = await connected();
+  assert.deepEqual(handoff.presence('phone'), { state: 'online', playback: null });
+  state.profile = anna;
+  assert.equal(handoff.presence('phone').profile?.id, 'main');
+  hear(null, anna);
+  assert.equal(handoff.presence('phone').profile, undefined);
+  for (const profile of [{ id: 'A'.repeat(32), name: 'Anna' }, { id: 'main', name: 'A\nB' }, 'main', { id: 'main' }]) {
+    assert.equal(parseDeviceProfile(profile), null);
+  }
+});
+
+test('the solo playback of another profile is never offered or paused, but its room can be joined', async () => {
+  const { handoff, pauses, hear } = await connected();
+  hear(playing(), anna);
+  assert.equal(handoff.offer, null);
+  hear(playing({ room: true, roomName: 'Anna · 2P9HJD' }), anna);
+  assert.equal(continueLabel(handoff.offer!), 'Join Anna');
+  assert.equal(handoff.take('phone'), null);
+  assert.deepEqual(pauses, []);
+  hear(playing({ room: true, roomName: 'Anna · 2P9HJD' }));
+  assert.equal(continueLabel(handoff.offer!), 'Join here too');
+});
+
+test('a room that an own device is already in is offered once, through that device', async () => {
+  const tablet = { id: 'tablet', name: 'Tablet' };
+  const { handoff, hearFrom } = await connected(null, [phone, tablet]);
+  const shared = playing({ room: true, roomName: 'Anna · 2P9HJD' });
+  hearFrom('phone', shared, anna);
+  hearFrom('tablet', shared, sem);
+  assert.deepEqual(handoff.offers.map(({ device }) => device.id), ['tablet']);
+  hearFrom('tablet', null, sem);
+  assert.deepEqual(handoff.offers.map(({ device }) => device.id), ['phone']);
+});
+
+test('the profile in the request decides between the pass and an invitation', async () => {
+  const { state, ask, hear } = await connected();
+  state.room = 1;
+  hear(null, sem);
+  assert.deepEqual(await ask('phone', anna), [{ device: 'phone', invite: 'ticket for ' + anna.id }]);
+  assert.equal(state.invited, 1);
+  hear(null, anna);
+  assert.deepEqual(await ask('phone', sem), [{ device: 'phone', invite: 'pass' }]);
+  state.profile = anna;
+  assert.deepEqual(await ask('phone'), [{ device: 'phone', invite: 'ticket for main' }]);
+  assert.deepEqual(await ask('phone', { id: 'bad', name: '' }), []);
+});
+
+test('a pause or an answer for another profile has no effect', async () => {
+  const { handoff, state, joined, failures } = await connected();
+  state.profile = anna;
+  handoff.handleEvent({ type: 'pause' });
+  handoff.handleEvent({ type: 'pause', profile: sem });
+  assert.equal(state.paused, 0);
+  await handoff.askToJoin(phone);
+  state.profile = sem;
+  handoff.handleEvent({ type: 'joinAnswered', device: 'phone', invite: 'pass' });
+  assert.deepEqual([joined, failures, handoff.asking], [[], [], null]);
 });

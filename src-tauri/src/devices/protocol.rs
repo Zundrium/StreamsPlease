@@ -8,7 +8,7 @@ use iroh::{
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tokio::time::timeout;
 
-use super::group::Member;
+use super::{group::Member, profile::ActiveProfile, DeviceEvent};
 use crate::{
     profile_sync::profile_id,
     providers::{ConfigFile, ProviderOffer},
@@ -16,7 +16,8 @@ use crate::{
     vpn::{VpnFile, VpnOffer},
 };
 
-pub const ALPN: &[u8] = b"streamsplease/devices/9";
+pub const ALPN: &[u8] = b"streamsplease/devices/10";
+const LIST_ALPN: &[u8] = b"streamsplease/devices/9";
 const VPN_ALPN: &[u8] = b"streamsplease/devices/8";
 const GROUP_ALPN: &[u8] = b"streamsplease/devices/7";
 const FILE_ALPN: &[u8] = b"streamsplease/devices/6";
@@ -86,6 +87,61 @@ impl Playback {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Report {
+    pub playback: Option<Playback>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<ActiveProfile>,
+}
+
+impl Report {
+    pub(super) fn validate(&self) -> Result<(), String> {
+        Playback::validate_optional(&self.playback)?;
+        ActiveProfile::validate_optional(&self.profile)
+    }
+
+    pub(super) fn after(self, elapsed: Duration) -> Self {
+        Self {
+            playback: self.playback.map(|playback| playback.after(elapsed)),
+            ..self
+        }
+    }
+
+    fn for_older(&self, alpn: &[u8]) -> Self {
+        let main = ActiveProfile::is_main(&self.profile);
+        let named = |data: &Playback| data.room_name.is_some() && alpn != LEGACY_ALPN;
+        let mut playback = self.playback.clone().filter(|data| main || named(data));
+        if let Some(data) = &mut playback {
+            data.room &= main;
+            data.room_name = data.room_name.take().filter(|_| alpn != LEGACY_ALPN);
+        }
+        Self {
+            playback,
+            profile: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Asker {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<ActiveProfile>,
+}
+
+impl Asker {
+    pub(super) fn checked(self) -> Result<Self, String> {
+        ActiveProfile::validate_optional(&self.profile)?;
+        Ok(self)
+    }
+
+    pub(super) fn asked(self, device: String) -> Result<DeviceEvent, String> {
+        let asker = self.checked()?;
+        Ok(DeviceEvent::JoinAsked { device, asker })
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Hello {
@@ -103,9 +159,9 @@ pub enum Request {
     Devices { devices: Vec<Member> },
     Read { known: String },
     Write { expected: String, contents: String },
-    Playing { playback: Option<Playback> },
-    Pause {},
-    Join {},
+    Playing(Report),
+    Pause(Asker),
+    Join(Asker),
     Answer { invite: Option<String> },
     ProviderOffer {},
     ProviderUrl {},
@@ -124,6 +180,10 @@ impl Request {
             self,
             Self::ProviderOffer {} | Self::ProviderUrl {} | Self::ProviderCopy {}
         )
+    }
+
+    fn needs_profile(&self) -> bool {
+        matches!(self, Self::Pause(asker) | Self::Join(asker) if !ActiveProfile::is_main(&asker.profile))
     }
 
     fn reply_bounds(&self) -> (Duration, usize) {
@@ -161,9 +221,7 @@ pub enum Reply {
     Written {
         saved: bool,
     },
-    Playing {
-        playback: Option<Playback>,
-    },
+    Playing(Report),
     Received {},
     ProviderOffer {
         offer: Option<ProviderOffer>,
@@ -213,6 +271,7 @@ pub type Peers =
 
 fn older_alpns() -> Vec<Vec<u8>> {
     [
+        LIST_ALPN,
         VPN_ALPN,
         GROUP_ALPN,
         FILE_ALPN,
@@ -224,8 +283,12 @@ fn older_alpns() -> Vec<Vec<u8>> {
     .into()
 }
 
+fn shares_list(alpn: &[u8]) -> bool {
+    [ALPN, LIST_ALPN].contains(&alpn)
+}
+
 fn shares_vpn(alpn: &[u8]) -> bool {
-    [ALPN, VPN_ALPN].contains(&alpn)
+    shares_list(alpn) || alpn == VPN_ALPN
 }
 
 fn links_groups(alpn: &[u8]) -> bool {
@@ -422,13 +485,11 @@ fn check_version(alpn: &[u8], request: &Request) -> Result<(), String> {
     if matches!(request, Request::Connect(_)) && !links_groups(alpn) {
         return Err(OUTDATED_PAIRING.into());
     }
-    if matches!(request, Request::Devices { .. }) && alpn != ALPN {
-        return Err(OUTDATED.into());
-    }
-    if request.is_vpn() && !shares_vpn(alpn) {
-        return Err(OUTDATED.into());
-    }
-    if request.is_provider() && !shares_files(alpn) && alpn != URL_ALPN {
+    let outdated = (matches!(request, Request::Devices { .. }) && !shares_list(alpn))
+        || (request.needs_profile() && alpn != ALPN)
+        || (request.is_vpn() && !shares_vpn(alpn))
+        || (request.is_provider() && !shares_files(alpn) && alpn != URL_ALPN);
+    if outdated {
         return Err(OUTDATED.into());
     }
     Ok(())
@@ -439,7 +500,7 @@ fn check_copy(alpn: &[u8], request: &Request, reply: Reply) -> Result<Reply, Str
         (Request::ProviderCopy {}, Reply::ProviderUrl { url: None }) if !shares_files(alpn) => {
             Err(OUTDATED.into())
         }
-        (_, Reply::Unlinked {}) if alpn != ALPN => Ok(Reply::Unknown {}),
+        (_, Reply::Unlinked {}) if !shares_list(alpn) => Ok(Reply::Unknown {}),
         _ => Ok(reply),
     }
 }
@@ -447,12 +508,9 @@ fn check_copy(alpn: &[u8], request: &Request, reply: Reply) -> Result<Reply, Str
 fn legacy_request(alpn: &[u8], request: &Request) -> Option<Request> {
     match request {
         Request::ProviderCopy {} if !shares_files(alpn) => Some(Request::ProviderUrl {}),
-        Request::Playing { playback } if alpn == LEGACY_ALPN => {
-            let mut data = playback.clone()?;
-            data.room_name = None;
-            let playback = Some(data);
-            Some(Request::Playing { playback })
-        }
+        Request::Playing(report) if alpn != ALPN => Some(Request::Playing(report.for_older(alpn))),
+        Request::Pause(_) if alpn != ALPN => Some(Request::Pause(Asker::default())),
+        Request::Join(_) if alpn != ALPN => Some(Request::Join(Asker::default())),
         _ => None,
     }
 }
@@ -504,11 +562,11 @@ async fn accept(connection: &Connection, limit: usize) -> Result<(SendStream, Re
 
 fn adapt_reply(alpn: &[u8], reply: &mut Reply) {
     match reply {
-        Reply::Unknown {} | Reply::Removed { .. } if alpn != ALPN => *reply = Reply::Unlinked {},
+        Reply::Unknown {} | Reply::Removed { .. } if !shares_list(alpn) => {
+            *reply = Reply::Unlinked {}
+        }
         Reply::ProviderOffer { offer, file: true } if !shares_files(alpn) => *offer = None,
-        Reply::Playing {
-            playback: Some(data),
-        } if alpn == LEGACY_ALPN => data.room_name = None,
+        Reply::Playing(report) if alpn != ALPN => *report = report.for_older(alpn),
         _ => {}
     }
 }

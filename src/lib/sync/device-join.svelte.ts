@@ -10,7 +10,7 @@ export const BLOCK_LIFT_MS = 120_000;
 
 export type DevicePlayer = { busy: boolean; visible: boolean };
 
-type Attempt = { device: string; automatic: boolean; generation: number };
+type Attempt = { device: string; automatic: boolean; generation: number; profile: string };
 
 type Options = {
   automatic: boolean;
@@ -37,14 +37,17 @@ export class DeviceJoin {
   private readonly retries = new Map<string, () => void>();
   private readonly failures = new Map<string, number>();
   private manual = false;
+  private profile: string;
 
   constructor(options: Options) {
     this.options = options;
+    this.profile = options.handoff.profile.id;
     this.setTimer = options.setTimer ?? startTimer;
   }
 
   // Runs in an effect, so everything it decides on has to be reactive.
   update = (): void => {
+    this.switchProfile(this.options.handoff.profile.id);
     this.yieldToPlayer();
     const { accepted } = this;
     const device = this.candidate();
@@ -58,6 +61,16 @@ export class DeviceJoin {
       }
     });
   };
+
+  private switchProfile(id: string): void {
+    if (id === this.profile) return;
+    this.profile = id;
+    untrack(() => {
+      this.accepted = null;
+      this.blocked = [];
+      for (const device of [...this.retries.keys()]) this.resetRetry(device);
+    });
+  }
 
   joinNow(device: LinkedDevice): void {
     this.unblock(device.id);
@@ -96,13 +109,15 @@ export class DeviceJoin {
     if (!this.manual) return;
     this.options.together.social.notify(failure === 'declined'
       ? `${device.name} is not in a room you can join right now.`
+      : failure === 'outdated' ? `Update StreamsPlease on ${device.name} to join it with this profile.`
       : `${device.name} could not be reached. Open StreamsPlease there and try again.`, true);
   }
 
-  left(reason: RoomCloseReason | null): void {
+  left(reason: RoomCloseReason | null, profile = this.profile): void {
     const devices = new Set(this.inRoom);
     if (this.attempt) devices.add(this.attempt.device);
     this.attempt = null;
+    if (profile !== this.options.handoff.profile.id) return;
     if (reason === null || reason === 'removed') this.block([...devices]);
     else for (const device of devices) this.hold(device, JOIN_RETRY_MS);
   }
@@ -116,7 +131,7 @@ export class DeviceJoin {
 
   private candidate(): LinkedDevice | undefined {
     const { automatic, handoff } = this.options;
-    const offer = handoff.offers.find(({ device, room }) => room && !this.blocked.includes(device.id) && !this.held.includes(device.id));
+    const offer = handoff.offers.find(({ device, room, profile }) => room && !profile && !this.blocked.includes(device.id) && !this.held.includes(device.id));
     return automatic && !this.attempt && !handoff.asking && this.isFree() ? offer?.device : undefined;
   }
 
@@ -134,12 +149,12 @@ export class DeviceJoin {
     if (automatic && !this.isFree()) return;
     const { together } = this.options;
     const joining = together.join(invite, automatic, () => this.yieldToPlayer());
-    const attempt = { device: device.id, automatic, generation: together.room.generation };
+    const attempt = { device: device.id, automatic, generation: together.room.generation, profile: this.profile };
     this.attempt = attempt;
     const outcome = await joining;
     if (outcome === 'joined') this.failures.delete(device.id);
     if (outcome === 'joined' || this.attempt !== attempt) return;
-    if (outcome === 'cancelled') return this.left(null);
+    if (outcome === 'cancelled') return this.left(null, attempt.profile);
     this.attempt = null;
     this.backOff(device.id);
   }

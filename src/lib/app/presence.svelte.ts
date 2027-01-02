@@ -93,6 +93,7 @@ export class Presence {
     const media = this.media;
     const { paused, duration } = engine.playback;
     this.sharedMoment;
+    profile.handoff.profile;
     const shared = room.active ? room.roomState : null;
     const playing = shared ? shared.playing : !paused;
     const speed = shared ? shared.speed : engine.playback.speed;

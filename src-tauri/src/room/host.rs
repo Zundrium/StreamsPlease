@@ -17,6 +17,7 @@ use super::{
     social::{Social, Watching},
 };
 
+mod linked;
 mod listener;
 mod peers;
 mod seats;
@@ -48,7 +49,11 @@ struct PeerTable {
     tickets: HashMap<PublicKey, String>,
     passes: HashMap<u32, String>,
     seated: HashMap<PublicKey, u32>,
+    shared: HashSet<PublicKey>,
     removed: HashSet<PublicKey>,
+    linked: HashMap<String, String>,
+    parties: HashMap<u32, String>,
+    removed_parties: HashSet<String>,
     state: RoomState,
     roster: Vec<Participant>,
     queue: Vec<QueueItem>,
@@ -154,6 +159,14 @@ impl HostSession {
 
     pub fn device_invite(&self) -> Result<String, String> {
         encode_invite(&self.room.endpoint.addr(), &self.pass())
+    }
+
+    pub fn linked_ticket(&self, party: String) -> Result<String, String> {
+        self.room.table().linked_ticket(party)
+    }
+
+    pub fn linked_invite(&self, party: String) -> Result<String, String> {
+        encode_invite(&self.room.endpoint.addr(), &self.linked_ticket(party)?)
     }
 
     pub fn pass(&self) -> String {

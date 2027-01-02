@@ -17,7 +17,7 @@ import type {
   ScheduleResponse,
   ShowDetails
 } from '$lib/catalog/types';
-import type { DevicePairing, DevicePlayback, ProfileLink, ProfileRead } from '$lib/sync/types';
+import type { DevicePairing, DevicePlayback, DeviceProfile, DeviceReport, ProfileLink, ProfileRead } from '$lib/sync/types';
 import type { EpisodeSegment } from '$lib/player/types';
 import type { HdrFormat } from '$lib/player/hdr';
 import type { FriendProfile, FriendStatus, SocialAction, SocialAnswer, Watching } from '$lib/social/types';
@@ -71,9 +71,9 @@ export type BackendCommands = {
   device_scan: Command<NoArgs, string | null>;
   device_remove: Command<{ device: string }, ProfileLink | null>;
   device_group: Command<{ device: string }, ProfileLink | null>;
-  device_playing: Command<{ device: string; playback: DevicePlayback | null }, DevicePlayback | null>;
-  device_pause: Command<{ device: string }, void>;
-  device_join: Command<{ device: string }, void>;
+  device_playing: Command<{ device: string; playback: DevicePlayback | null; profile: DeviceProfile }, DeviceReport>;
+  device_pause: Command<{ device: string; profile: DeviceProfile }, void>;
+  device_join: Command<{ device: string; profile: DeviceProfile }, void>;
   device_answer: Command<{ device: string; invite: string | null }, void>;
   device_provider_offer: Command<{ device: string }, ProviderOffer | null>;
   device_provider_copy: Command<{ device: string }, ProviderConfig>;
@@ -123,7 +123,7 @@ export type BackendCommands = {
   room_send: Command<{ message: RoomOutbound }, void>;
   room_remove: Command<{ id: number }, void>;
   room_lock: Command<{ locked: boolean }, void>;
-  room_pass: Command<NoArgs, string>;
+  room_pass: Command<{ guest: string | null }, string>;
   room_leave: Command<NoArgs, void>;
 };
 

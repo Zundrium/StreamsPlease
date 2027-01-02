@@ -57,8 +57,7 @@ impl PeerTable {
     }
 
     pub(super) fn remove_person(&mut self, person: u32) -> Vec<(u32, Peer)> {
-        self.passes.remove(&person);
-        self.lost.retain(|_, lost| lost.person != person);
+        self.forget_person(person);
         let devices: Vec<_> = self
             .seated
             .extract_if(|_, seat| *seat == person)
@@ -70,6 +69,12 @@ impl PeerTable {
         self.peers
             .extract_if(|_, peer| peer.person == person)
             .collect()
+    }
+
+    fn forget_person(&mut self, person: u32) {
+        self.passes.remove(&person);
+        self.removed_parties.extend(self.parties.remove(&person));
+        self.lost.retain(|_, lost| lost.person != person);
     }
 
     pub(super) fn is_present(&self, person: u32) -> bool {
@@ -123,8 +128,44 @@ impl PeerTable {
 
     // A device that shows someone's pass becomes that person, so a lock does not stop it.
     pub(super) fn seat(&mut self, endpoint: PublicKey, ticket: &str) -> Result<Seat, CloseReason> {
+        let (seat, shared) = self.claim(endpoint, ticket)?;
+        if shared {
+            self.shared.insert(endpoint);
+        } else {
+            self.shared.remove(&endpoint);
+        }
+        Ok(seat)
+    }
+
+    fn claim(&mut self, endpoint: PublicKey, ticket: &str) -> Result<(Seat, bool), CloseReason> {
+        if let Some(party) = self.linked.get(ticket).cloned() {
+            return Ok((self.party_seat(endpoint, party)?, true));
+        }
         let owner = self.check_ticket(endpoint, ticket)?;
-        self.find_seat(endpoint, owner)
+        let seat = if owner.is_none() && self.shared.contains(&endpoint) {
+            self.new_seat(endpoint)?
+        } else {
+            self.find_seat(endpoint, owner)?
+        };
+        Ok((seat, owner.is_some()))
+    }
+
+    fn party_seat(&mut self, endpoint: PublicKey, party: String) -> Result<Seat, CloseReason> {
+        let owner = self.party_owner(endpoint, &party)?;
+        let seat = match owner {
+            Some(_) => self.find_seat(endpoint, owner)?,
+            None => self.new_seat(endpoint)?,
+        };
+        self.parties.insert(seat.1, party);
+        Ok(seat)
+    }
+
+    fn new_seat(&mut self, endpoint: PublicKey) -> Result<Seat, CloseReason> {
+        if self.locked {
+            return Err(CloseReason::Locked);
+        }
+        self.seated.remove(&endpoint);
+        self.assign(endpoint, None, None)
     }
 
     fn find_seat(&mut self, endpoint: PublicKey, owner: Option<u32>) -> Result<Seat, CloseReason> {

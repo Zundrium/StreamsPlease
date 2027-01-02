@@ -4,7 +4,7 @@ import { previewBrowse, previewCompare, previewSelect, previewStop, scenario } f
 import { DEFAULT_SETTINGS } from '$lib/settings/preferences';
 import { captureProfile, profilePreferences, profileToken, serializeProfile } from '$lib/sync/profile';
 import type { RoomChannel } from '$lib/room/protocol';
-import type { DevicePairing, DevicePlayback, ProfileLink } from '$lib/sync/types';
+import type { DevicePairing, DevicePlayback, DeviceReport, ProfileLink } from '$lib/sync/types';
 import type { PreviewHandlers } from '$lib/backend/preview/types';
 
 let demoLink: ProfileLink | null = null;
@@ -86,13 +86,13 @@ function previewStatus(): ProfileLink | null {
   return demoLink;
 }
 
-function previewPlayback(device: string): DevicePlayback | null {
+function previewReport(device: string): DeviceReport {
   if (device === 'preview-offline') throw new Error('Device unavailable.');
-  if (device === 'preview-idle') return null;
-  return {
-    ...demoPlayback, playing: !demoPausedAt, room: demoInRoom,
-    position: Math.min(demoPlayback.duration, demoPlayback.position + ((demoPausedAt || Date.now()) - demoStarted) / 1_000)
-  };
+  if (device === 'preview-idle') return { playback: null, profile: { id: 'a'.repeat(32), name: 'Anna' } };
+  const position = demoPlayback.position + ((demoPausedAt || Date.now()) - demoStarted) / 1_000;
+  return { playback: {
+    ...demoPlayback, playing: !demoPausedAt, room: demoInRoom, position: Math.min(demoPlayback.duration, position)
+  } };
 }
 
 export const deviceHandlers = {
@@ -147,7 +147,7 @@ export const deviceHandlers = {
     return demoLink;
   },
   device_group: () => null,
-  device_playing: ({ device }) => previewPlayback(device),
+  device_playing: ({ device }) => previewReport(device),
   device_pause: () => { demoPausedAt ||= Date.now(); },
   device_join: ({ device }) => {
     setTimeout(() => demoEvents?.onmessage({ type: 'joinAnswered', device, invite: previewInvite(PREVIEW_PEOPLE.host) }), 2_000);

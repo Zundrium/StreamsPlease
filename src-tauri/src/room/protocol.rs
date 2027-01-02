@@ -10,8 +10,9 @@ use crate::torrent::MAX_ROOM_MAGNET_BYTES;
 
 mod validation;
 
+pub(crate) use validation::is_text;
 pub use validation::{clean_name, is_playhead, validate_media, validate_participants};
-pub(super) use validation::{is_clean_name, is_episode, is_text};
+pub(super) use validation::{is_clean_name, is_episode, is_ticket};
 
 pub const ALPN: &[u8] = b"streamsplease/room/9";
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
