@@ -7,7 +7,10 @@ use librqbit::{
     AddTorrent, AddTorrentOptions, Api, Session, SessionOptions,
 };
 
-use tokio::{io::AsyncWriteExt, net::TcpListener};
+use tokio::{
+    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+};
 
 use super::{
     engine::{EngineSlot, TorrentEngine},
@@ -207,12 +210,16 @@ async fn a_blocked_vpn_keeps_the_engine_from_reaching_peers_directly() {
     assert!(reaches_peer(None).await);
 }
 
-async fn keeps_quiet_connection(peer: &TcpListener, hash: &str) -> bool {
-    let (mut stream, _) = peer.accept().await.unwrap();
+async fn greet(stream: &mut TcpStream, hash: &str) {
     let hash: Id20 = hash.parse().unwrap();
     let protocol = b"\x13BitTorrent protocol\0\0\0\0\0\0\0\0";
     let handshake = [&protocol[..], &hash.0, &[b'p'; 20]].concat();
     stream.write_all(&handshake).await.unwrap();
+}
+
+async fn keeps_quiet_connection(peer: &TcpListener, hash: &str) -> bool {
+    let (mut stream, _) = peer.accept().await.unwrap();
+    greet(&mut stream, hash).await;
     let mut ignored = tokio::io::sink();
     let closing = tokio::io::copy(&mut stream, &mut ignored);
     let waited = tokio::time::timeout(Duration::from_secs(12), closing).await;
@@ -399,5 +406,92 @@ async fn releasing_an_episode_keeps_its_unfinished_pack_running_until_the_next_r
     assert!(!handle.is_paused());
     seeding.reconcile().await;
     assert!(handle.is_paused());
+    season.api.session().stop().await;
+}
+
+const HAVE_FIRST_PIECE: &[u8] = &[0, 0, 0, 2, 5, 0x80];
+const UNCHOKE: &[u8] = &[0, 0, 0, 1, 1];
+const REQUEST: u8 = 6;
+const PIECE: u8 = 7;
+
+async fn send_chunk(stream: &mut TcpStream, request: &[u8]) {
+    let length = u32::from_be_bytes(request[9..13].try_into().unwrap());
+    let size = (9 + length).to_be_bytes();
+    let data = vec![1; length as usize];
+    let message = [&size[..], &[PIECE], &request[1..9], &data].concat();
+    stream.write_all(&message).await.unwrap();
+}
+
+async fn seed(mut stream: TcpStream, hash: &str) {
+    greet(&mut stream, hash).await;
+    stream.read_exact(&mut [0; 68]).await.unwrap();
+    let opening = [HAVE_FIRST_PIECE, UNCHOKE].concat();
+    stream.write_all(&opening).await.unwrap();
+    while let Ok(length) = stream.read_u32().await {
+        let mut message = vec![0; length as usize];
+        stream.read_exact(&mut message).await.unwrap();
+        if message.first() == Some(&REQUEST) {
+            send_chunk(&mut stream, &message).await;
+        }
+    }
+}
+
+async fn stalled_state(root: &Path) -> (TorrentState, TcpListener, String) {
+    let state = open_state(root, &VpnState::load(root.join("vpn.bin"))).await;
+    let peer = add_reachable(&state, &root.join("source")).await;
+    let id = TorrentIdOrHash::Id(torrent_ids(&state)[0]);
+    let handle = state.engine.api().mgr_handle(id).unwrap();
+    let hash = handle.info_hash().as_string();
+    state.seeding.begin_stream(&hash).await;
+    (state, peer, hash)
+}
+
+async fn read_all(mut stream: impl AsyncRead + Unpin) -> Vec<u8> {
+    let mut video = Vec::new();
+    stream.read_to_end(&mut video).await.unwrap();
+    video
+}
+
+#[tokio::test]
+async fn reconnecting_contacts_a_lost_peer_at_once_and_feeds_the_open_stream() {
+    let root = tempfile::tempdir().unwrap();
+    let (state, peer, hash) = stalled_state(root.path()).await;
+    let id = torrent_ids(&state)[0];
+    let stream = state.engine.api().api_stream(TorrentIdOrHash::Id(id), 0);
+    let reading = tokio::spawn(read_all(stream.unwrap()));
+    assert!(!is_contacted(&peer).await);
+    assert!(!reading.is_finished());
+    state.seeding.reconnect(id).await.unwrap();
+    let contact = tokio::time::timeout(Duration::from_secs(2), peer.accept());
+    let (connection, _) = contact.await.unwrap().unwrap();
+    tokio::spawn(async move { seed(connection, &hash).await });
+    let video = tokio::time::timeout(Duration::from_secs(5), reading).await;
+    assert_eq!(video.unwrap().unwrap(), vec![1; 20000]);
+}
+
+#[tokio::test]
+async fn reconnecting_leaves_a_paused_torrent_paused() {
+    let root = tempfile::tempdir().unwrap();
+    let (state, _peer, _) = stalled_state(root.path()).await;
+    let id = torrent_ids(&state)[0];
+    let api = state.engine.api();
+    let target = TorrentIdOrHash::Id(id);
+    api.api_torrent_action_pause(target).await.unwrap();
+    state.seeding.reconnect(id).await.unwrap();
+    assert!(api.mgr_handle(target).unwrap().is_paused());
+    assert!(state.seeding.reconnect(id + 1).await.is_err());
+}
+
+#[tokio::test]
+async fn reconnecting_keeps_the_peers_of_a_finished_torrent() {
+    let root = tempfile::tempdir().unwrap();
+    let (season, response) = cached_season(root.path()).await;
+    season.open(Some("01")).await.unwrap();
+    season.seeding.begin_stream(&season.hash).await;
+    let id = response.id.unwrap();
+    let handle = season.api.mgr_handle(TorrentIdOrHash::Id(id)).unwrap();
+    let before = handle.live().unwrap();
+    season.seeding.reconnect(id).await.unwrap();
+    assert!(Arc::ptr_eq(&before, &handle.live().unwrap()));
     season.api.session().stop().await;
 }

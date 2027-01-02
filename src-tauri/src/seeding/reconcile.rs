@@ -1,6 +1,9 @@
 use std::{sync::Arc, time::Duration};
 
-use librqbit::api::TorrentIdOrHash;
+use librqbit::{
+    api::{Api, TorrentIdOrHash},
+    ManagedTorrent, TorrentStatsState,
+};
 
 use super::{
     cache,
@@ -50,7 +53,37 @@ impl SeedingState {
     }
 }
 
+fn is_downloading(handle: &ManagedTorrent) -> bool {
+    let stats = handle.stats();
+    matches!(stats.state, TorrentStatsState::Live) && !stats.finished
+}
+
+// librqbit backs off from a lost peer for up to an hour. Only a new live state starts over.
+async fn renew_peers(api: &Api, id: TorrentIdOrHash) -> Result<(), String> {
+    let failed = |error| format!("The download could not reconnect: {error}");
+    api.api_torrent_action_pause(id).await.map_err(failed)?;
+    if api.mgr_handle(id).is_ok_and(|handle| handle.is_paused()) {
+        api.api_torrent_action_start(id).await.map_err(failed)?;
+    }
+    Ok(())
+}
+
 impl SeedingManager {
+    // The lock keeps the reconciler and a VPN switch away from the briefly paused torrent.
+    pub async fn reconnect(&self, id: usize) -> Result<(), String> {
+        let mut inner = self.inner.lock().await;
+        let api = self.engine.api();
+        let id = TorrentIdOrHash::Id(id);
+        let handle = api.mgr_handle(id).map_err(|error| error.to_string())?;
+        let info_hash = handle.info_hash().as_string();
+        if !inner.active.contains(&info_hash) || !is_downloading(&handle) {
+            return Ok(());
+        }
+        inner.record_uploads(&self.snapshots());
+        inner.seen_uploaded.remove(&info_hash);
+        renew_peers(&api, id).await
+    }
+
     pub fn spawn_reconciler(self: &Arc<Self>) {
         let manager = Arc::clone(self);
         tauri::async_runtime::spawn(async move {

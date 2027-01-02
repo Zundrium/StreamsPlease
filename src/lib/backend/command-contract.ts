@@ -47,6 +47,7 @@ export type BackendCommands = {
   torrent_status: Command<{ id: number; fileId: number }, TorrentStats>;
   stream_url: Command<{ id: number; fileId: number }, string>;
   release_torrent: Command<{ id: number }, void>;
+  reconnect_torrent: Command<{ id: number }, void>;
   transfer_speeds: Command<NoArgs, TransferSpeeds>;
   remove_torrent: Command<{ infoHash: string }, void>;
   seeding_overview: Command<NoArgs, SeedingOverview>;

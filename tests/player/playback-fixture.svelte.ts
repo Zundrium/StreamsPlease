@@ -11,6 +11,7 @@ export const STREAM_URL = torrentHandlers.stream_url({ id: 7, fileId: 0 });
 
 class PlaybackFixture {
   readonly loads: string[] = [];
+  reconnects = 0;
   status = (): unknown => torrentHandlers.torrent_status({ id: 7, fileId: 0 });
   readonly url = Promise.withResolvers<string>();
   readonly engine: EpisodeEngine = new EpisodeEngine({
@@ -52,6 +53,7 @@ class PlaybackFixture {
       case 'torrent_status': return this.status();
       case 'stream_url': return this.url.promise;
       case 'release_torrent': return;
+      case 'reconnect_torrent': return void this.reconnects++;
       default: throw new Error(`Unexpected playback command ${command}`);
     }
   };

@@ -125,5 +125,6 @@ export const torrentHandlers = {
     return { magnet: `magnet:?xt=urn:btih:${previewLinkHash}`, infoHash: previewLinkHash, title: 'Big Movie' };
   },
   torrent_status: ({ fileId }) => status(fileId),
-  release_torrent: () => undefined
+  release_torrent: () => undefined,
+  reconnect_torrent: () => undefined
 } satisfies Partial<PreviewHandlers>;

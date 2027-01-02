@@ -15,6 +15,7 @@ import { normalizeTracks, selectedTracks, type MpvTrack } from '$lib/player/mpv/
 import { applyPlaybackProperty, reconcileSeekTarget, signalsPlaybackProgress } from '$lib/player/playback-state';
 import { sameStats, START_BYTES, StreamLifecycle } from '$lib/player/streaming/lifecycle';
 import { openEpisodeStream } from '$lib/player/streaming/open-episode';
+import { StallDetector } from '$lib/player/streaming/stall';
 import type { EpisodePlaybackRequest, Phase, PlaybackState } from '$lib/player/types';
 import { localNow } from '$lib/room/clock';
 import type { SubtitleLanguage } from '$lib/settings/types';
@@ -56,6 +57,7 @@ export class EpisodeEngine {
   private targetGamma = $state('');
   readonly dynamicRange = $derived(hdrLabel(this.inputGamma, this.targetGamma, this.directHdr));
   private startTime = 0;
+  private openUrl = '';
   owner: MediaOwner = 'episode';
   runtime = $state<RuntimeInfo | null>(null);
   phase = $state<Phase>('idle');
@@ -86,11 +88,12 @@ export class EpisodeEngine {
     loadTimeoutMs: 8_000
   });
 
-  private readonly waitForData = () => this.bindings.solo() && !this.frameShown;
+  private readonly waitForData = () => this.frameShown ? !this.stream.stats?.finished : this.bindings.solo();
 
   readonly stream = new StreamLifecycle({
     minStartBytes: START_BYTES,
     waitForData: this.waitForData,
+    onWait: () => void this.followStream(),
     retryDelayMs: 5_000,
     maxFailures: 3,
     watchdogMs: PLAYBACK_START_TIMEOUT_MS,
@@ -157,6 +160,7 @@ export class EpisodeEngine {
   private poll(torrent: CurrentTorrent | null) {
     if (!torrent) return;
     const { id, fileId } = torrent;
+    const stall = new StallDetector();
     return startPolling(async isActive => {
       const stats = await callBackend('torrent_status', { id, fileId }).catch(() => null);
       if (!isActive() || this.torrents.current?.id !== id) return false;
@@ -164,7 +168,12 @@ export class EpisodeEngine {
       this.stream.updateStats(stats);
       this.publish(stats);
       if (stats.state === 'error' && stats.error) this.fail(`Torrent-engine: ${stats.error}`);
+      if (stall.shouldReconnect(stats, this.phase === 'buffering')) this.reconnect(id);
     }, () => this.statusInterval);
+  }
+
+  private reconnect(id: number) {
+    void callBackend('reconnect_torrent', { id }).catch(() => undefined);
   }
 
   private get statusInterval() {
@@ -263,7 +272,18 @@ export class EpisodeEngine {
     await openEpisodeStream(torrent, this.streamOptions(attempt));
   }
 
-  readonly streamUrl = ({ id, fileId }: CurrentTorrent) => callBackend('stream_url', { id, fileId });
+  readonly streamUrl = async ({ id, fileId }: CurrentTorrent) =>
+    this.openUrl = await callBackend('stream_url', { id, fileId });
+
+  // A VPN switch moves the local stream, and mpv would keep waiting on the old address.
+  private async followStream() {
+    const { torrent } = this.stream;
+    if (!torrent || !this.frameShown || this.owner !== 'episode') return;
+    const { id, fileId } = torrent;
+    const url = await callBackend('stream_url', { id, fileId }).catch(() => this.openUrl);
+    if (url === this.openUrl || this.stream.torrent !== torrent) return;
+    if (this.owner === 'episode' && this.phase === 'buffering') await this.retry(torrent);
+  }
 
   private streamOptions(attempt: number) {
     return {

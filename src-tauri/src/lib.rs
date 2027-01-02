@@ -73,6 +73,7 @@ const COMMANDS: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_han
     torrent::torrent_status,
     torrent::stream_url,
     torrent::release_torrent,
+    torrent::reconnect_torrent,
     torrent::transfer_speeds,
     seeding::seeding_overview,
     seeding::set_seeding_target_ratio,

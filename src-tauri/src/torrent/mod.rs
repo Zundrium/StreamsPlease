@@ -196,6 +196,11 @@ pub async fn release_torrent(state: State<'_, TorrentState>, id: usize) -> Resul
     state.seeding.release(id).await
 }
 
+#[tauri::command]
+pub async fn reconnect_torrent(state: State<'_, TorrentState>, id: usize) -> Result<(), String> {
+    state.seeding.reconnect(id).await
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferSpeeds {

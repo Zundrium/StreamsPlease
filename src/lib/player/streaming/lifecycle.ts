@@ -11,6 +11,7 @@ export type StreamLifecycleOptions = {
   maxFailures: number;
   watchdogMs: number;
   waitForData?: () => boolean;
+  onWait?: () => void;
   phase: () => Phase;
   onPhase: (phase: StreamPhase, error?: string) => void;
 };
@@ -168,9 +169,14 @@ export class StreamLifecycle {
       if (!this.attempts.isCurrent(attempt) || this.options.phase() !== 'buffering' || !this.started) {
         return;
       }
-      if (this.options.waitForData?.()) return;
+      if (this.options.waitForData?.()) return this.keepWaiting(attempt);
       this.fail('mpv kept waiting for video data from the local torrent stream.', attempt);
     }, this.options.watchdogMs);
+  }
+
+  private keepWaiting(attempt: number): void {
+    this.armWatchdog(attempt);
+    this.options.onWait?.();
   }
 
   private clearWatchdog(): void {
