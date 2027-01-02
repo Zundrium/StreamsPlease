@@ -31,8 +31,9 @@ export class RoomPlayback {
   readonly idle = $derived.by(() => !this.engine.current && this.engine.phase === 'idle' && !this.controlled);
   readonly speed = $derived.by(() => this.controlled && this.room.roomState ? this.room.roomState.speed : this.engine.playback.speed);
   readonly queued = $derived.by(() => this.room.role === 'guest' ? undefined : this.room.queue?.[0]);
+  private readonly preparingMedia = $derived.by(() => this.controlled && this.room.roomState?.stage !== 'started');
   readonly preparing = $derived.by(() =>
-    this.controlled && this.room.roomState?.stage !== 'started' && this.engine.phase !== 'error' &&
+    this.preparingMedia && this.engine.phase !== 'error' &&
     (this.room.roomState?.stage === 'check' || this.room.wantsPlay || this.room.waitingLabel !== '')
   );
   readonly waitingLabel = $derived.by(() =>
@@ -48,17 +49,21 @@ export class RoomPlayback {
     const { current, stats } = this.engine;
     return Boolean(current && stats && (stats.finished || (stats.file_bytes ?? 0) >= current.video.length));
   });
+  private readonly transfer = $derived.by(() => {
+    if (!this.preparingMedia || !this.engine.current) return;
+    const live = this.engine.stats?.live;
+    if (live) return { peers: live.peers, downloadMbps: live.download_speed.mbps };
+  });
   readonly local = $derived.by((): LocalPlayback => {
     const { current, phase, playback, stats, sampledAt, seekTarget } = this.engine;
     const { time, duration, paused } = playback;
-    const live = current && stats?.live;
     return {
       loaded: Boolean(current), phase, paused, position: time, sampledAt, duration,
       bufferedAhead: bufferedSecondsAhead(stats, current, duration, time),
       downloaded: this.downloaded,
       fileBytes: current?.video.length ?? 0,
       seeking: seekTarget !== null,
-      transfer: live ? { peers: live.peers, downloadMbps: live.download_speed.mbps } : undefined
+      transfer: this.transfer
     };
   });
 

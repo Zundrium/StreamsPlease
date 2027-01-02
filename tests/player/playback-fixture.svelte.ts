@@ -1,6 +1,8 @@
 import type { TestContext } from 'node:test';
 import { setImmediate as settle } from 'node:timers/promises';
 import { EpisodeEngine } from '$lib/app/playback/episode-engine.svelte';
+import { RoomPlayback } from '$lib/app/playback/room-playback.svelte';
+import type { RoomSession } from '$lib/room/session.svelte';
 import { TrailerSession } from '$lib/app/playback/trailer-session.svelte';
 import { VideoLayout } from '$lib/app/playback/video-layout.svelte';
 import { SINTEL_MAGNET, torrentHandlers } from '$lib/backend/preview/torrent';
@@ -104,4 +106,14 @@ export function playback(t: TestContext) {
     else Reflect.deleteProperty(globalThis, 'window');
   });
   return fixture;
+}
+
+export function sharedPlayback(t: TestContext, room: RoomSession) {
+  const player = playback(t);
+  let sharing!: RoomPlayback;
+  const stop = $effect.root(() => {
+    sharing = new RoomPlayback(room, player.engine, () => true, () => true);
+  });
+  t.after(stop);
+  return { player, sharing };
 }

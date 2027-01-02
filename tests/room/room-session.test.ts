@@ -4,6 +4,7 @@ import { PREVIEW_PEOPLE, previewInvite } from '$lib/backend/preview/social';
 import type { Participant, RoomEvent } from '$lib/room/protocol';
 import { RoomSession, type RoomSessionOptions, type RoomSessionTransport } from '$lib/room/session.svelte';
 import { newRoomName } from '$lib/room/name';
+import { sharedPlayback } from '../player/playback-fixture.svelte.ts';
 import type { RoomHostResult, RoomJoinResult } from '$lib/room/results';
 import { FakePlayer, FakeTime, FakeTransport, localPlayback, media, roomState, settle } from './room-fakes.ts';
 
@@ -70,6 +71,22 @@ function setup(options: Pick<RoomSessionOptions, 'onLeave'> = {}) {
 }
 
 type SessionRoom = ReturnType<typeof setup>;
+
+test('only room preparation samples transfer stats and clock ticks reuse the sample', async t => {
+  const { session } = setup();
+  const { player, sharing } = sharedPlayback(t, session);
+  await player.pausedEpisode();
+  assert.equal(sharing.local.transfer, undefined);
+  session.roomState = roomState({ stage: 'preparing' });
+  const sample = sharing.local.transfer;
+  assert.deepEqual(sample, { peers: 18, downloadMbps: 3.8 });
+  player.engine.playback = { ...player.engine.playback, time: 24 };
+  assert.equal(sharing.local.transfer, sample);
+  session.roomState = roomState({ stage: 'started' });
+  assert.equal(sharing.local.transfer, undefined);
+  session.roomState = roomState({ stage: 'check' });
+  assert.deepEqual(sharing.local.transfer, sample);
+});
 
 test('locally queued HDR fallbacks survive the queue and stay out of room messages', async () => {
   const room = setup();
