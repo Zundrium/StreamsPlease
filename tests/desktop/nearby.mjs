@@ -52,7 +52,7 @@ async function joinGroup(host, guest) {
   const joined = linked(guest).getByRole('listitem').last();
   await expect(joined).toContainText('Up to date', { timeout: 60_000 });
   await expect(button(guest, 'Sync now')).toBeEnabled({ timeout: 60_000 });
-  await expect(linked(host).getByRole('listitem')).toHaveCount(1);
+  await expect(linked(host).getByRole('listitem')).toHaveCount(2);
 }
 
 async function acceptProfiles(host, guest) {
