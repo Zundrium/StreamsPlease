@@ -1,6 +1,6 @@
 [package]
 name = "streamsplease"
-version = "1.4.2"
+version = "1.5.0"
 description = "A local-first Tauri torrent media player powered by librqbit and mpv"
 authors = ["StreamsPlease contributors"]
 edition = "2021"
