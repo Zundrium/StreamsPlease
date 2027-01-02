@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use super::{
     ledger::{Ledger, LedgerEntry},
-    policy::{share_ratio, CACHE_LIMIT_BYTES, DEFAULT_TARGET_RATIO},
+    policy::{share_ratio, DEFAULT_TARGET_RATIO},
     snapshot::{TorrentSnapshot, Transfer},
     SeedingManager, SeedingState,
 };
@@ -84,7 +84,7 @@ impl SeedingState {
         SeedingEpisode::new(snapshot, entry.unwrap_or(&LedgerEntry::default()), active)
     }
 
-    pub(super) fn overview(&self, snapshots: &[TorrentSnapshot]) -> SeedingOverview {
+    pub(super) fn overview(&self, snapshots: &[TorrentSnapshot], limit: u64) -> SeedingOverview {
         let mut episodes: Vec<_> = snapshots
             .iter()
             .map(|snapshot| self.episode(snapshot))
@@ -92,7 +92,7 @@ impl SeedingState {
         episodes.sort_by_key(|episode| {
             Reverse((episode.status == "streaming", episode.last_active_at))
         });
-        SeedingOverview::new(&self.ledger, episodes)
+        SeedingOverview::new(&self.ledger, episodes, limit)
     }
 }
 
@@ -104,13 +104,13 @@ fn total_speed(episodes: &[SeedingEpisode]) -> f64 {
 }
 
 impl SeedingOverview {
-    fn new(ledger: &Ledger, episodes: Vec<SeedingEpisode>) -> Self {
+    fn new(ledger: &Ledger, episodes: Vec<SeedingEpisode>, cache_limit_bytes: u64) -> Self {
         let sizes = episodes.iter().map(|episode| episode.transfer.size_bytes);
         let uploads = episodes.iter().map(|episode| episode.uploaded_bytes);
         Self {
             target_ratio: ledger.target_ratio,
             default_target_ratio: DEFAULT_TARGET_RATIO,
-            cache_limit_bytes: CACHE_LIMIT_BYTES,
+            cache_limit_bytes,
             cache_used_bytes: sizes.fold(0, u64::saturating_add),
             total_uploaded_bytes: uploads.fold(0, u64::saturating_add),
             upload_speed_mbps: total_speed(&episodes),
@@ -125,6 +125,6 @@ impl SeedingManager {
         let mut inner = self.inner.lock().await;
         let snapshots = self.snapshots();
         inner.record_uploads(&snapshots);
-        inner.overview(&snapshots)
+        inner.overview(&snapshots, self.limit(&snapshots).await)
     }
 }

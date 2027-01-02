@@ -4,6 +4,7 @@ mod overview;
 mod policy;
 mod reconcile;
 mod snapshot;
+mod space;
 
 use std::{
     collections::{HashMap, HashSet},

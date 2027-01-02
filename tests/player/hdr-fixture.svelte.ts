@@ -24,7 +24,7 @@ class Fixture {
     enabled: [], quality: '1080', preferHdr: true, hdrFormats: async (): Promise<HdrFormat[]> => ['hdr10']
   };
   readonly room = $state({
-    role: 'solo', roomState: { media: preferred },
+    role: 'solo', roomState: { media: preferred, stage: 'preparing' },
     load: (episode: Episode) => { this.loads.push(episode); return true; }
   });
   readonly sharing = $derived({ solo: this.room.role === 'solo', host: this.room.role === 'host' });

@@ -7,9 +7,9 @@ use super::{
     ledger::{accumulate_upload, parse_ledger},
     normalize_info_hash,
     policy::{
-        decide, plan_evictions, share_ratio, validate_target_ratio, validate_upload_limit,
-        CacheItem, PolicyInput, SeedAction, DEFAULT_TARGET_RATIO, MAX_UPLOAD_LIMIT_BPS,
-        MIN_UPLOAD_LIMIT_BPS,
+        cache_limit, decide, plan_evictions, share_ratio, validate_target_ratio,
+        validate_upload_limit, CacheItem, PolicyInput, SeedAction, DEFAULT_TARGET_RATIO,
+        MAX_UPLOAD_LIMIT_BPS, MIN_UPLOAD_LIMIT_BPS,
     },
     snapshot::{TorrentSnapshot, Transfer},
     SeedingState,
@@ -106,6 +106,17 @@ fn seeding_policy_pauses_partial_downloads() {
     assert_eq!(decide(cached, 1.5), SeedAction::Keep);
     let checking = input(TorrentStatsState::Initializing, false, false, 0.0);
     assert_eq!(decide(checking, 1.5), SeedAction::Keep);
+}
+
+#[test]
+fn cache_ceiling_leaves_headroom_and_counts_downloaded_bytes_once() {
+    const GIB: u64 = 1024 * 1024 * 1024;
+    assert_eq!(cache_limit(Some(120 * GIB), 0), 60 * GIB);
+    assert_eq!(cache_limit(Some(20 * GIB), 0), 18 * GIB);
+    assert_eq!(cache_limit(Some(8 * GIB), 12 * GIB), 18 * GIB);
+    assert_eq!(cache_limit(Some(GIB), 0), 0);
+    assert_eq!(cache_limit(Some(u64::MAX), GIB), 60 * GIB);
+    assert_eq!(cache_limit(None, 0), 60 * GIB);
 }
 
 #[test]
@@ -208,13 +219,14 @@ fn overview_after_counter_reset() -> serde_json::Value {
     snapshot.session_uploaded_bytes = 10;
     inner.record_uploads(std::slice::from_ref(&snapshot));
 
-    serde_json::to_value(inner.overview(&[snapshot])).unwrap()
+    serde_json::to_value(inner.overview(&[snapshot], 123)).unwrap()
 }
 
 #[test]
 fn overview_keeps_accumulated_uploads() {
     let overview = overview_after_counter_reset();
     assert_eq!(overview["cacheUsedBytes"], 100);
+    assert_eq!(overview["cacheLimitBytes"], 123);
     assert_eq!(overview["totalUploadedBytes"], 60);
     assert_eq!(overview["uploadSpeedMbps"], 0.25);
 }

@@ -36,6 +36,21 @@ function inLastRow() {
   return card !== null && Math.abs(card.getBoundingClientRect().top - row) < 1;
 }
 
+test('TV grids double the poster count and the D-pad moves directly between titles', async ({ page }) => {
+  await openTv(page);
+  await expect(page.locator('.poster-card [data-series-action]')).toHaveCount(0);
+  for (const [width, height, count] of [[960, 540, 8], [1280, 720, 10], [1920, 1080, 12]]) {
+    await page.setViewportSize({ width, height });
+    const grid = page.locator('.poster-grid').first();
+    expect(await grid.evaluate(node => getComputedStyle(node).gridTemplateColumns.split(' ').length)).toBe(count);
+    await cards(page).first().focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(cards(page).nth(1)).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(cards(page).nth(count + 1)).toBeFocused();
+  }
+});
+
 test('holding Down reaches the last row and never focuses an unfinished card', async ({ page }) => {
   await openTv(page);
   expect(await waiting(page).count()).toBeGreaterThan(SIZE / 2);

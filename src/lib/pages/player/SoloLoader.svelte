@@ -4,9 +4,9 @@
   import type { AppSession } from '$lib/app/session.svelte';
   import type { EpisodePlaybackRequest } from '$lib/player/types';
   import { formatPlaybackTime } from '$lib/player/playback-state';
-  import { waitingForHdrPeers } from '$lib/player/streaming/hdr-startup';
   import { downloadRate, loadingStage, startupBuffer, transferDetail } from '$lib/player/streaming/loading';
   import { formatBytes } from '$lib/torrent/media';
+  import type { TorrentStats } from '$lib/torrent/types';
   import { Progress } from '$lib/ui/progress';
   import StreamSpinner from './StreamSpinner.svelte';
   import RollingNumber from './RollingNumber.svelte';
@@ -19,16 +19,26 @@
 
   let now = $state(Date.now());
   const current = $derived(engine.phase === 'connecting' ? null : engine.current);
-  const stats = $derived(current && engine.stats);
+  let stats = $state.raw<TorrentStats | null>(null);
+  let sampledStage = '';
+  let sampleAt = 0;
   const live = $derived(stats?.live);
-  const stage = $derived(loadingStage(stats, !!current));
+  const stage = $derived(loadingStage(current && engine.stats, !!current));
   const speed = $derived(downloadRate(stats));
   const buffer = $derived(startupBuffer(stats, current?.video.length ?? 0));
   const elapsed = $derived(formatPlaybackTime((now - episodes.releaseStartedAt) / 1000));
-  const fallback = $derived(formatPlaybackTime(Math.ceil((episodes.standardAt - now) / 1000)));
   const format = $derived([
     episode.quality && episode.quality + 'p', episode.hdr && 'HDR', current && formatBytes(current.video.length)
   ].filter(Boolean).join(' · '));
+
+  $effect.pre(() => {
+    const latest = current && engine.stats;
+    const time = Date.now();
+    if (sampledStage === stage && time < sampleAt) return;
+    sampledStage = stage;
+    sampleAt = time + 500;
+    stats = latest;
+  });
 
   onMount(() => {
     const timer = window.setInterval(() => (now = Date.now()), 1000);
@@ -89,10 +99,8 @@
 
     <div class="actions">
       <ReleaseActions {episodes} />
-      {#if episodes.standard}
-        <p class="text-xs text-white/60">
-          Standard in <span class="tabular-nums">{fallback}</span> {waitingForHdrPeers(stats) ? 'if no peers connect' : 'if playback hasn’t started'}
-        </p>
+      {#if episode.hdr}
+        <p class="text-xs text-white/60">You decide when to switch releases.</p>
       {/if}
     </div>
   </div>

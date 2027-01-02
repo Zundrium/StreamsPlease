@@ -103,7 +103,7 @@
       {/if}
       {#if others.length}
         <SectionHeader id="titles-list-heading" title={titles.query ? 'Matching titles' : `More popular ${name}`} class="mt-10" />
-        <section class="poster-grid mt-5 xl:grid-cols-6" aria-labelledby="titles-list-heading">
+        <section class="poster-grid mt-5" aria-labelledby="titles-list-heading">
           {#each others as media (media.page)}{@render card(media)}{/each}
         </section>
       {/if}

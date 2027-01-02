@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Check, FileVideo2, Play, Users } from '@lucide/svelte';
   import type { AppSession } from '$lib/app/session.svelte';
-  import { isTauri } from '$lib/backend/invoke';
+  import { isTauri, isTelevision } from '$lib/backend/invoke';
   import { posterUrl } from '$lib/catalog/presentation';
   import { libraryEntryMatches } from '$lib/library/identity';
   import { Held } from '$lib/player/controls/held.svelte';
@@ -15,6 +15,7 @@
   import RoomStart from '$lib/room/components/RoomStart.svelte';
   import EpisodeStatus from '$lib/pages/player/EpisodeStatus.svelte';
   import SoloLoader from '$lib/pages/player/SoloLoader.svelte';
+  import ReleaseActions from '$lib/pages/player/ReleaseActions.svelte';
   import NextEpisodePrompt from '$lib/pages/player/NextEpisodePrompt.svelte';
   import NowPlaying from '$lib/pages/player/NowPlaying.svelte';
   import PlayerTransport from '$lib/pages/player/PlayerTransport.svelte';
@@ -29,6 +30,7 @@
   const dynamicRange = $derived(isTauri() ? engine.dynamicRange : episodes.playing?.hdr ? 'HDR' : '');
   const shownEpisode = $derived(episodes.shown);
   const loading = $derived(episodes.loadingSolo && !sharing.preparing);
+  const soloTV = $derived(isTelevision() && sharing.solo && !sharing.idle);
   const chromeVisible = $derived(sharing.preparing || controls.visible);
   const playback = $derived(engine.playback);
   const playerJoinOffer = $derived(presence.joinOffer);
@@ -118,12 +120,16 @@
             {:else}
               {@render nowPlaying()}
             {/if}
-            <RoomQueue class="hidden roomy:flex" onAdd={openLibrary} />
+            {#if !soloTV}<RoomQueue class="hidden roomy:flex" onAdd={openLibrary} />{/if}
           </div>
 
           <div class="flex min-h-0 min-w-0 {sharing.idle || sharing.preparing ? 'flex-1' : 'max-roomy:hidden'}">
             {#if sharing.preparing}
-              <RoomPreparing fileBytes={current?.video.length ?? 0} />
+              <RoomPreparing fileBytes={current?.video.length ?? 0}>
+                {#if sharing.host && (episodes.alternate || episodes.standard)}
+                  <div class="@container mt-3 shrink-0"><ReleaseActions {episodes} /></div>
+                {/if}
+              </RoomPreparing>
             {:else if sharing.idle}
               <div class="no-scrollbar pointer-events-auto flex max-h-full w-full overflow-y-auto">
                 <div class="m-auto flex w-full max-w-md flex-col items-center gap-4 py-4">
@@ -143,7 +149,7 @@
                 Join here too
               </Button>
             {/if}
-            <RoomOverlay class="hidden roomy:flex" starting={sharing.idle} preparing={sharing.preparing} />
+            {#if !soloTV}<RoomOverlay class="hidden roomy:flex" starting={sharing.idle} preparing={sharing.preparing} />{/if}
           </div>
         </div>
       </div>
@@ -170,8 +176,8 @@
       {#snippet episodeSecondaryControls()}
         {@render queueButton()}
         <Button variant="ghost" size="sm" class="px-2 text-white hover:bg-white/10 hover:text-white sm:px-3" aria-label={`Playback speed ${sharing.speed}×`} disabled={sharing.guest} onclick={() => void controls.cycleSpeed()}>{sharing.speed}×</Button>
-        <TrackPicker kind="audio" tracks={engine.tracks} onChange={value => void engine.selectTrack('aid', value)} />
-        <TrackPicker kind="sub" tracks={engine.tracks} onChange={value => void engine.selectTrack('sid', value)} />
+        <TrackPicker kind="audio" tracks={engine.tracks} visible={controls.visible} onChange={value => void engine.selectTrack('aid', value)} />
+        <TrackPicker kind="sub" tracks={engine.tracks} visible={controls.visible} onChange={value => void engine.selectTrack('sid', value)} />
       {/snippet}
       <div class={sharing.preparing ? 'hidden roomy:contents' : 'contents'}>
         <PlayerTransport

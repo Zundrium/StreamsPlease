@@ -46,12 +46,12 @@
   <div class="flex items-center gap-4 rounded-3xl bg-(--bg-elevated) px-5 py-4">
     <div class="min-w-0 flex-1">
       <label for="prefer-hdr" class="text-sm font-semibold">Prefer HDR on this device</label>
-      <p id="hdr-fallback" class="mt-1 text-xs leading-5 text-(--text)/65">
-        If HDR has no seeders or takes 2 minutes to start, try a standard release when available.
+      <p id="hdr-selection" class="mt-1 text-xs leading-5 text-(--text)/65">
+        Skip HDR releases with zero listed seeders. Once loading starts, only you can switch releases.
       </p>
       <p id="hdr-status" class="mt-1 text-xs leading-5 text-(--text)/65" aria-live="polite">{status}</p>
     </div>
-    <Switch id="prefer-hdr" checked={preferHdr} onCheckedChange={onHdrChange} aria-describedby="hdr-fallback hdr-status" />
+    <Switch id="prefer-hdr" checked={preferHdr} onCheckedChange={onHdrChange} aria-describedby="hdr-selection hdr-status" />
   </div>
   {#if isWindows() && display.formats !== undefined && !display.formats?.length}
     {#if settingsUnavailable}

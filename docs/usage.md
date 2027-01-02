@@ -3,10 +3,10 @@
 1. Add your [provider configuration](providers.md) under **Account settings → Providers**. StreamsPlease has no sources of its own.
 2. Open **Search** and enter a series title. Select a result to see its episodes and sources.
 3. Select **Play** on an episode you have permission to watch. For a season pack, StreamsPlease matches the episode against the file list and selects just that video. Adjacent files can share a torrent piece.
-4. Switch embedded audio and subtitles through the player or details panel.
+4. Open **Volume** in the player to adjust the level or mute the sound. **Audio track** appears when there’s more than one audio track. **Subtitle track** lets you choose captions or turn them off. Moving focus to another control closes the menu.
 5. On phones, use the bottom navigation in portrait or the compact top bar in landscape. In the player the navigation fades out together with the controls. Tap the video to bring it back. Android Back closes the current panel or leaves full screen before leaving the page.
-6. Starting another episode releases the previous torrent. Fully downloaded episodes keep seeding until they reach the target ratio and are then deleted; partial downloads are paused and kept so they can resume quickly. When the cache exceeds 10 GB, the least recently watched episodes that are not playing are removed first. Seeding state and upload totals survive restarts. **Account settings → Seeding & cache** can cap the total upload rate (64 KiB/s minimum, unlimited by default); the header always shows the current total download and upload speed.
-7. The Library keeps airing shows at the front of **Watching**. If you still have episodes left, the series stays there for seven days after its finale, then returns to its usual place in Watching. While watching, adjust the slider below a poster to change your progress. Finishing the series moves it straight to **Completed** and replaces the slider with your rating. Open the series and mark an episode unwatched to return it to **Watching**. When you catch up, the episode count changes to a countdown if the next release time is known.
+6. Starting another episode releases the previous torrent. Completed episodes seed until they reach the target ratio, then the app deletes them. Partial downloads pause so they can resume quickly. The cache holds up to 60 GB and adjusts to leave 2 GB free on the device. The app removes the least recently watched inactive episodes first. Seeding state and upload totals survive restarts. **Account settings → Seeding & cache** shows the current limit and lets you cap uploads (64 KiB/s minimum, unlimited by default).
+7. The Library keeps airing shows at the front of **Watching**. If you still have episodes left, the series stays there for seven days after its finale, then returns to its usual place in Watching. Adjust progress below a poster on a computer or phone, or open the series on any device to mark episodes watched or unwatched. Finishing the series moves it to **Completed**.
 8. Each library show remembers where you stopped in an unwatched episode. Hover over the play button to see the episode and saved position. Starting that episode again resumes from the saved position. The position is saved every 10 seconds and whenever playback pauses. It is cleared once the episode is marked watched, which happens automatically at 80%.
 
 If a provider reuses a listing for a different AniList series, the details screen disables saving to protect progress on the original series. You can still play episodes. Open the saved series through **Library** to review its progress.
@@ -47,7 +47,7 @@ With HDR available, **Series & Movies** asks general providers for HDR first and
 
 The app skips HDR releases that report zero seeders. While waiting, you can choose **Try next best HDR** or **Try next best standard** when those copies are available. Each button shows the next copy’s quality and listed seed count when known. Switching keeps your resume position and pause setting.
 
-If a standard copy is available, the player switches to it automatically after 12 seconds without peers or data during peer discovery, if HDR fails, or if playback hasn’t started after two minutes. The countdown shows which condition applies. Once playback starts, a slow download won’t trigger a switch. In a room, the host controls the shared release.
+The timer shows how long you’ve waited. The player stays on your chosen release even if no peers connect or the download is slow. If startup fails, **Try again** retries the same release. You can also pick another release yourself. In a room, only the host can change the shared release while everyone loads.
 
 An **HDR** label on the details page comes from the release name. In the player, **HDR** means the video and output use high dynamic range. **HDR → SDR** means the player is converting to standard range. **HDR source** means the player can identify the video but can’t confirm the output.
 
@@ -137,9 +137,13 @@ The app checks for updates at startup and asks before it downloads one. You can 
 | D-pad | Moves between controls | Left and right seek 10 seconds. Up and down show the controls |
 | **OK** | Opens or selects the highlighted control | Plays or pauses |
 | **Back** | Closes a panel or returns to the previous screen | Hides the controls, then returns to the episode list |
-| Play/Pause | | Plays or pauses |
+| Play/Pause | Starts or resumes the next episode on a highlighted library poster when available | Plays or pauses |
 
-Press **OK** on a text field to type. For a slider, press **OK**, change it with left and right, then press **OK** again. Tabs and options change only after you press **OK**.
+The D-pad moves straight from poster to poster. Press **OK** to open a title. When it’s playable, **Play** or **Resume** gets focus so you can press **OK** again to start. **Watch together** is in the title’s options.
+
+Open **Volume** and use left and right to adjust the sound. Press **OK** or **Back** to close it. Use up and down to browse audio or subtitles and **OK** to choose. Moving sideways closes the menu and moves to the next control.
+
+Press **OK** on a text field to type. For other sliders, press **OK**, change the value with left and right, then press **OK** again. Tabs and options change only after you press **OK**.
 
 ### Link the TV
 
@@ -381,7 +385,7 @@ The queue is at the top left of the player and behind the queue button. It holds
 
 - The bundled libmpv integration is currently tested most thoroughly on Windows x86-64; macOS and Linux builds need platform-specific libmpv libraries.
 - The UI manages one active episode at a time; the Rust engine can manage multiple torrents.
-- **Seeding & cache** manages each torrent as a unit. Removing a season pack clears all episodes cached under its info hash. The download directory and cache limit are fixed.
+- **Seeding & cache** manages each torrent as a unit. Removing a season pack clears all episodes cached under its info hash. The download directory is fixed. Before starting a video the app checks how much space it still needs. If it won’t fit, you can free space and retry or choose a smaller release.
 - StreamsPlease does not open an inbound BitTorrent peer port, so seeding only reaches peers it connects to itself. The watch-together endpoint is separate and exists only while a friends room or watch room is open.
 - Watch together has been tested with up to three instances on one Windows PC. Playback drift across different networks and connections through separate firewalls still need testing on two machines.
 - A room needs a reachable public iroh relay for the first contact, holds at most 8 participants, has no chat, limits guests to play and pause, and plays the host's file and quality for everyone. The host and all guests need the same room protocol version. Only Windows is checked.

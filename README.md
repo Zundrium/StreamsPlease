@@ -83,7 +83,7 @@ Everything runs on your own machine. A Rust torrent engine fetches the pieces yo
 ### Fair seeding, small footprint
 
 - **Seeds what you watch.** A finished episode seeds until it reaches a share ratio you set (1.5× by default) and is then removed.
-- **Bounded cache.** The cache is capped at 10 GB, and the least recently watched episodes go first.
+- **Adaptive cache.** StreamsPlease keeps up to 60 GB of episodes and leaves 2 GB free for the device. The least recently watched episodes go first.
 - **Your limits.** Cap the upload rate, and see every cached episode and its upload total in the settings.
 
 ## Watch together

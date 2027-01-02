@@ -34,7 +34,7 @@
   import { getTogether } from '$lib/social/context';
   import { Separator } from '$lib/ui/separator';
   import { Spinner } from '$lib/ui/spinner';
-  import { isDesktop, openTrailerPage } from '$lib/backend/invoke';
+  import { isDesktop, isTelevision, openTrailerPage } from '$lib/backend/invoke';
   import { decodeEntities, metadataLabel, posterSources, posterUrl, releaseLabels } from '$lib/catalog/presentation';
   import { errorMessage } from '$lib/shared/errors';
   import { seriesDate, seriesListing, seriesStart } from '$lib/catalog/series';
@@ -232,6 +232,13 @@
 
   onDestroy(() => loader.clear());
 
+  function focusPlay(button: HTMLElement) {
+    if (!isTelevision() || button.matches(':disabled')) return;
+    const active = document.activeElement;
+    if (active !== document.body && active !== page?.querySelector('[data-mobile-back]')) return;
+    button.focus({ preventScroll: true });
+  }
+
   function airingDate(value: number): string {
     const date = new Date(value * 1000);
     if (Number.isNaN(date.getTime())) return '';
@@ -330,7 +337,7 @@
   {:else if detailsReady && details}
   {@const poster = posterSources(details.image_url, show.image_url, fallbackImageUrl, libraryEntry?.imageUrl)}
   {@const series = { title: details.title, slug: details.slug || show.page, anilistId: details.metadata_id ?? show.anilist_id, imageUrl: poster.imageUrl }}
-  <section class="media-placeholder relative isolate min-h-[42rem] overflow-hidden lg:min-h-[52rem]" aria-label="Show introduction">
+  <section class="introduction media-placeholder relative isolate min-h-[42rem] overflow-hidden lg:min-h-[52rem]" aria-label="Show introduction">
     {#if details.banner_image_url || details.image_url}
       <RevealImage
         class="absolute inset-0 -z-30 size-full scale-105 object-cover object-[center_28%] opacity-70 blur-[2px]"
@@ -347,7 +354,7 @@
       style="background: linear-gradient(to bottom, rgba(0, 0, 0, 0.14) 0%, transparent 38%, color-mix(in srgb, var(--bg) 22%, transparent) 62%, color-mix(in srgb, var(--bg) 72%, transparent) 80%, var(--bg) 96%);"
     ></div>
 
-    <div class="mx-auto flex min-h-[42rem] max-w-7xl items-end px-4 pb-40 pt-16 sm:px-6 sm:pt-24 md:pt-36 lg:min-h-[52rem] lg:px-12 lg:pb-64">
+    <div class="summary mx-auto flex min-h-[42rem] max-w-7xl items-end px-4 pb-40 pt-16 sm:px-6 sm:pt-24 md:pt-36 lg:min-h-[52rem] lg:px-12 lg:pb-64">
       <div class="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] items-end gap-4 sm:gap-7 md:grid-cols-[11rem_minmax(0,1fr)] lg:grid-cols-[13rem_minmax(0,1fr)]">
         <div class="mx-auto w-40 rounded-xl shadow-2xl shadow-black/35 md:w-full">
           <AnimePosterCard
@@ -383,6 +390,7 @@
               {@const title = decodeEntities(details.title || show.title)}
               {@const target = movie ? `movie: ${title}` : `${subject} of ${title}`}
               <Button
+                {@attach focusPlay}
                 size="lg"
                 class="gap-2"
                 disabled={Boolean(playingKey) || placement === 'queued'}
@@ -407,7 +415,7 @@
               <Film class="size-4" /> Watch trailer
             </Button>
           </div>
-          <div class="mt-2 grid max-w-2xl grid-cols-3 gap-1 rounded-3xl bg-(--bg-elevated)/72 p-1.5 backdrop-blur sm:grid-cols-6" role="group" aria-label="Series options">
+          <div class="options mt-2 grid max-w-2xl grid-cols-3 gap-1 rounded-3xl bg-(--bg-elevated)/72 p-1.5 backdrop-blur sm:grid-cols-6" role="group" aria-label="Series options">
             <Button variant="ghost" class="{detailAction} {libraryEntry ? 'text-chart-1 hover:text-chart-1' : ''}" disabled={!canSave}
               aria-label={libraryEntry ? 'Remove from library' : 'Add to library'} title={libraryEntry ? 'Remove from library' : 'Add to library'}
               onclick={() => details && onToggleLibrary(details, show, day)}>
@@ -469,3 +477,20 @@
   </article>
   {/if}
 </section>
+
+<style>
+  :global([data-television]) .introduction { min-height: 0; }
+  :global([data-television]) .summary {
+    min-height: 0;
+    padding: 5rem 1rem 1rem;
+  }
+  :global([data-television]) .summary > div {
+    grid-template-columns: 10rem minmax(0, 1fr);
+    align-items: center;
+    gap: 1.5rem;
+  }
+  :global([data-television]) .summary h1 { font-size: 2.25rem; }
+  :global([data-television]) .options { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  :global([data-television]) .options :global(button) { font-size: .75rem; }
+  :global([data-television]) article { margin-top: 0; padding-inline: 1rem; }
+</style>

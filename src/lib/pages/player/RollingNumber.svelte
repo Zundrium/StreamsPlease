@@ -38,12 +38,13 @@
   }
 
   .number {
+    position: relative;
     display: grid;
     justify-items: center;
   }
 
   .number > span { grid-area: 1 / 1; }
-  .previous { visibility: hidden; width: 0; }
+  .previous { position: absolute; visibility: hidden; width: max-content; }
 
   @media (prefers-reduced-motion: no-preference) {
     [data-roll='rise'] { --from: -105%; --flash: #51f8a7; }
@@ -59,8 +60,8 @@
   }
 
   @keyframes depart {
-    from { transform: translateY(0); visibility: visible; width: max-content; }
-    to { transform: translateY(calc(-1 * var(--from))); visibility: visible; opacity: 0; width: max-content; }
+    from { transform: translateY(0); visibility: visible; }
+    to { transform: translateY(calc(-1 * var(--from))); visibility: visible; opacity: 0; }
   }
 
   @media (prefers-reduced-motion: reduce) {

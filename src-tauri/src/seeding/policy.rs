@@ -1,7 +1,9 @@
 use librqbit::TorrentStatsState;
 
 pub(super) const DEFAULT_TARGET_RATIO: f64 = 1.5;
-pub(super) const CACHE_LIMIT_BYTES: u64 = 10 * 1024 * 1024 * 1024;
+const GIB: u64 = 1024 * 1024 * 1024;
+const CACHE_LIMIT_BYTES: u64 = 60 * GIB;
+pub(super) const RESERVE_BYTES: u64 = 2 * GIB;
 const MIN_TARGET_RATIO: f64 = 0.5;
 const MAX_TARGET_RATIO: f64 = 10.0;
 pub(super) const MIN_UPLOAD_LIMIT_BPS: u32 = 64 * 1024;
@@ -30,6 +32,15 @@ pub(super) struct CacheItem {
     pub(super) size_bytes: u64,
     pub(super) last_active_at: u64,
     pub(super) active: bool,
+}
+
+pub(super) fn cache_limit(available: Option<u64>, cached: u64) -> u64 {
+    let Some(free) = available else {
+        return CACHE_LIMIT_BYTES;
+    };
+    free.saturating_add(cached)
+        .saturating_sub(RESERVE_BYTES)
+        .min(CACHE_LIMIT_BYTES)
 }
 
 pub(super) fn validate_target_ratio(ratio: f64) -> Result<f64, String> {

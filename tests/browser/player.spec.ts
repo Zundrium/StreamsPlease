@@ -63,6 +63,34 @@ test('start a library episode, change tracks, seek and return to the same detail
   await expect(button(page, 'Timeline')).toBeVisible();
 });
 
+test('volume opens only on request, adjusts without seeking and closes on Escape or focus change', async ({ page }) => {
+  await startEpisode(page);
+  const sound = button(page, 'Volume');
+  const level = page.getByRole('slider', { name: 'Volume', exact: true });
+  await expect(level).toHaveCount(0);
+  await sound.click();
+  await expect(level).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('ArrowLeft');
+  await expect(level).toHaveAttribute('aria-valuenow', '79');
+  await page.keyboard.press('Escape');
+  await expect(sound).toBeFocused();
+  await sound.click();
+  await button(page, 'Pause playback').focus();
+  await expect(level).toHaveCount(0);
+});
+
+test('a single audio track needs no menu and moving focus dismisses subtitles', async ({ page }) => {
+  await page.goto('/?audio=single');
+  await startEpisode(page);
+  await expect(page.getByLabel('Audio track', { exact: true })).toHaveCount(0);
+  const sub = page.getByLabel('Subtitle track', { exact: true });
+  await sub.click();
+  await expect(page.getByRole('option').first()).toBeVisible();
+  await button(page, 'Playback speed 1×').focus();
+  await expect(page.getByRole('option')).toHaveCount(0);
+  await expect(sub).toHaveText('English • ASS');
+});
+
 async function queueNextEpisode(page: Page) {
   await startEpisode(page);
   await button(page, 'Back to the details page for Grand Blue S3').click();
@@ -99,6 +127,7 @@ test('mouse, keyboard and idle control visibility work together', async ({ page 
 });
 
 async function checkMuteShortcut(page: Page) {
+  await button(page, 'Volume').click();
   await button(page, 'Mute').click();
   const muted = button(page, 'Unmute');
   await expect(muted).toBeFocused();

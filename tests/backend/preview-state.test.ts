@@ -28,6 +28,7 @@ test('preview transfer speeds reflect seeding controls and reject invalid limits
 
 test('preview cache totals reflect episode removal and reject stale removals', async () => {
   const original = await callPreviewBackend('seeding_overview');
+  assert.equal(original.cacheLimitBytes, 60 * 1024 ** 3);
   const { infoHash, sizeBytes } = original.episodes[0];
   await callPreviewBackend('remove_torrent', { infoHash });
   await assert.rejects(callPreviewBackend('remove_torrent', { infoHash }), /no longer cached/);

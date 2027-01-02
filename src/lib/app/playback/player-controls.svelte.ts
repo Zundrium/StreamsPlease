@@ -48,7 +48,7 @@ export class PlayerControls {
   conceal = (event: PointerEvent) => {
     const surface = event.currentTarget;
     if (event.pointerType === 'touch' || event.buttons !== 0) return;
-    if (surface instanceof Element && surface.querySelector(OPEN_SELECT)) return;
+    if (surface instanceof Element && surface.querySelector(`${OPEN_SELECT}, [data-volume-trigger][aria-expanded="true"]`)) return;
     this.visibility.hide();
   };
 

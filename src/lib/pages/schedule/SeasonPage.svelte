@@ -305,7 +305,7 @@
           {#if filteredArchiveShows.length}
             <SectionHeader id="archive-heading" title="Archive" class="mt-7" />
             <section
-              class="poster-grid mt-5 xl:grid-cols-6"
+              class="poster-grid mt-5"
               aria-labelledby="archive-heading"
             >
               {#each filteredArchiveShows.slice(0, archiveLimit) as provider (provider.page)}
@@ -409,7 +409,7 @@
               title={query ? 'Season search results' : 'All season titles'}
               class={showTopShows ? 'mt-10' : 'mt-7'}
             />
-            <section class="poster-grid mt-5 xl:grid-cols-6" aria-labelledby="season-list-heading">
+            <section class="poster-grid mt-5" aria-labelledby="season-list-heading">
               {#each seasonListShows as item (item.anime.id)}
                 {@render seasonCard(item)}
               {/each}

@@ -71,33 +71,33 @@ test('a standard release with no listed seeders stays available as the last manu
   assert.equal(fixture.session.alternate?.seeders, 0);
 });
 
-test('data received before the first verified piece keeps the normal HDR time budget', async t => {
+test('data received before the first verified piece keeps HDR even after several minutes', async t => {
   const { fixture, advance } = hdrSession(t);
   fixture.peers = 0;
   fixture.bytes = 0;
   fixture.received = 64_000;
   await fixture.open();
-  await advance(15_000);
+  await advance(300_000);
   assert.equal(fixture.starts.length, 1);
 });
 
-test('slow HDR startup has one two-minute budget across polling and retries, preserving pause and resume', async t => {
+test('slow HDR startup stays on the same release through polling and retries until a manual switch', async t => {
   const { fixture, advance } = hdrSession(t);
   await fixture.open();
   await advance(90_000);
   await fixture.session.retry();
-  await advance(29_999);
-  assert.equal(fixture.starts.length, 1);
-  await advance(1);
+  await advance(600_000);
+  assert.equal(fixture.released, 0);
+  assert.equal(fixture.session.standard?.magnet, standard.magnet);
+  fixture.session.switchToStandard();
+  await settle();
   assert.equal(fixture.released, 1);
   assert.equal(fixture.session.playing?.magnet, standard.magnet);
   assert.deepEqual(fixture.starts.map(({ startAt, paused }) => [startAt, paused]), [[42, true], [42, true]]);
-  await advance(240_000);
-  assert.equal(fixture.starts.length, 2);
-  assert.equal(fixture.notices.length, 1);
+  assert.deepEqual(fixture.notices, []);
 });
 
-test('peer discovery gets its full grace period after a slow local file check', async t => {
+test('a slow file check followed by zero live peers never abandons HDR', async t => {
   const { fixture, advance } = hdrSession(t);
   const scan = t.mock.method(fixture.player, 'status', checkingFiles);
   fixture.peers = 0;
@@ -106,10 +106,11 @@ test('peer discovery gets its full grace period after a slow local file check', 
   await advance(15_000);
   scan.mock.restore();
   await advance(150);
-  await advance(11_999);
+  await advance(12_001);
+  await advance(240_000);
   assert.equal(fixture.starts.length, 1);
-  await advance(1);
-  assert.equal(fixture.session.playing?.magnet, standard.magnet);
+  assert.equal(fixture.released, 0);
+  assert.equal(fixture.session.playing?.magnet, preferred.magnet);
 });
 
 test('a late peer or cached bytes prevents a premature switch', async t => {
@@ -127,7 +128,7 @@ test('a late peer or cached bytes prevents a premature switch', async t => {
   assert.equal(fixture.starts.length, 1);
 });
 
-test('the first frame cancels fallback permanently even if the torrent keeps downloading and buffers later', async t => {
+test('playing HDR stays selected when it buffers later', async t => {
   const { fixture, advance } = hdrSession(t);
   await fixture.open();
   const { engine } = fixture.player;
@@ -137,15 +138,21 @@ test('the first frame cancels fallback permanently even if the torrent keeps dow
   engine.phase = 'buffering';
   await advance(180_000);
   assert.equal(fixture.starts.length, 1);
-  assert.equal(fixture.session.tryingHdr, false);
+  assert.equal(fixture.session.loadingSolo, false);
 });
 
-test('a terminal HDR error starts the standard release immediately', async t => {
+test('a startup error leaves HDR selected with standard still available on request', async t => {
   const { fixture, advance } = hdrSession(t);
   await fixture.open();
   fixture.player.engine.fail('No peers could supply the file list');
   await settle();
-  await advance(1);
+  await advance(180_000);
+  assert.equal(fixture.session.shown?.magnet, preferred.magnet);
+  assert.equal(fixture.released, 0);
+  assert.equal(fixture.player.engine.phase, 'error');
+  fixture.session.switchToStandard();
+  fixture.session.switchToStandard();
+  await settle();
   assert.equal(fixture.session.playing?.magnet, standard.magnet);
   assert.equal(fixture.released, 1);
 });
@@ -172,10 +179,11 @@ test('superseding a pending display check cannot replace a newer episode', async
   assert.equal(fixture.session.playing?.episode, '02');
 });
 
-test('stopping an HDR attempt releases the stream and cancels pending fallback', async t => {
+test('stopping an HDR attempt releases the stream and ignores late switch requests', async t => {
   const { fixture, advance } = hdrSession(t);
   await fixture.open();
   await fixture.session.stop();
+  fixture.session.switchToStandard();
   await advance(180_000);
   assert.equal(fixture.starts.length, 1);
   assert.equal(fixture.released, 1);
@@ -194,7 +202,7 @@ test('closing the app during display detection never opens a torrent', async t =
   assert.equal(fixture.starts.length, 0);
 });
 
-test('a late HDR metadata response is released before starting the standard torrent', async t => {
+test('a late HDR metadata response is released only after the viewer changes release', async t => {
   const { fixture, advance } = hdrSession(t);
   const gate = Promise.withResolvers<void>();
   const invoke = fixture.player.invoke;
@@ -202,6 +210,8 @@ test('a late HDR metadata response is released before starting the standard torr
   const first = fixture.open();
   await settle();
   await advance(120_000);
+  assert.equal(fixture.starts.length, 1);
+  fixture.session.switchToStandard();
   gate.resolve();
   await first;
   assert.equal(fixture.released, 1);
@@ -218,28 +228,33 @@ test('leaving the player never forces navigation back to a delayed release', asy
   assert.equal(fixture.starts.length, 1);
 });
 
-test('a manual switch and automatic timeout cannot both replace a release', async t => {
+test('choosing another HDR release remains explicit after a change in display preference', async t => {
   const { fixture, advance } = hdrSession(t);
-  await fixture.open();
-  await advance(119_999);
-  fixture.session.switchToStandard();
-  await advance(1);
+  await fixture.open({ ...preferred, alternates: [nextHdr, standard] });
+  fixture.preferences.hdrFormats = async () => [];
+  fixture.preferences.preferHdr = false;
+  await advance(180_000);
+  assert.equal(fixture.starts.length, 1);
+  fixture.session.tryAnotherRelease();
+  await settle();
   assert.equal(fixture.starts.length, 2);
-  assert.equal(fixture.session.playing?.magnet, standard.magnet);
+  assert.equal(fixture.session.playing?.magnet, nextHdr.magnet);
   assert.deepEqual(fixture.notices, []);
 });
 
-test('only the room host switches the whole room, with no independent guest or local start', async t => {
+test('the room stays on HDR until the host chooses a replacement', async t => {
   const { fixture, advance } = hdrSession(t);
   fixture.room.role = 'host';
   await fixture.open();
-  await advance(120_000);
+  await advance(240_000);
+  assert.equal(fixture.loads.length, 0);
+  fixture.session.switchToStandard();
   assert.deepEqual(fixture.loads.map(media => media.magnet), [standard.magnet]);
   fixture.room.role = 'guest';
-  await fixture.open();
+  fixture.session.switchToStandard();
   await advance(120_000);
   assert.equal(fixture.loads.length, 1);
-  assert.equal(fixture.starts.length, 2);
+  assert.equal(fixture.starts.length, 1);
 });
 
 test('without a backup the player leaves normal retry controls intact', async t => {
@@ -247,7 +262,7 @@ test('without a backup the player leaves normal retry controls intact', async t 
   await fixture.open({ ...preferred, alternates: undefined });
   await advance(180_000);
   assert.equal(fixture.starts.length, 1);
-  assert.equal(fixture.session.tryingHdr, false);
+  assert.equal(fixture.session.standard, undefined);
 });
 
 test('concurrent display checks share a request, recheck after failure and ignore a late reply', async t => {

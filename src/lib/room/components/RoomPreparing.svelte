@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { ArrowDownToLine, Check, UsersRound } from '@lucide/svelte';
   import { Button } from '$lib/ui/button';
   import { Progress } from '$lib/ui/progress';
@@ -7,7 +8,7 @@
   import { mediaLabel } from '$lib/torrent/media';
   import { formatUploadSpeed } from '$lib/torrent/seeding';
 
-  let { fileBytes }: { fileBytes: number } = $props();
+  let { fileBytes, children }: { fileBytes: number; children: Snippet } = $props();
   const { room } = getTogether();
   const stage = $derived(room.roomState?.stage);
   const seeders = $derived(room.roomState?.media?.seeders);
@@ -57,6 +58,7 @@
         </li>
       {/each}
     </ul>
+    {@render children()}
     {#if checking || room.canPlayAnyway}
       <div class="actions mt-6 flex shrink-0 flex-wrap justify-center gap-2">
         {#if checking}

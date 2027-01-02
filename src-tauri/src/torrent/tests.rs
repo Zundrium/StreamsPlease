@@ -48,6 +48,7 @@ pub(super) async fn create_season(
 
 pub(super) struct Season {
     pub api: Api,
+    seeding: Arc<SeedingManager>,
     pub sources: SourceTorrents,
     pub magnet: String,
     hash: String,
@@ -55,8 +56,10 @@ pub(super) struct Season {
 
 impl Season {
     pub(super) async fn new(downloads: &Path, hash: String) -> Self {
+        let api = offline_api(downloads).await;
         Self {
-            api: offline_api(downloads).await,
+            seeding: SeedingManager::new(direct_engine(&api), downloads.to_owned(), downloads),
+            api,
             sources: SourceTorrents::new(configured(downloads)),
             magnet: format!("magnet:?xt=urn:btih:{hash}"),
             hash,
@@ -69,6 +72,7 @@ impl Season {
     ) -> Result<ApiAddTorrentResponse, String> {
         let engine = Engine {
             api: &self.api,
+            seeding: &self.seeding,
             sources: &self.sources,
             tunnelled: false,
             lookup: Default::default(),

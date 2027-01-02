@@ -94,10 +94,20 @@ export class RemoteControl {
     if (key.startsWith('Media')) return this.media(key);
     const direction = ARROWS[key];
     if (!direction && key !== 'Enter') return false;
-    if (document.querySelector(OPEN_SELECT)) return false;
+    if (this.nativeMenuKey(key)) return false;
     if (this.watching) this.focus.current?.blur();
     else if (this.playing) this.app.controls.reveal();
     return direction ? this.arrow(direction, event.repeat) : this.confirm(event);
+  }
+
+  private nativeMenuKey(key: string) {
+    const volume = this.focus.current?.closest('[data-remote-volume]');
+    const menu = document.querySelector(OPEN_SELECT);
+    if (!menu && !volume) return false;
+    if (this.playing) this.app.controls.reveal();
+    const sideways = key === 'ArrowLeft' || key === 'ArrowRight';
+    if (volume) return sideways || key === 'Enter';
+    return !sideways || !menu?.matches('.player-track');
   }
 
   private arrow(direction: Direction, held: boolean): boolean {
@@ -147,6 +157,12 @@ export class RemoteControl {
 
   media(key: string): boolean {
     const { engine, controls, sharing } = this.app;
+    if (!this.playing && !this.covered && (key === 'MediaPlay' || key === 'MediaPlayPause')) {
+      const card = this.focus.current?.closest('.poster-card');
+      const play = card?.querySelector<HTMLButtonElement>('[data-remote-play]:enabled');
+      play?.click();
+      return !!play;
+    }
     if (!this.playing || !['MediaPlayPause', 'MediaPlay', 'MediaPause'].includes(key)) return false;
     const paused = sharing.controlled ? !sharing.room.wantsPlay : engine.playback.paused;
     controls.reveal();

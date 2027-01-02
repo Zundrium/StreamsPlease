@@ -7,12 +7,10 @@
     Pause,
     Play,
     Rewind,
-    SkipForward,
-    Volume2,
-    VolumeX
+    SkipForward
   } from '@lucide/svelte';
   import { Button } from '$lib/ui/button';
-  import { Slider } from '$lib/ui/slider';
+  import PlayerVolume from './PlayerVolume.svelte';
   import PlayerTimeline from '$lib/pages/player/PlayerTimeline.svelte';
   import { isAndroid, isTelevision } from '$lib/backend/invoke';
   import { introSkipTarget } from '$lib/player/episodes/segments';
@@ -115,24 +113,7 @@
         disabled={transportLocked}
         onclick={() => void onSeekRelative(10)}
       ><FastForward class="size-4" /></Button>
-      <Button
-        variant="ghost"
-        size="icon"
-        class="text-white hover:bg-white/10 hover:text-white"
-        aria-label={muted ? 'Unmute' : 'Mute'}
-        onclick={() => void onToggleMute()}
-      >
-        {#if muted}<VolumeX class="size-4" />{:else}<Volume2 class="size-4" />{/if}
-      </Button>
-      <Slider
-        type="single"
-        value={muted ? 0 : volume}
-        max={100}
-        step={1}
-        aria-label="Volume"
-        class="hidden min-w-16 md:flex data-[orientation=horizontal]:w-24 lg:data-[orientation=horizontal]:w-40 [&_[data-slot=slider-track]]:bg-white/20 [&_[data-slot=slider-range]]:bg-white [&_[data-slot=slider-thumb]]:bg-white"
-        onValueChange={(value) => void onChangeVolume(Number(value))}
-      />
+      <PlayerVolume {volume} {muted} {visible} {onToggleMute} {onChangeVolume} />
       {#if transportLocked}
         <span class="ml-2 truncate text-xs text-white/55 max-lg:sr-only">The host controls seeking and speed</span>
       {/if}

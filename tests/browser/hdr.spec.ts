@@ -12,6 +12,7 @@ async function openFilm(page: Page, scenario = '') {
   await view(page, 'Search');
   await page.getByRole('radio', { name: 'Series & Movies' }).click();
   const search = page.getByLabel('Search series and movies', { exact: true });
+  if (scenario.includes('&tv')) await search.press('Enter');
   await search.fill(film.name);
   await search.press('Enter');
   await button(page, 'Open Example Film').click();
@@ -48,12 +49,33 @@ test('switching HDR off keeps a compatible device on the standard release', asyn
   await expect(await playFilm(page)).toContainText('1080p');
 });
 
-test('an unreachable HDR film switches to the standard release by itself', async ({ page }) => {
+test('an unreachable HDR release can be retried or explicitly replaced', async ({ page }) => {
   await openFilm(page, '&hdrPeers=offline');
   await expect(page.getByText(/Example Films · 2160p · HDR/)).toBeVisible();
   const stream = await playFilm(page);
+  const error = page.getByRole('alert').filter({ hasText: 'No peers provided the file list' });
+  await expect(error).toContainText('Example.Film.2020.2160p.HDR10');
+  await button(page, 'Try again').click();
+  await expect(error).toContainText('Example.Film.2020.2160p.HDR10');
+  await expect(button(page, 'Try next best HDR')).toBeEnabled();
+  await button(page, 'Try next best standard').click();
   await expect(stream).toContainText('1080p');
   await expect(stream).not.toContainText('HDR');
+});
+
+test('HDR stays selected past both former deadlines even with no connections', async ({ page }) => {
+  await page.clock.install();
+  await openFilm(page, '&loading=waiting');
+  await playFilm(page);
+  const loader = page.getByRole('region', { name: 'Loading video' });
+  await expect(loader).toContainText('Finding peers');
+  await page.clock.fastForward(185_000);
+  await expect(loader).toContainText('3:0');
+  await expect(loader).toContainText('Example.Film.2020.2160p.HDR10');
+  await expect(loader).not.toContainText('Standard in');
+  await expect(button(page, 'Try next best HDR')).toBeEnabled();
+  await button(page, 'Try next best standard').click();
+  await expect(loader).toContainText('Example.Film.2020.1080p');
 });
 
 test('the player offers a manual switch while HDR connects', async ({ page }) => {
@@ -62,6 +84,20 @@ test('the player offers a manual switch while HDR connects', async ({ page }) =>
   await button(page, 'Try next best standard').click();
   await expect(stream).toContainText('1080p');
   await expect(stream).not.toContainText('HDR');
+});
+
+test('TV loader runs one continuous animation and unmounts when the first video data arrives', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await openFilm(page, '&loading=waiting&tv');
+  const stream = await playFilm(page);
+  const loader = page.getByRole('region', { name: 'Loading video' });
+  await expect(loader).toContainText('Finding peers');
+  const loops = await loader.evaluate(node => node.getAnimations({ subtree: true })
+    .filter(animation => animation.effect?.getTiming().iterations === Infinity).length);
+  expect(loops).toBe(1);
+  await page.evaluate(() => history.replaceState({}, '', '/?hdr=1&tv'));
+  await expect(stream).toContainText(/2160p.*HDR/);
+  await expect(loader).toHaveCount(0);
 });
 
 test('a pending lookup always offers the next HDR copy and an independent standard fallback', async ({ page }) => {

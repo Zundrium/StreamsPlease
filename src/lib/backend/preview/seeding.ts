@@ -60,7 +60,7 @@ function previewSeedingOverview(): SeedingOverview {
   return {
     targetRatio: previewTargetRatio,
     defaultTargetRatio: 1.5,
-    cacheLimitBytes: 10 * GIB,
+    cacheLimitBytes: 60 * GIB,
     cacheUsedBytes: episodes.reduce((total, episode) => total + episode.sizeBytes, 0),
     totalUploadedBytes: episodes.reduce((total, episode) => total + episode.uploadedBytes, 0),
     uploadSpeedMbps: episodes.reduce((total, episode) => total + episode.uploadSpeedMbps, 0),

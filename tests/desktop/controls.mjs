@@ -95,10 +95,22 @@ export async function checkControls(page, magnet) {
   await checkSeek(page);
   await button(page, 'Playback speed 1×').click();
   await expect(button(page, 'Playback speed 1.25×')).toBeVisible();
-  await button(page, 'Mute').click();
-  await button(page, 'Unmute').click();
+  await checkVolume(page);
   await checkWindow(page);
   console.log('Passed native range streaming, playback, track changes, seeking, speed, mute and fullscreen');
+}
+
+async function checkVolume(page) {
+  const volume = page.getByRole('slider', { name: 'Volume', exact: true });
+  await expect(volume).toHaveCount(0);
+  await button(page, 'Volume').click();
+  await expect(volume).toBeFocused();
+  await volume.press('End');
+  await expect(volume).toHaveAttribute('aria-valuenow', '100');
+  await button(page, 'Mute').click();
+  await button(page, 'Unmute').click();
+  await page.keyboard.press('Escape');
+  await expect(volume).toHaveCount(0);
 }
 
 async function displayFormats(page) {

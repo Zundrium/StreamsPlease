@@ -2,7 +2,7 @@ import { flushSync } from 'svelte';
 
 const SCROLLER = '.overflow-y-auto';
 const HIDDEN = '[data-kept-page="hidden"]';
-const MARGIN = '100% 0px';
+const MARGIN = '50% 0px';
 const FRAME_BUDGET_MS = 8;
 
 const lists = new WeakMap<Element, NearCards>();

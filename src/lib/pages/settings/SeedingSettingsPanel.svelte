@@ -157,7 +157,7 @@
 
 <SettingsSection
   id="cache-title" title="Episode cache"
-  description="Downloaded episodes stay on this device while they seed. When the cache is full, the least recently watched episodes are removed first."
+  description="The cache uses up to 60 GB and adjusts to leave 2 GB free. When space runs low, the least recently watched episodes go first."
 >
   <div class="rounded-3xl bg-(--bg-elevated) p-5">
     {#if overview}

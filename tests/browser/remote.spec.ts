@@ -36,7 +36,7 @@ async function openDetails(page: Page) {
 
 async function playEpisode(page: Page) {
   await openDetails(page);
-  await pressUntil(page, 'ArrowDown', /^Play episode 01 of Grand Blue/);
+  await expect(button(page, 'Play episode 01 of Grand Blue S3')).toBeFocused();
   await press(page, 'Enter');
   await expect(button(page, 'Pause playback')).toBeVisible();
   await expect(focused(page)).toHaveCount(0);
@@ -144,6 +144,17 @@ test('details open from search, scroll to the episodes and return to the same po
   await expect(button(page, 'Open Grand Blue S3')).toBeFocused();
 });
 
+test('Play on a TV library poster starts the next episode without navigating into details', async ({ page }) => {
+  await openDetails(page);
+  await button(page, 'Add to library').click();
+  await tab(page, 'Library').click();
+  const poster = button(page, 'Open Grand Blue S3');
+  await poster.focus();
+  await expect(page.locator('.poster-card [data-series-action]')).toHaveCount(0);
+  await press(page, 'MediaPlayPause');
+  await expect(button(page, 'Pause playback')).toBeVisible();
+});
+
 async function addSource(page: Page) {
   await openTv(page, '&providers=none');
   await pressUntil(page, 'ArrowDown', 'Add provider configuration');
@@ -175,6 +186,16 @@ async function openAndCloseQueue(page: Page) {
   await press(page, 'Escape');
   await expect(button(page, 'Open queue')).toBeFocused();
 }
+
+test('solo playback on a large TV keeps the queue and room available on demand', async ({ page }) => {
+  await playEpisode(page);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await press(page, 'ArrowDown');
+  await expect(page.getByRole('region', { name: 'Queue', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Room', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Room(,|$)/ })).toBeVisible();
+  await openAndCloseQueue(page);
+});
 
 test('the player pauses, seeks and shares its controls with the D-pad', async ({ page }) => {
   await playEpisode(page);
@@ -209,6 +230,35 @@ test('track menus and the timeline work from the remote and Back hides the contr
   await expect(focused(page)).toHaveCount(0);
   await press(page, 'Escape');
   await expect(button(page, 'Add to library')).toBeVisible();
+});
+
+test('the remote adjusts volume immediately after OK and closes only the slider with Back', async ({ page }) => {
+  await playWithControls(page);
+  await press(page, 'ArrowRight', 'ArrowRight');
+  await expect(button(page, 'Volume')).toBeFocused();
+  const slider = page.getByRole('slider', { name: 'Volume', exact: true });
+  await expect(slider).toHaveCount(0);
+  await press(page, 'Enter');
+  await expect(slider).toBeFocused();
+  await press(page, 'ArrowLeft');
+  await expect(slider).toHaveAttribute('aria-valuenow', '75');
+  await press(page, 'Escape');
+  await expect(slider).toHaveCount(0);
+  await expect(button(page, 'Volume')).toBeFocused();
+});
+
+test('moving sideways from subtitles dismisses the menu and lets the remote select another audio track', async ({ page }) => {
+  await playWithControls(page);
+  await pressUntil(page, 'ArrowRight', 'Subtitle track');
+  await press(page, 'Enter');
+  await expect(page.getByRole('option').first()).toBeVisible();
+  await press(page, 'ArrowLeft');
+  const audio = page.getByLabel('Audio track', { exact: true });
+  await expect(audio).toBeFocused();
+  await expect(page.getByRole('option')).toHaveCount(0);
+  await press(page, 'Enter', 'ArrowDown', 'Enter');
+  await expect(audio).toHaveText('English');
+  await expect(page.getByLabel('Subtitle track', { exact: true })).toHaveText('English • ASS');
 });
 
 test('the D-pad reaches the controls of the empty player', async ({ page }) => {

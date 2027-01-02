@@ -12,6 +12,8 @@
   import { BookOpen, Check, Play, RotateCcw, Search } from '@lucide/svelte';
   import { Button } from '$lib/ui/button';
   import { Slider } from '$lib/ui/slider';
+  import { Progress } from '$lib/ui/progress';
+  import { isTelevision } from '$lib/backend/invoke';
   import { Spinner } from '$lib/ui/spinner';
   import { placementButtons } from '$lib/catalog/components/placement';
   import { airingNow, timeUntilAiring } from '$lib/catalog/components/AiringBar.svelte';
@@ -266,7 +268,25 @@
     onOpen={() => openEntry(entry)}
   >
     {#snippet footer()}
-      {#if completed}
+      {#if isTelevision() && aired}
+        {@const watched = watchedCount(entry)}
+        <div class="mt-1.5 grid gap-1">
+          <Progress value={watched} max={aired} aria-label={`Progress for ${entry.title}`}
+            class="h-1 [&_[data-slot=progress-indicator]]:bg-chart-1" />
+          {#if nextEpisode && together.queue.placement({ slug: entry.slug, anilistId: entry.anilistId, episode: nextEpisode }) === 'play'}
+            <Button data-remote-play data-remote-skip tabindex={-1} variant="surface" disabled={!!quickPlaySlug}
+              class="relative z-10 flex h-5 items-center justify-center gap-1 text-[.6875rem] tabular-nums text-(--text)/80"
+              aria-keyshortcuts="MediaPlay MediaPlayPause" aria-label={`Play episode ${nextEpisode} of ${entry.title}`}
+              onclick={() => void playEpisode(entry)}>
+              {#if quickPlaySlug === entry.slug}<Spinner class="size-3" />{:else}<Play class="size-2.5" fill="currentColor" />{/if}
+              {watched} / {aired}
+            </Button>
+          {:else}
+            <span class="h-5 text-[.6875rem] tabular-nums text-(--text)/75">{watched} / {aired}</span>
+          {/if}
+          {#if playError}<span class="text-xs text-red-500" role="alert">{playError}</span>{/if}
+        </div>
+      {:else if completed}
         <div id={progressId(entry)} class="mt-2">
           <PersonalScoreButton series={ratingSeries(entry)} />
         </div>
@@ -340,7 +360,7 @@
     <section class="not-first:mt-10" aria-labelledby="{id}-shows-title">
       <SectionHeader id="{id}-shows-title" {title} count="{shows.length} {shows.length === 1 ? 'show' : 'shows'}" />
 
-      <div class="poster-layout poster-grid mt-5 xl:grid-cols-6">
+      <div class="poster-layout poster-grid mt-5">
         {#each shows as entry, index (entry.anilistId ?? entry.slug)}
           {@render posterCard(entry, first && index < FIRST_ROW)}
         {/each}

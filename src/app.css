@@ -181,6 +181,15 @@ body {
 
 [data-television] .player-transport > [data-slot='button'] { right: calc(var(--safe-x) + 1rem); }
 
+[data-television] .player-track {
+  min-width: 0;
+  width: auto;
+  padding-inline: .75rem;
+}
+
+[data-television] .player-track > span { display: block; max-width: 7rem; }
+[data-television] .player-track > svg:last-child { display: none; }
+
 [data-television] .app-bar { gap: 0.25rem; padding-inline: 0.5rem; }
 
 [data-television] :focus,
@@ -195,7 +204,19 @@ body {
 [data-television] [data-slot='input-group'] input:focus,
 [data-television] .card-open-button:focus { outline: none; }
 
-[data-television] .poster-card:has(.card-open-button:focus) .poster-frame::after { border: 0.3125rem solid var(--text); }
+[data-television] .poster-layout { padding-inline: 1rem; }
+
+[data-television] .poster-grid {
+  --poster-gap: .625rem;
+  --poster-width: max(2rem + 56px, (100% + var(--poster-gap)) / 12 - var(--poster-gap) - .1px);
+  margin-top: .75rem;
+  row-gap: 1rem;
+}
+
+[data-television] .poster-card:has(.card-open-button:focus) .poster-frame::after {
+  border: .1875rem solid white;
+  box-shadow: inset 0 0 0 .1rem rgb(0 0 0 / 55%);
+}
 
 [data-television] [data-remote-editing]:focus,
 [data-television] [data-slot='input-group']:has([data-remote-editing]) { outline-color: var(--chart-3); }
@@ -213,7 +234,7 @@ body {
 
 [data-television] .app-shell:not(.over-video) .progress-fill::after { animation: none; }
 
-[data-television] [data-slot='context-toolbar'] { background: color-mix(in srgb, var(--bg) 92%, transparent); }
+[data-television] [data-slot='context-toolbar'] { background: var(--bg); }
 
 /* lily design system — written into your stylesheet by the lily CLI; yours to edit. */
 
@@ -454,8 +475,11 @@ body {
 }
 
 @utility poster-grid {
-	@apply grid grid-cols-2 gap-y-5 min-[34rem]:grid-cols-3 sm:gap-y-8 md:grid-cols-4 lg:grid-cols-5;
-	column-gap: clamp(0.75rem, 2vw, 2rem);
+	@apply grid gap-y-5 sm:gap-y-8;
+	--poster-gap: clamp(.75rem, 1.3vw, 1.5rem);
+	--poster-width: min(9rem, (100% - var(--poster-gap)) / 2);
+	grid-template-columns: repeat(auto-fill, minmax(var(--poster-width), 1fr));
+	column-gap: var(--poster-gap);
 }
 
 @utility poster-art {

@@ -13,22 +13,23 @@
 
 <div class="streams" class:connected class:receiving aria-hidden="true">
   {#each ['left', 'right'] as side}
-    <svg class="ribbons {side}" viewBox="0 0 282 140" preserveAspectRatio="none" fill="none">
-      {#each paths as path, index}
-        <path d={path} stroke="currentColor" opacity={0.38 - index * 0.07} />
-        <path d={path} class="piece" pathLength="100" style:--lane={index} />
-      {/each}
-    </svg>
+    <div class="ribbons {side}">
+      <svg viewBox="0 0 282 140" preserveAspectRatio="none" fill="none">
+        {#each paths as path, index}
+          <path d={path} stroke="currentColor" opacity={0.38 - index * 0.07} />
+        {/each}
+      </svg>
+    </div>
   {/each}
   <div class="mark">
     <svg viewBox="0 0 144 144" fill="none">
       <circle cx="72" cy="72" r="64" stroke="#fd5545" opacity=".23" stroke-dasharray="1 5" stroke-width="3" />
-      <g class="brush">
+      <g>
         <path fill="#fa3028" d="M7 72C5 32 41 2 78 7C48 5 15 34 12 62L10 56L7 72ZM137 72C139 112 103 142 66 137C96 139 129 110 132 82L134 88L137 72Z" />
         <path d="M11 45A67 67 0 0 1 101 12M133 99A67 67 0 0 1 43 132" stroke="#ff6454" stroke-linecap="round" />
         <path d="M32 23L45 13M112 121L99 131" stroke="#ff9881" stroke-width="2" />
       </g>
-      <g class="tracer" stroke="#ffaba0" stroke-linecap="round">
+      <g stroke="#ffaba0" stroke-linecap="round">
         <path d="M8 72a64 64 0 0 1 7-29" />
         <circle cx="15" cy="43" r="2" fill="white" />
       </g>
@@ -63,20 +64,23 @@
     position: absolute;
     height: 100%;
     width: calc(50% - var(--diameter) * .39);
+    overflow: hidden;
     mask-image: linear-gradient(90deg, transparent, black 62%, black 93%, transparent);
   }
 
+  .ribbons svg { width: 100%; height: 100%; }
   .left { left: 0; }
   .right { right: 0; transform: scale(-1); }
-  .piece {
-    stroke: #fe4738;
-    stroke-dasharray: 6 94;
-    stroke-dashoffset: calc(-20 * var(--lane));
-    stroke-linecap: round;
-    opacity: .7;
+  .ribbons::after {
+    content: '';
+    position: absolute;
+    inset: 44% 0;
+    background:
+      radial-gradient(ellipse .3rem .1rem at 11% 50%, #ffafa1, transparent),
+      radial-gradient(ellipse .65rem .08rem at 38% 85%, #fe4738, transparent),
+      radial-gradient(ellipse 1.15rem .1rem at 53% 24%, #fe4738, transparent),
+      radial-gradient(ellipse .22rem .11rem at 83% 72%, #ffafa1, transparent);
   }
-
-  .piece:nth-child(4n) { stroke: #ffafa1; stroke-dasharray: 1 99; stroke-width: 2; }
 
   .mark {
     margin: auto;
@@ -86,17 +90,16 @@
 
   .mark img { position: absolute; width: 89%; left: 6%; top: 21%; }
   .mark svg { display: block; width: 100%; }
-  .brush, .tracer { transform-origin: center; }
 
   @media (prefers-reduced-motion: no-preference) {
-    .brush { animation: sweep 2.2s linear infinite; }
-    .tracer { animation: sweep 3.8s linear infinite reverse; }
-    .piece { animation: stream var(--period) linear infinite; animation-delay: calc(-.83s * var(--lane)); }
-    .right .piece { animation-delay: calc(-1.3s - .79s * var(--lane)); }
+    .mark svg { animation: sweep var(--period) linear infinite; }
+    .ribbons::after { animation: flow var(--period) linear infinite; }
+    .right::after { animation-delay: -.65s; }
+    :global([data-television]) .ribbons::after { animation: none; }
   }
 
   @keyframes sweep { to { transform: rotate(360deg); } }
-  @keyframes stream { from { stroke-dashoffset: 6; } to { stroke-dashoffset: -94; } }
+  @keyframes flow { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 
   @media (height < 43rem) {
     .streams { --diameter: 5.5rem; }

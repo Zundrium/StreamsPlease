@@ -1,6 +1,6 @@
 [package]
 name = "streamsplease"
-version = "1.4.1"
+version = "1.4.2"
 description = "A local-first Tauri torrent media player powered by librqbit and mpv"
 authors = ["StreamsPlease contributors"]
 edition = "2021"
@@ -48,8 +48,11 @@ tauri-plugin-streamsplease-mobile = { path = "mobile" }
 librqbit = { version = "8.1.1", default-features = false, features = ["rust-tls", "http-api", "tracing-subscriber-utils"] }
 reqwest = { version = "0.12", default-features = false, features = ["charset", "rustls-tls", "json", "socks"] }
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", features = ["fs"] }
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = [
     "Security_Cryptography_DataProtection", "Storage_Streams",
-    "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi"
+    "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem"
 ] }

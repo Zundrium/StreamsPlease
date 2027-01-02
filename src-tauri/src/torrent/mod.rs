@@ -119,6 +119,7 @@ impl TorrentState {
     ) -> streaming::Engine<'a> {
         streaming::Engine {
             api: &current.api,
+            seeding: &self.seeding,
             sources: &self.sources,
             tunnelled: current.tunnelled,
             lookup: Lookup::new(request_id, &self.cancelled),

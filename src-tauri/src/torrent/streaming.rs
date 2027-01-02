@@ -15,6 +15,7 @@ use super::{
 };
 use crate::{
     providers::TorrentSource,
+    seeding::SeedingManager,
     vpn::{route_magnet, route_torrent},
 };
 
@@ -27,6 +28,7 @@ type Metadata = Result<ListOnlyResponse, OpenError>;
 
 pub(super) struct Engine<'a> {
     pub api: &'a Api,
+    pub seeding: &'a SeedingManager,
     pub sources: &'a SourceTorrents,
     pub tunnelled: bool,
     pub lookup: Lookup,
@@ -34,6 +36,7 @@ pub(super) struct Engine<'a> {
 
 struct Selection<'a> {
     api: &'a Api,
+    seeding: &'a SeedingManager,
     tunnelled: bool,
     info_hash: &'a str,
     episode: Option<&'a str>,
@@ -44,6 +47,7 @@ impl Engine<'_> {
     pub(super) async fn start(&self, magnet: &str, hash: &str, episode: Option<&str>) -> Opened {
         let selection = Selection {
             api: self.api,
+            seeding: self.seeding,
             tunnelled: self.tunnelled,
             info_hash: hash,
             episode,
@@ -104,7 +108,11 @@ impl Selection<'_> {
         self.check_cache(handle).await?;
         let id = TorrentIdOrHash::Id(handle.id());
         let details = self.details(id)?;
-        let selected = cached_selection(&details, self.episode)?;
+        let (selected, length) = cached_selection(&details, self.episode)?;
+        let progress = handle.stats().file_progress;
+        let cached = progress.get(selected).copied().unwrap_or(0);
+        let remaining = length.saturating_sub(cached);
+        self.seeding.make_space(remaining).await?;
         if handle.only_files().as_deref() == Some(&[selected]) {
             return Ok(cached_response(details));
         }
@@ -132,7 +140,7 @@ impl Selection<'_> {
     }
 
     async fn open_verified(&self, torrent: &VerifiedTorrent) -> Opened {
-        let selected = self.choose(&torrent.files)?;
+        let selected = self.choose(&torrent.files).await?;
         self.start(&torrent.bytes, selected, None).await
     }
 
@@ -140,7 +148,7 @@ impl Selection<'_> {
         let metadata = self.metadata(magnet, timeout).await?;
         verify_metadata(&metadata, hash)?;
         let files = super::files::checked_files(&metadata.info)?;
-        let selected = self.choose(&files)?;
+        let selected = self.choose(&files).await?;
         let peers = Some(metadata.seen_peers);
         self.start(&metadata.torrent_bytes, selected, peers).await
     }
@@ -174,11 +182,13 @@ impl Selection<'_> {
         Ok(listing(response)?)
     }
 
-    fn choose(&self, files: &[(String, u64)]) -> Result<usize, String> {
-        episode::choose_file(
+    async fn choose(&self, files: &[(String, u64)]) -> Result<usize, String> {
+        let selected = episode::choose_file(
             files.iter().map(|(name, len)| (name.as_str(), *len)),
             self.episode,
-        )
+        )?;
+        self.seeding.make_space(files[selected].1).await?;
+        Ok(selected)
     }
 
     async fn start(
@@ -201,13 +211,14 @@ impl Selection<'_> {
 fn cached_selection(
     details: &TorrentDetailsResponse,
     episode: Option<&str>,
-) -> Result<usize, String> {
+) -> Result<(usize, u64), String> {
     let files = details.files.as_deref().unwrap_or_default();
     let candidates = files.iter().map(|file| {
         let excluded = file.attributes.padding || file.attributes.symlink;
         (file.name.as_str(), if excluded { 0 } else { file.length })
     });
-    episode::choose_file(candidates, episode)
+    let selected = episode::choose_file(candidates, episode)?;
+    Ok((selected, files[selected].length))
 }
 
 fn cached_response(details: TorrentDetailsResponse) -> ApiAddTorrentResponse {

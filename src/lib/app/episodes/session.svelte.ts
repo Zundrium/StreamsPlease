@@ -6,7 +6,6 @@ import { titlePage } from '$lib/catalog/normalize';
 import { episodePlaybackKey, planNextEpisode } from '$lib/player/episodes/next-episode';
 import { anotherRelease, standardRelease, withRelease } from '$lib/player/episodes/playback-request';
 import { hdrFormat } from '$lib/player/hdr';
-import { HdrStartup } from '$lib/player/streaming/hdr-startup';
 import { nextEpisodeAvailable } from '$lib/player/episodes/segments';
 import type { EpisodePlaybackRequest as Episode } from '$lib/player/types';
 import { localTimezone } from '$lib/shared/time';
@@ -24,9 +23,7 @@ export class EpisodeSession {
   private origin: AppView = 'schedule';
   private openingTime = 0;
   releaseStartedAt = $state(0);
-  standardAt = $state(0);
   switching = $state(false);
-  private startup = $state.raw<HdrStartup>();
   private dismissed = $state('');
   playing = $state<Episode | null>(null);
   opening = $state<Episode | null>(null);
@@ -34,14 +31,20 @@ export class EpisodeSession {
   fromLibrary = $state(false);
   starting = $state(false);
   readonly shown = $derived(this.opening ?? this.playing);
-  readonly tryingHdr = $derived.by(() => !!this.startup && this.app.sharing.solo);
-  readonly retryEpisode = $derived.by(() => this.app.sharing.solo ? this.shown : null);
+  readonly retryEpisode = $derived.by(() => {
+    const { sharing, room } = this.app;
+    if (sharing.solo) return this.shown;
+    if (!sharing.host || room.roomState?.stage !== 'preparing') return null;
+    return room.roomState.media?.magnet === this.shown?.magnet ? this.shown : null;
+  });
   readonly loadingSolo = $derived.by(() => {
     const { phase, frameShown } = this.app.engine;
-    return !!this.retryEpisode && (phase === 'connecting' || (phase === 'buffering' && !frameShown));
+    return this.app.sharing.solo && !!this.shown && (phase === 'connecting' || (phase === 'buffering' && !frameShown));
   });
   readonly alternate = $derived(this.retryEpisode && anotherRelease(this.retryEpisode));
-  readonly standard = $derived(this.tryingHdr ? this.startup?.backup : undefined);
+  readonly standard = $derived.by(() =>
+    this.retryEpisode ? standardRelease(this.retryEpisode, this.app.preferences.quality) : undefined
+  );
   readonly upNext = $derived.by(() => this.app.sharing.queued ?? this.next);
   readonly promptVisible = $derived.by(() => {
     const { room, view, engine, trailers, ratings, progress } = this.app;
@@ -54,7 +57,6 @@ export class EpisodeSession {
 
   constructor(app: Services) {
     this.app = app;
-    $effect(() => this.watchHdr());
     $effect(() => {
       const { ended, controlled, queued } = app.sharing;
       if (!ended || controlled || app.trailers.state || app.ratings.dialog || !queued) return;
@@ -82,21 +84,26 @@ export class EpisodeSession {
     } else await this.startOwn(episode, progress.savedTime(episode));
   };
 
-  async startOwn(episode: Episode, startAt: number, paused = false) {
-    await this.start(episode, startAt, paused);
+  async startOwn(episode: Episode, startAt: number, paused = false, selection: 'initial' | 'manual' = 'initial') {
+    await this.start(episode, startAt, paused, selection);
     this.app.together.syncCurrentEpisode();
   }
 
-  async start(episode: Episode, startAt: number, paused = false) {
+  async start(episode: Episode, startAt: number, paused = false, selection: 'initial' | 'manual' = 'initial') {
     const origin = this.app.view === 'player' ? this.origin : this.app.view;
-    const generation = this.newRequest();
+    const generation = this.newRequest(selection === 'manual');
     await this.app.navigate('player');
-    if (episode.hdr && this.app.sharing.solo && this.requests.isCurrent(generation)) episode = await this.checkDisplay(episode);
-    if (this.requests.isCurrent(generation)) this.switching = false;
-    if (this.app.view !== 'player' || !this.requests.isCurrent(generation)) return;
+    if (!this.requests.isCurrent(generation)) return;
+    if (selection === 'initial' && episode.hdr && this.app.sharing.solo) episode = await this.checkDisplay(episode);
+    if (!this.requests.isCurrent(generation)) return;
+    this.switching = false;
+    if (this.app.view !== 'player') return;
     this.begin(episode, startAt, origin, paused);
     const started = await this.app.engine.start(episode, startAt);
-    if (!started || !this.requests.isCurrent(generation)) return;
+    if (started && this.requests.isCurrent(generation)) this.started(episode, generation);
+  }
+
+  private started(episode: Episode, generation: number) {
     this.opening = null;
     this.playing = episode;
     void this.prepareNext(episode, generation);
@@ -111,9 +118,8 @@ export class EpisodeSession {
     return (await preferences.hdrFormats()).includes(format) ? episode : backup;
   }
 
-  private newRequest() {
-    this.switching = !!this.loadingSolo;
-    this.startup = undefined;
+  private newRequest(manual: boolean) {
+    this.switching = manual;
     this.next = null;
     this.fromLibrary = false;
     this.dismissed = '';
@@ -122,7 +128,6 @@ export class EpisodeSession {
 
   dispose() {
     this.requests.next();
-    this.startup = undefined;
   }
 
   private begin(episode: Episode, startAt: number, origin: AppView, paused: boolean) {
@@ -133,39 +138,6 @@ export class EpisodeSession {
     this.opening = episode;
     this.openingTime = startAt;
     this.releaseStartedAt = Date.now();
-    const backup = standardRelease(episode, this.app.preferences.quality);
-    if (backup) this.startup = new HdrStartup(backup);
-  }
-
-  private watchHdr() {
-    const startup = this.startup;
-    if (!startup) return;
-    const { engine, trailers, view, room } = this.app;
-    if (engine.phase === 'ready' || (engine.phase !== 'connecting' && engine.frameShown)) {
-      this.startup = undefined;
-      return;
-    }
-    if (view !== 'player' || trailers.state || room.role === 'guest' || engine.runtime?.mpvAvailable === false) return;
-    const wait = this.app.preferences.preferHdr ? startup.remaining(engine.phase, engine.stats) : 0;
-    this.standardAt = Date.now() + wait;
-    const timer = setTimeout(() => this.useStandard(startup), wait);
-    return () => clearTimeout(timer);
-  }
-
-  switchToStandard = () => {
-    if (this.startup && this.tryingHdr) this.useStandard(this.startup, true);
-  };
-
-  private useStandard(startup: HdrStartup, manual = false) {
-    const { engine, room, sharing, trailers, view, together } = this.app;
-    if (this.startup !== startup || view !== 'player' || trailers.state || engine.owner !== 'episode') return;
-    if (engine.phase === 'ready' || (engine.phase !== 'connecting' && engine.frameShown)) return;
-    this.startup = undefined;
-    if (sharing.host && room.roomState?.media?.magnet === this.shown?.magnet) {
-      if (!room.load(startup.backup, this.openingTime)) return;
-    } else if (sharing.solo) void this.startOwn(startup.backup, this.openingTime, this.startPaused);
-    else return;
-    if (!manual) together.social.notify('Switching to the best standard release.');
   }
 
   clear() {
@@ -174,7 +146,6 @@ export class EpisodeSession {
   }
 
   stop = async () => {
-    this.startup = undefined;
     this.switching = false;
     const { progress, engine } = this.app;
     progress.flush();
@@ -190,6 +161,10 @@ export class EpisodeSession {
     if (this.alternate) this.changeRelease(this.alternate);
   };
 
+  switchToStandard = () => {
+    if (this.standard) this.changeRelease(this.standard);
+  };
+
   tryLink = (link: TorrentLink) => {
     const episode = this.retryEpisode;
     if (!episode) return;
@@ -199,19 +174,21 @@ export class EpisodeSession {
   };
 
   private changeRelease(episode: Episode) {
-    const { engine, view, trailers } = this.app;
+    const { engine, view, trailers, sharing, room } = this.app;
     if (this.switching || !this.retryEpisode || view !== 'player' || trailers.state || engine.owner !== 'episode') return;
+    if (sharing.host) return void room.load(episode, this.openingTime);
     if (!this.loadingSolo && engine.phase !== 'buffering' && engine.phase !== 'error') return;
     const time = engine.frameShown ? engine.time : this.openingTime;
     const paused = engine.frameShown ? engine.playback.paused : this.startPaused;
-    void this.startOwn(episode, time, paused);
+    void this.startOwn(episode, time, paused, 'manual');
   }
 
   retry = async () => {
     const { engine, trailers, sharing } = this.app;
-    if (trailers.state || engine.owner !== 'episode') return;
+    if (this.switching || trailers.state || engine.owner !== 'episode') return;
     if (engine.current) await engine.retry(engine.current);
-    else if (sharing.solo && this.opening) await this.startOwn(this.opening, this.openingTime, this.startPaused);
+    else if (sharing.solo && this.opening) await this.startOwn(this.opening, this.openingTime, this.startPaused, 'manual');
+    else if (sharing.host && this.retryEpisode) this.app.room.load(this.retryEpisode, this.openingTime);
     else if (this.retryEpisode) await this.playNow(this.retryEpisode);
   };
 

@@ -27,7 +27,7 @@
   </ContextToolbar>
   <section class="poster-layout pb-24 pt-8" aria-labelledby="seasons-heading">
     <SectionHeader id="seasons-heading" title="Seasons" count="{items.length} seasons" />
-    <div class="poster-grid mt-5 xl:grid-cols-6">
+    <div class="poster-grid mt-5">
       {#each items as season (season.page)}
         {@const page = season.page ?? ''}
         <AnimePosterCard title={preferredTitle(season)} slug={page} score={season.averageScore}

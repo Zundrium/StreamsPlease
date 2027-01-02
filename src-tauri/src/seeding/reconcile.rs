@@ -4,9 +4,7 @@ use librqbit::api::TorrentIdOrHash;
 
 use super::{
     cache,
-    policy::{
-        decide, plan_evictions, share_ratio, CacheItem, PolicyInput, SeedAction, CACHE_LIMIT_BYTES,
-    },
+    policy::{decide, plan_evictions, share_ratio, CacheItem, PolicyInput, SeedAction},
     snapshot::TorrentSnapshot,
     SeedingManager, SeedingState,
 };
@@ -27,16 +25,21 @@ impl SeedingState {
         decide(input, self.ledger.target_ratio)
     }
 
-    fn evictions(&self, snapshots: &[TorrentSnapshot], removals: &[String]) -> Vec<String> {
+    fn evictions(
+        &self,
+        snapshots: &[TorrentSnapshot],
+        removals: &[String],
+        limit: u64,
+    ) -> Vec<String> {
         let retained: Vec<_> = snapshots
             .iter()
             .filter(|snapshot| !removals.contains(&snapshot.info_hash))
             .map(|snapshot| self.cache_item(snapshot))
             .collect();
-        plan_evictions(&retained, CACHE_LIMIT_BYTES)
+        plan_evictions(&retained, limit)
     }
 
-    fn cache_item(&self, snapshot: &TorrentSnapshot) -> CacheItem {
+    pub(super) fn cache_item(&self, snapshot: &TorrentSnapshot) -> CacheItem {
         let entry = self.ledger.episodes.get(&snapshot.info_hash);
         CacheItem {
             info_hash: snapshot.info_hash.clone(),
@@ -63,7 +66,7 @@ impl SeedingManager {
         let snapshots = self.snapshots();
         inner.record_uploads(&snapshots);
         inner.retain_managed(&snapshots);
-        let removals = self.apply_policy(&inner, &snapshots).await;
+        let removals = self.removals(&inner, &snapshots).await;
         for info_hash in removals {
             if let Err(error) = self.delete_locked(&mut inner, &info_hash).await {
                 eprintln!("could not remove cached episode {info_hash}: {error}");
@@ -72,11 +75,7 @@ impl SeedingManager {
         self.save_locked(&mut inner, false).await;
     }
 
-    async fn apply_policy(
-        &self,
-        inner: &SeedingState,
-        snapshots: &[TorrentSnapshot],
-    ) -> Vec<String> {
+    async fn removals(&self, inner: &SeedingState, snapshots: &[TorrentSnapshot]) -> Vec<String> {
         let mut removals = Vec::new();
         for snapshot in snapshots {
             match inner.action(snapshot) {
@@ -84,7 +83,10 @@ impl SeedingManager {
                 action => self.update_activity(snapshot, action).await,
             }
         }
-        removals.extend(inner.evictions(snapshots, &removals));
+        if snapshots.len() > removals.len() {
+            let limit = self.limit(snapshots).await;
+            removals.extend(inner.evictions(snapshots, &removals, limit));
+        }
         removals
     }
 

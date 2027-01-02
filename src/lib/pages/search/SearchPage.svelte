@@ -251,7 +251,7 @@
         <CatalogLoading label="Searching catalogs" />
       {:else if search.verifiedResults.length}
         <SectionHeader id="search-results-heading" title="Search results" />
-        <section class="poster-grid mt-5 xl:grid-cols-6" aria-label={`Search results for ${search.query}`}>
+        <section class="poster-grid mt-5" aria-label={`Search results for ${search.query}`}>
           {#each search.verifiedResults as result (mediaPage(result.anime))}
             {@const slug = result.match && result.match.confidence >= CONFIRMED_MATCH_CONFIDENCE
               ? result.match.provider.page : undefined}
@@ -266,7 +266,7 @@
       {:else if search.query && search.archiveResults.length}
         <section aria-labelledby="archive-results-heading">
           <SectionHeader id="archive-results-heading" title="Archive" count="{search.archiveResults.length} {search.archiveResults.length === 1 ? 'title' : 'titles'}" />
-          <div class="poster-grid mt-5 xl:grid-cols-6">
+          <div class="poster-grid mt-5">
             {#each search.archiveResults as provider (provider.page)}
               {@const saved = matchLibrarySeries(actions.libraryEntries, undefined, provider.page).entry}
               <AnimePosterCard source={config.label(provider.provider)} title={provider.title} slug={provider.page} anilistId={saved?.anilistId} imageUrl={posterUrl(saved?.imageUrl ?? '')}

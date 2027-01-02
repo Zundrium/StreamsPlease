@@ -12,7 +12,7 @@ const SEEK_STEP_SECONDS = 10;
 function keyDown(app: AppSession, event: KeyboardEvent) {
   if (event.defaultPrevented || app.ratingDialog || app.providerPromptOpen) return;
   const { key, code, target } = event;
-  const fromEditable = target instanceof Element && target.matches('input, textarea, select, button');
+  const fromEditable = target instanceof Element && target.matches('input, textarea, select, button, [role="slider"]');
   const shortcut = resolvePlayerShortcut({ key, code, fromEditable }, {
     roomPanelOpen: app.panelOpen,
     fullscreen: app.layout.fullscreen,
@@ -40,7 +40,12 @@ function runShortcut(app: AppSession, shortcut: PlayerShortcut) {
     .catch(reason => console.warn(`The ${shortcut} shortcut failed.`, reason));
 }
 
-function closeSelect() {
+function closePopup() {
+  const volume = document.querySelector<HTMLButtonElement>('[data-volume-trigger][aria-expanded="true"]');
+  if (volume) {
+    volume.click();
+    return true;
+  }
   if (!document.querySelector(OPEN_SELECT)) return false;
   document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   return true;
@@ -53,13 +58,13 @@ function panelBack(app: AppSession) {
 }
 
 async function mobileBack(app: AppSession, remote?: RemoteControl) {
-  if (remote && (closeSelect() || remote.back())) return;
+  if (remote && (closePopup() || remote.back())) return;
   if (app.panelOpen || app.providerPromptOpen) return panelBack(app);
   if (app.ratingDialog) {
     app.ratings.dialog = null;
     return;
   }
-  if (closeSelect()) return;
+  if (closePopup()) return;
   if (app.layout.fullscreen) return app.layout.toggleFullscreen(false);
   const back = document.querySelector<HTMLElement>('[data-mobile-back]');
   if (back) return back.click();
